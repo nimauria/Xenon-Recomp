@@ -22,7 +22,7 @@ The long-term goal is an adaptive, cross-platform Xbox 360 recompilation platfor
 >
 > Xenon is under active development. Much of the core infrastructure is implemented and covered by automated tests, but running commercial games is still experimental. **No commercial Xbox 360 game is currently confirmed playable**, and there is no public release or release date. You cannot yet download Xenon and play your Xbox 360 library with it.
 >
-> The first title, Ace Combat 6, now loads through the main menu into the first mission with its characters, aircraft and terrain drawn correctly. It is not yet playable: cutscene and mission frame pacing, mission audio and several rendering faults are still being fixed, and the parts the game presents at 60 fps run at double speed. See [Current milestone](#current-milestone-project-gracemeria).
+> The first title, Ace Combat 6, now loads through the main menu into the first mission with its characters, aircraft and terrain drawn correctly. It is not yet playable: cutscene synchronisation, stretches of black screen and several rendering faults are still being fixed. Mission audio now keeps up in a 12-minute test run, and the parts the game presents at 60 fps were reported to run at double speed in earlier testing, which has not been re-checked. See [Current milestone](#current-milestone-project-gracemeria).
 
 > [!NOTE]
 > Xenon does not distribute Xbox 360 games, executables, firmware, title updates, DLC, encryption keys or any other proprietary content. You must supply content from lawful sources.
@@ -51,7 +51,7 @@ The long-term goal is an adaptive, cross-platform Xbox 360 recompilation platfor
 
 **Project Gracemeria** is the integration effort for *Ace Combat 6: Fires of Liberation*. It is the first real title used to exercise the whole stack.
 
-Current status, from the project owner's runtime testing up to 20 November 2026:
+Current status, from the project owner's runtime testing up to 21 November 2026:
 
 - **The game loads through the main menu into the first mission, and its geometry is now drawn correctly.**
   - Characters and aircraft are no longer contorted or torn. Three VMX128 instructions that AC6's CPU skinning uses were wired wrongly: vperm128's control register, vsel128's mask, and the halfword unpacks. Comparing with rexglue found them; the xenia hardware test corpus, which now runs on both CPU paths, confirms them.
@@ -64,15 +64,27 @@ Current status, from the project owner's runtime testing up to 20 November 2026:
 - **In-engine cutscenes and missions run at a low frame rate, with stutter.**
   - The GPU sits mostly idle. The cost is CPU-side command processing plus shader compiles the first time each shader is used.
   - A persistent shader cache now keeps compiled shaders between sessions.
-  - Audio decodes in real time.
-- **Rendering faults remain in missions and cutscenes:** white or striped areas in the communication box, missing trees, one-frame flashes, floating shadow fragments on cutscene characters, blocky smoke and explosions, and ghosting.
+  - Audio decodes in real time, and in a 12-minute run on 21 November the game's audio callbacks held 187.5 a second with no underruns (see [Latest progress](#latest-progress-12-to-21-november-2026)).
+- **Rendering faults remain in missions and cutscenes:** white or striped areas in the communication box, missing trees, one-frame flashes, floating shadow fragments on cutscene characters, blocky smoke and explosions, and ghosting. The 21 November run also showed stretches of black screen, the first two cutscenes out of sync, and a roughly one-second fade to white in the second cutscene; these are under investigation and none is explained yet.
 
 ### Latest progress (12 to 21 November 2026)
 
-This is the work that landed after the 12 November test. AC6 has not been run since the 20 and 21 November changes, so their effect in game is not known yet.
+This is the work that landed after the 12 November test.
+
+**Measured on 21 November** (one cold-cache run of about 12 minutes, Ace Combat 6 US, game module built with clang-cl; the first run since these changes, so nothing here is an A/B comparison of a single change):
+
+| Measure | Result |
+| --- | --- |
+| Audio render callbacks | 187.5 a second, with no underruns (the game needs 187.5; earlier runs measured 105 to 115) |
+| Frames | 21,252 presented in 719 s; frame time 33.4 ms median, 36.1 ms at the 99th percentile |
+| GPU | idle 94.5% of the run: the GPU is not the limit |
+| CPU cost, summed over threads | command ring decode 14.9 ms and backend work 11.7 ms per frame |
+| Waits for shaders and pipelines | under 1% of the run, but mission loads still showed hitches up to 920 ms with 433 ms spent waiting on shaders |
+
+The frame rate here is the 30 fps the game asks for, so it shows headroom, not a higher rate. The rendering faults listed above were still present: the depth-binding fix below was in this build and did not clear them.
 
 - **Mission timing.** In missions the aircraft seemed to move about twice as fast as real time. A probe run ruled out Xenon's clocks: the game swaps about 30 times a second, the guest timebase runs at 50 MHz, vblank callbacks arrive about 59 times a second, and the game measures each frame at about 33.4 ms. A 20 November run then measured the mission clock at real time against the frame timestamps. Frames the game paced at 33.3 ms were reaching the screen 17 to 44 ms apart, because each was presented at the next vblank, queued behind the following frame's draws. Frames are now presented where their flip executes (see [Presentation](#xenos-graphics)).
-- **Mission audio crackles** because the guest's audio render callbacks run below the rate the device needs, about 187 a second. Part of the shortfall was Xenon's: the callback pump waited out a 2 ms timeout after every batch even with credits free, which held AC6 to about 105 callbacks a second. It now issues the next callback as soon as a credit is free. AC6's mixer also spends most of its time in generated code, which the CPU changes below address.
+- **Mission audio crackled** because the guest's audio render callbacks ran below the rate the device needs, about 187 a second. Part of the shortfall was Xenon's: the callback pump waited out a 2 ms timeout after every batch even with credits free, which held AC6 to about 105 callbacks a second. It now issues the next callback as soon as a credit is free. AC6's mixer also spends most of its time in generated code, which the CPU changes below address. After these changes the 21 November run held the full rate; which change contributed how much has not been measured separately.
 - **GPU V3, the multi-threaded renderer.** Rendering work moved off the command processor's thread (see [GPU execution](#gpu-execution-gpu-v3)). Since then:
   - Direct3D 12 keeps compiled pipelines in a pipeline library, and long runs of draws are recorded on worker threads;
   - both backends submit up to 1024 draws per batch;
@@ -82,6 +94,9 @@ This is the work that landed after the 12 November test. AC6 has not been run si
   - index buffers are read as guest memory stood at the latest synchronisation point, as vertices and textures already were, instead of taking a fresh memory epoch per draw, which could drain every core's store buffer once per draw;
   - IR command buffers are reused from a small pool instead of being allocated for every ring execution;
   - the GPU fence is queried only when something waits on it, and barriers are grouped by kind;
+  - constant buffers are staged by dirty 256-byte block, texture changes are found through a journal of guest writes instead of a page walk where the journal covers them (in the 21 November run the walk was still used almost every time, which is being investigated), and bind state is shadowed so unchanged bindings are not set again;
+  - pipelines are created on the shader worker pool while the frontend keeps preparing later draws, and a draw waits only at the point it is recorded (creating pipelines ahead of their first draw is designed but not yet wired) (`XENON_ASYNC_PIPELINES=0` restores creation on the draw path);
+  - the pipeline cache key now covers whether a depth target is bound, its format and the pixel-shader variant, and a draw whose colour and depth targets share an EDRAM base binds no depth target (binding both had handed the colour tiles to the depth image, which the next colour use then copied back over the colour);
   - the ring read pointer the guest sees is the command processor's fetch position;
   - Vulkan samplers come from the state each draw binds, as on Direct3D 12.
 - **Vulkan binds guest memory in windows** no larger than the device's storage-buffer limit, so devices with smaller limits can run it (XEN-001).
@@ -89,6 +104,8 @@ This is the work that landed after the 12 November test. AC6 has not been run si
   - guest registers a function uses are kept in C++ locals inside the generated function, and written back to the CPU state before anything can observe it (calls, hooks, traps, system calls, safepoints, faults). `XENON_CODEGEN_PROMOTE_REGS=0` turns this off at preparation;
   - calls to the register save/restore helpers (`__savegprlr`/`__restgprlr`) and to native replacements such as `memcpy` are direct calls, not registry lookups;
   - the guest's spin-wait priority hints (`or 1,1,1`, `or 6,6,6`, `or 31,31,31`) now also emit a host spin-wait pause;
+  - floating-point status is exact in the default path: the host's sticky flags are folded into the guest's FPSCR where the guest can observe it, instead of reading and writing MXCSR around every operation. Host code and vector arithmetic cannot leak flags into the guest's FPSCR, and a result is not written when an enabled invalid-operation or zero-divide exception applies. The per-operation path is used only when exceptions are enabled, rounding is not to nearest, or `XENON_FP_STRICT=1` (`XENON_FP_EXACT_STATUS=0` restores the old behaviour). In a microbenchmark the default path costs about 1.9 ns an operation against about 23 ns for the per-operation path. Not modelled: the exponent-adjusted result the architecture writes for an enabled overflow or underflow exception;
+  - register spills for the save/restore helpers are emitted inline, and each indirect call site caches its last target, invalidated whenever the set of compiled functions changes (`XENON_CODEGEN_INDIRECT_CACHE=0` turns it off at preparation); the native `memcpy`/`memcmp`-family replacements no longer stage through the heap;
   - VMX semantics are inlined, partial quadword loads and stores are handled, and vector loads and stores, CR helpers and fused multiply-add are cheaper;
   - memory accesses store only the current instruction address, and write traps are tested out of line and catch stores of any width;
   - two host stack overflows about five minutes into a mission are fixed: returns and tail branches between interpreted and compiled code go back to the caller instead of nesting.
@@ -99,7 +116,7 @@ This is the work that landed after the 12 November test. AC6 has not been run si
   - content-defined shard boundaries, so a changed function rewrites about one shard instead of several;
   - module workspaces share the runtime's verified objects, and the compilation graph stores only region IR;
   - runtime observations are compiled without failing preparation.
-- **Kernel:** spin locks and interlocked SLists take one compare-and-swap instead of a reservation loop under a process-wide mutex; each import thunk keeps its resolved export until the export registry changes; a race that let a plain store slip past a reservation is fixed.
+- **Kernel:** waits keep the 100 ns precision of guest timeouts, a zero delay yields the processor, and a wait spins for a few microseconds before blocking (`XENON_WAIT_SPIN=0` turns the spin off); in a microbenchmark a thread-to-thread wake-up fell from about 5.6 to 7.7 µs to about 0.6 to 0.7 µs. Spin locks and interlocked SLists take one compare-and-swap instead of a reservation loop under a process-wide mutex; each import thunk keeps its resolved export until the export registry changes; a race that let a plain store slip past a reservation is fixed.
 - **Audio:** the render-callback pump issues the next callback as soon as a credit is free; XMA decoding continues correctly past a packet run-on, and races between XMA context locks and kicks are fixed.
 - **Input:** game modules can supply input profiles, and the mouse can be captured. An input script (`XENON_INPUT_SCRIPT`, or `inputScript` in the launch configuration) plays timed events as player 1's controller, for repeatable runs.
 - **Display timing:** each frame is presented where its flip executes; a vblank interrupt is never delivered in the middle of a present; guest vblanks are no longer locked to displays that wait slower than they report.
@@ -107,7 +124,9 @@ This is the work that landed after the 12 November test. AC6 has not been run si
   - `draw-bench`, a deterministic renderer benchmark, and `gpu-replay`, which replays a frame captured from a live session as a benchmark of real work. `gpu-replay --shader-cache` fills a session's shader and pipeline cache from a capture;
   - a host sampling profiler, with symbols in Release builds, that names generated code by guest function;
   - every kernel call is timed. `slow_events.log` lists non-wait calls and callbacks over 5 ms, and `hitches.log` reports frames well over the recent median with what each guest thread was running (`XENON_HITCH_LOG=0` turns it off);
-  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`;
+  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found;
+  - `bottlenecks.log` ranks where a run's time went (GPU counters, slow kernel calls, hitches), and `tools/run_summary.py` reduces a run to frame-time percentiles, audio rate, per-draw cost and wait totals, and fails when a metric regresses past a budget against a saved baseline;
+  - the host sampler and guest profiler report which guest function called each hot or blocking call (`blocked_callers.log`);
   - fault reports name the `.pdata` function around a fault, with its prolog length and exception handler;
   - on Windows the runtime host writes `crash.dmp` beside `crash.log` (`XENON_CRASH_DUMP=full` or `off`);
   - guest and wait profiles are written every 30 s while they run, and GPU traces read resolves back before saving their images;
@@ -116,7 +135,7 @@ This is the work that landed after the 12 November test. AC6 has not been run si
   - `XENON_D3D12_ADAPTER=warp` forces the WARP software adapter.
 - **Hardening:** `xenon_input_fuzz_tests` mutates inputs for every parser of untrusted data; the XEX header and portable capture size bounds it found are fixed. `XENON_ENABLE_ASAN` and a `windows-x64-asan` preset build under AddressSanitizer.
 
-**Not yet measured:** AC6 has not been run on the newest CPU, GPU and audio changes, so their effect on mission frame rates and audio is not known yet.
+**Not yet measured:** whether any single change above is responsible for the audio rate or the CPU cost, whether the game's frames are still presented at double speed in the parts it runs at 60 fps, whether a warm shader cache removes the mission-load hitches, and any effect on the rendering faults.
 
 Earlier integration milestones on `development-restructure`:
 
