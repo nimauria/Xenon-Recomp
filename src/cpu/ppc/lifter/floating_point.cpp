@@ -18,6 +18,14 @@ void store_f64(ir::Builder& b, unsigned reg, ValueId v) {
   b.write_fpr_bits(reg, bits);
 }
 
+// Stores an arithmetic result, unless an enabled invalid-operation or
+// zero-divide exception suppressed the write: then the register keeps `old`.
+void store_result(ir::Builder& b, unsigned reg, ValueId v, ValueId old_bits) {
+  const ValueId a[] = {v}; auto bits = b.emit(Op::Bitcast, Type::I64, a);
+  const ValueId c[] = {bits, old_bits};
+  b.write_fpr_bits(reg, b.emit(Op::FCommitResult, Type::I64, c));
+}
+
 void update_status(ir::Builder& b, ValueId result, const DecodedInstruction& i,
                    std::uint64_t operation_class = 0) {
   const ValueId a[] = {result};
@@ -42,21 +50,24 @@ bool Lifter::lift_fpu(const DecodedInstruction& i, ir::Builder& b) const {
 
   if (m == "faddx" || m == "faddsx" || m == "fsubx" || m == "fsubsx" ||
       m == "fdivx" || m == "fdivsx") {
+    auto old = b.read_fpr_bits(i.frt());
     auto a = f64(b, i.ra()); auto c = f64(b, i.rb());
     const ValueId args[] = {a,c};
     const Op op = m.starts_with("fadd") ? Op::FAdd : (m.starts_with("fsub") ? Op::FSub : Op::FDiv);
     auto r = b.emit(op, Type::F64, args, single ? 1u : 0u, 0, &i);
-    r = maybe_single(b,r,single); store_f64(b,i.frt(),r); update_status(b,r,i);
+    r = maybe_single(b,r,single); store_result(b,i.frt(),r,old); update_status(b,r,i);
     return true;
   }
   if (m == "fmulx" || m == "fmulsx") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.ra()); auto c=f64(b,i.frc()); const ValueId args[]={a,c};
     auto r=b.emit(Op::FMul,Type::F64,args,single?1u:0u,0,&i); r=maybe_single(b,r,single);
-    store_f64(b,i.frt(),r); update_status(b,r,i); return true;
+    store_result(b,i.frt(),r,old); update_status(b,r,i); return true;
   }
 
   if (m == "fmaddx" || m == "fmaddsx" || m == "fmsubx" || m == "fmsubsx" ||
       m == "fnmaddx" || m == "fnmaddsx" || m == "fnmsubx" || m == "fnmsubsx") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.ra()); auto c=f64(b,i.frc()); auto addend=f64(b,i.rb());
     const ValueId args[]={a,c,addend};
     // imm0: bit0 subtract addend, bit1 negate final result, bit2 single precision.
@@ -64,22 +75,24 @@ bool Lifter::lift_fpu(const DecodedInstruction& i, ir::Builder& b) const {
     if (m.starts_with("fnm")) flags |= 2u;
     if (single) flags |= 4u;
     auto r=b.emit(Op::FFma,Type::F64,args,flags,0,&i); r=maybe_single(b,r,single);
-    store_f64(b,i.frt(),r); update_status(b,r,i); return true;
+    store_result(b,i.frt(),r,old); update_status(b,r,i); return true;
   }
 
   if (m == "fsqrtx" || m == "fsqrtsx") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.rb()); const ValueId args[]={a};
     auto r=b.emit(Op::FSqrt,Type::F64,args,single?1u:0u,0,&i); r=maybe_single(b,r,single);
-    store_f64(b,i.frt(),r); update_status(b,r,i); return true;
+    store_result(b,i.frt(),r,old); update_status(b,r,i); return true;
   }
   if (m == "fresx" || m == "frsqrtex") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.rb()); const ValueId args[]={a};
     auto r=b.emit(m=="fresx"?Op::FReciprocalEstimate:Op::FReciprocalSqrtEstimate,
                   Type::F64,args,0,0,&i);
     // The Xenon's fres/frsqrte deliver a single-precision estimate (xenia
     // and rexglue round the result to single).
     r=maybe_single(b,r,true);
-    store_f64(b,i.frt(),r); update_status(b,r,i); return true;
+    store_result(b,i.frt(),r,old); update_status(b,r,i); return true;
   }
   if (m == "fselx") {
     auto a=f64(b,i.ra()); auto yes=f64(b,i.frc()); auto no=f64(b,i.rb());
@@ -101,8 +114,9 @@ bool Lifter::lift_fpu(const DecodedInstruction& i, ir::Builder& b) const {
   }
 
   if (m == "frspx") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.rb()); const ValueId x[]={a}; auto r=b.emit(Op::FRoundSingle,Type::F64,x,0,0,&i);
-    store_f64(b,i.frt(),r); update_status(b,r,i); return true;
+    store_result(b,i.frt(),r,old); update_status(b,r,i); return true;
   }
   if (m == "fcfidx") {
     auto raw=b.read_fpr_bits(i.rb()); const ValueId x[]={raw};
@@ -110,12 +124,16 @@ bool Lifter::lift_fpu(const DecodedInstruction& i, ir::Builder& b) const {
     store_f64(b,i.frt(),r); update_status(b,r,i); return true;
   }
   if (m == "fctidx" || m == "fctidzx" || m == "fctiwx" || m == "fctiwzx") {
+    auto old=b.read_fpr_bits(i.frt());
     auto a=f64(b,i.rb()); const ValueId x[]={a};
     const bool to_zero=m=="fctidzx"||m=="fctiwzx";
     const unsigned width=(m=="fctiwx"||m=="fctiwzx")?32u:64u;
     // Result is the architected integer bit pattern placed in the FPR.
     auto raw=b.emit(Op::FConvertToI64,Type::I64,x,to_zero?1u:0u,width,&i);
-    b.write_fpr_bits(i.frt(),raw);
+    {
+      // An invalid conversion with VE set leaves the target FPR unchanged.
+      const ValueId c[]={raw,old}; b.write_fpr_bits(i.frt(),b.emit(Op::FCommitResult,Type::I64,c));
+    }
     // The status pass receives the original FP value and conversion metadata.
     b.emit(Op::FUpdateStatus,Type::Void,x,0x100u|width,to_zero?1u:0u,&i);
     if(i.rc()) b.emit(Op::UpdateCR1FromFPSCR,Type::Void,{},0,0,&i);

@@ -67,7 +67,7 @@ Arity arity(Op op) noexcept {
     case Op::FAdd: case Op::FSub: case Op::FMul: case Op::FDiv:
     case Op::FCompare: case Op::Store: case Op::StoreConditional:
     case Op::StringLoad: case Op::StringStore: case Op::BranchIf:
-    case Op::BranchIndirect:
+    case Op::BranchIndirect: case Op::FCommitResult:
       return {2, 2};
 
     case Op::AddCarry: case Op::CarryOut: case Op::SignedOverflow:
@@ -347,6 +347,11 @@ VerifyResult verify_block_impl(const Block& block, bool require_guest_source) {
       case Op::CompareSgt: case Op::CompareUlt: case Op::CompareUgt:
         if (type_of(0) != type_of(1) || !is_integer(type_of(0)))
           return operand_fail("integer comparison requires equal integer operand types");
+        break;
+      case Op::FCommitResult:
+        if (type_of(0) != type_of(1) || type_of(0) != i.type ||
+            (i.type != Type::F64 && i.type != Type::I64))
+          return operand_fail("FP result commit requires equal F64 or I64 operand and result types");
         break;
       case Op::Select:
         if (type_of(0) != Type::I1 || type_of(1) != type_of(2) || type_of(1) != i.type)

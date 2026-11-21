@@ -92,6 +92,13 @@ enum class Op : std::uint16_t {
   // (bits 2-3); each Jump action takes its I64 constant target as an operand,
   // true target first. Every guest register and memory is visible to it.
   HostHook,
+
+  // (result, old) -> the value an FPR-writing floating-point instruction
+  // stores: `result`, or `old` (the register's value before the instruction)
+  // when an enabled invalid-operation or zero-divide exception suppressed the
+  // write. Result type equals the operand type (F64, or I64 for conversions).
+  // Appended after HostHook so serialized IR keeps its op numbering.
+  FCommitResult,
 };
 
 // Op::Barrier's imm0: which barrier. 1-4 are the PowerPC sync forms; a spin

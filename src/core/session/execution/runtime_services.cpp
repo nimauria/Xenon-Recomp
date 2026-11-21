@@ -38,13 +38,8 @@ cpu::ExecutionResult XenonSession::call(cpu::GuestAddress target,
   // compiled code, so it is resolved before the code cache.
   if (const auto thunk = import_thunks_.find(target); thunk != import_thunks_.end()) {
     const auto& import = thunk->second;
-    // Host code runs on the guest thread: fold the guest's pending FPSCR status
-    // first and discard whatever host flags the export raises (state.hpp, I2).
-    const bool handled = [&] {
-      const cpu::FpHostBoundary fp_boundary(state);
-      return
-          dispatch_export(import.module, import.ordinal, resolve_import(import), state, memory);
-    }();
+    const bool handled =
+        dispatch_export(import.module, import.ordinal, resolve_import(import), state, memory);
     if (handled) {
       // Fallthrough (non-terminal) matches normal call/return semantics:
       // execution continues at the instruction after the `bl`.
@@ -80,10 +75,7 @@ cpu::ExecutionResult XenonSession::call(cpu::GuestAddress target,
   // through the ExportRegistry exactly like a XEX import thunk.
   if (module_registry_) {
     if (const auto thunk = module_registry_->thunk_target(target)) {
-      const bool external_handled = [&] {
-        const cpu::FpHostBoundary fp_boundary(state);
-        return external_call(thunk->library, thunk->ordinal, state, memory);
-      }();
+      const bool external_handled = external_call(thunk->library, thunk->ordinal, state, memory);
       if (external_handled) {
         return {cpu::FlowReason::Fallthrough, state.cia, 0u};
       }
@@ -144,6 +136,7 @@ bool XenonSession::is_recognized_import_thunk(cpu::GuestAddress target) {
 cpu::ExecutionResult XenonSession::syscall(std::uint32_t level,
                                           cpu::CpuState& state,
                                           cpu::MemoryPort& /*memory*/) {
+  const cpu::FpHostScope fp_scope;
   // Titles reach the hypervisor only through kernel exports; a direct sc
   // from game code is unexpected, so it is reported rather than modelled.
   logging::Logger::instance().record(logging::Level::Warning, "guest", [&] {
@@ -158,6 +151,7 @@ cpu::ExecutionResult XenonSession::syscall(std::uint32_t level,
 cpu::ExecutionResult XenonSession::trap(std::uint32_t trap_code,
                                        cpu::CpuState& state,
                                        cpu::MemoryPort& /*memory*/) {
+  const cpu::FpHostScope fp_scope;
   // Handle traps (the dispatch loop the trap ends records it in guest.log)
   if (config_.enable_logging) {
     std::scoped_lock console_log_lock(console_log_mutex());
@@ -237,6 +231,11 @@ bool XenonSession::external_call(std::string_view module,
 bool XenonSession::dispatch_export(std::string_view module, std::uint32_t ordinal,
                                    const ExportDescriptor* descriptor, cpu::CpuState& state,
                                    cpu::MemoryPort& memory) {
+  // Every export runs host code on the guest thread: fold the guest's pending
+  // FPSCR status first and discard whatever host flags the export raises
+  // (state.hpp, invariant I2). Both import paths and external_call() arrive
+  // here, so this is the one place the bracket lives.
+  const cpu::FpHostBoundary fp_boundary(state);
   // Resolves to the real calling guest thread's id via
   // kernel::ThreadManager's thread_local current-thread slot, which every
   // guest-executing host thread registers itself into once at the start of

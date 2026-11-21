@@ -206,7 +206,7 @@ bool deserialize_ir(std::string_view bytes,cpu::ir::Function& fn) {
       b.successors.resize(r.count());for(auto& e:b.successors){e.target=static_cast<cpu::GuestAddress>(r.get());auto kind=r.get();if(kind>2)return false;e.kind=static_cast<cpu::ir::EdgeKind>(kind);e.local=r.get()!=0;}
       b.predecessors.resize(r.count());for(auto& p:b.predecessors)p=static_cast<cpu::GuestAddress>(r.get());
       b.instructions.resize(r.count());for(auto& i:b.instructions){
-        auto op=r.get(),type=r.get();if(op>static_cast<unsigned>(cpu::ir::Op::HostHook)||type>static_cast<unsigned>(cpu::ir::Type::V128))return false;
+        auto op=r.get(),type=r.get();if(op>static_cast<unsigned>(cpu::ir::Op::FCommitResult)||type>static_cast<unsigned>(cpu::ir::Type::V128))return false;
         i.op=static_cast<cpu::ir::Op>(op);i.type=static_cast<cpu::ir::Type>(type);i.result=static_cast<cpu::ir::ValueId>(r.get());i.imm0=r.get();i.imm1=r.get();
         i.guest_address=static_cast<cpu::GuestAddress>(r.get());i.guest_word=static_cast<std::uint32_t>(r.get());i.guest_opcode=cpu::OpcodeId{static_cast<std::uint32_t>(r.get())};
         auto n=r.count();if(n>4)return false;std::vector<cpu::ir::ValueId> args(n);for(auto& a:args)a=static_cast<cpu::ir::ValueId>(r.get());i.args.assign(args);

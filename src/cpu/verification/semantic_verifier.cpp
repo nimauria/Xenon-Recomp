@@ -108,6 +108,9 @@ void compare_to_cr(CpuState& state, unsigned field, std::uint64_t lhs,
   } catch (...) {
     out.exception = ExceptionClass::Unknown;
   }
+  // Fold the lazy FPSCR status (MXCSR flags, pending FPRF) so the states
+  // compared and reported below hold the FPSCR the guest would observe.
+  state.fp_sync();
   return out;
 }
 
@@ -128,6 +131,9 @@ void compare_to_cr(CpuState& state, unsigned field, std::uint64_t lhs,
   } catch (...) {
     out.exception = ExceptionClass::Unknown;
   }
+  // Fold the lazy FPSCR status (MXCSR flags, pending FPRF) so the states
+  // compared and reported below hold the FPSCR the guest would observe.
+  state.fp_sync();
   return out;
 }
 
@@ -231,7 +237,7 @@ void randomize_state(CpuState& state, DeterministicRng& rng) noexcept {
   state.ctr = rng.next_u64();
   state.cr = rng.next_u32();
   state.xer = rng.next_u32();
-  state.fpscr = rng.next_u32();
+  state.write_fpscr(rng.next_u32());
   state.vscr = rng.next_u32();
   state.msr = rng.next_u64();
   state.vrsave = rng.next_u32();

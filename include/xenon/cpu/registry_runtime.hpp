@@ -18,6 +18,7 @@ class RegistryRuntimeServices : public RuntimeServices {
   void write_spr(std::uint32_t, std::uint64_t, CpuState&) override {}
   std::uint64_t read_time_base(const CpuState& state) override { return state.time_base; }
   bool external_call(std::string_view module, std::uint32_t ordinal, CpuState& state, MemoryPort& memory) override {
+    const FpHostBoundary fp_boundary(state);  // host handlers run on the guest thread
     return registry_.dispatch(module,ordinal,state,memory);
   }
  private:

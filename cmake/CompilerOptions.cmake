@@ -34,6 +34,13 @@ function(xenon_enable_guest_fp_semantics target visibility)
       -frounding-math
       -ffp-contract=off
       -fno-fast-math)
+    # Host exception flags are read back as guest FPSCR status: operations must
+    # not be folded, hoisted or dropped. (gcc: -ftrapping-math is its default.)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      target_compile_options(${target} ${visibility} -ffp-exception-behavior=strict)
+    else()
+      target_compile_options(${target} ${visibility} -ftrapping-math)
+    endif()
   endif()
 endfunction()
 

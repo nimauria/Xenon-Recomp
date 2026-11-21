@@ -25,6 +25,11 @@ namespace xenon::cpu::fallback {
     const auto store_f64 = [&](unsigned r, double v) noexcept {
       state.fpr_bits[r] = std::bit_cast<std::uint64_t>(v);
     };
+    // An enabled invalid-operation or zero-divide exception suppresses the
+    // FPR write (the compiled path's FCommitResult).
+    const auto store_result = [&](unsigned r, double v, std::uint64_t old) noexcept {
+      state.fpr_bits[r] = aot::fp_commit_result(state, std::bit_cast<std::uint64_t>(v), old);
+    };
     const auto update_cr1_if_rc = [&]() noexcept {
       if (i.rc()) state.update_cr1_from_fpscr();
     };
@@ -74,11 +79,12 @@ namespace xenon::cpu::fallback {
       const bool single = m.ends_with("sx");
       const auto a = f64_at(i.ra());
       const auto c = f64_at(i.rb());
+      const auto old_frt = state.fpr_bits[i.frt()];
       auto r = m.starts_with("fadd") ? aot::fp_add(state, a, c)
                                      : m.starts_with("fsub") ? aot::fp_sub(state, a, c)
                                                               : aot::fp_div(state, a, c);
       if (single) r = aot::fp_round_single(state, r);
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
@@ -87,9 +93,10 @@ namespace xenon::cpu::fallback {
       const bool single = m == "fmulsx";
       const auto a = f64_at(i.ra());
       const auto c = f64_at(i.frc());
+      const auto old_frt = state.fpr_bits[i.frt()];
       auto r = aot::fp_mul(state, a, c);
       if (single) r = aot::fp_round_single(state, r);
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
@@ -102,19 +109,21 @@ namespace xenon::cpu::fallback {
       const auto a = f64_at(i.ra());
       const auto c = f64_at(i.frc());
       const auto addend = f64_at(i.rb());
+      const auto old_frt = state.fpr_bits[i.frt()];
       auto r = aot::fp_fma(state, a, c, subtract ? -addend : addend);
       if (negate) r = -r;
       if (single) r = aot::fp_round_single(state, r);
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
     }
     if (m == "fsqrtx" || m == "fsqrtsx") {
       const bool single = m == "fsqrtsx";
+      const auto old_frt = state.fpr_bits[i.frt()];
       auto r = aot::fp_sqrt(state, f64_at(i.rb()));
       if (single) r = aot::fp_round_single(state, r);
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
@@ -122,9 +131,10 @@ namespace xenon::cpu::fallback {
     if (m == "fresx" || m == "frsqrtex") {
       const auto a = f64_at(i.rb());
       // A single-precision estimate, as lifter/floating_point.cpp rounds it.
+      const auto old_frt = state.fpr_bits[i.frt()];
       const auto r = aot::fp_round_single(
           state, m == "fresx" ? aot::fp_reciprocal(state, a) : aot::fp_rsqrt(state, a));
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
@@ -136,8 +146,9 @@ namespace xenon::cpu::fallback {
       return true;
     }
     if (m == "frspx") {
+      const auto old_frt = state.fpr_bits[i.frt()];
       const auto r = aot::fp_round_single(state, f64_at(i.rb()));
-      store_f64(i.frt(), r);
+      store_result(i.frt(), r, old_frt);
       aot::update_fpscr(state, r);
       update_cr1_if_rc();
       return true;
@@ -152,8 +163,9 @@ namespace xenon::cpu::fallback {
     if (m == "fctidx" || m == "fctidzx" || m == "fctiwx" || m == "fctiwzx") {
       const bool to_zero = m == "fctidzx" || m == "fctiwzx";
       const unsigned width = (m == "fctiwx" || m == "fctiwzx") ? 32u : 64u;
-      state.fpr_bits[i.frt()] =
-          aot::fp_to_integer_bits(state, f64_at(i.rb()), width, to_zero);
+      const auto old_frt = state.fpr_bits[i.frt()];
+      state.fpr_bits[i.frt()] = aot::fp_commit_result(
+          state, aot::fp_to_integer_bits(state, f64_at(i.rb()), width, to_zero), old_frt);
       aot::update_fp_conversion_status(state);
       update_cr1_if_rc();
       return true;

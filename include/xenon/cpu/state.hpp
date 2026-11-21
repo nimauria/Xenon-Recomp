@@ -165,6 +165,18 @@ struct alignas(64) CpuState {
   // reach the guest.
   std::uint64_t fp_last_bits{};
   std::uint32_t fp_pending{};
+  // Set by the exact (Tier B) helpers when an enabled invalid-operation or
+  // zero-divide exception suppresses the instruction's FPR write (and FPRF
+  // update); read by aot::fp_commit_result and cleared by the status update
+  // that follows the operation.
+  std::uint32_t fp_suppress{};
+  // Set by VMX float operations: they share the host's MXCSR with the scalar FP
+  // unit, so the sticky flags it holds may include VMX-raised ones that the
+  // guest's FPSCR must never show (VMX status lives in VSCR only). A fold
+  // finding this set discards the MXCSR flags instead of folding them. The
+  // price is that scalar flags raised in the same fold window are dropped
+  // with them; windows without VMX arithmetic stay exact.
+  std::uint32_t vmx_dirty{};
 
   // Classify the pending result into FPRF; FR/FI are not tracked by Tier A
   // and read as zero.
@@ -180,7 +192,9 @@ struct alignas(64) CpuState {
     std::uint32_t bits = 0;
 #if defined(_M_X64) || defined(__x86_64__)
     const unsigned csr = _mm_getcsr();
-    if (csr & 0x3Cu) {
+    if (vmx_dirty) [[unlikely]] {
+      vmx_dirty = 0;  // the flags below are cleared unfolded
+    } else if (csr & 0x3Cu) {
       if (csr & 0x04u) bits |= fpscr_bits::ZX;
       if (csr & 0x08u) bits |= fpscr_bits::OX;
       if (csr & 0x10u) bits |= fpscr_bits::UX;
@@ -190,7 +204,8 @@ struct alignas(64) CpuState {
     // exactly where the NaN result appears. DE is not an FPSCR bit.
     if (csr & 0x3Fu) _mm_setcsr(csr & ~0x3Fu);
 #else
-    const int ex = std::fetestexcept(FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT);
+    const int ex = vmx_dirty ? 0 : std::fetestexcept(FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT);
+    vmx_dirty = 0;
     if (ex) {
       if (ex & FE_DIVBYZERO) bits |= fpscr_bits::ZX;
       if (ex & FE_OVERFLOW) bits |= fpscr_bits::OX;
@@ -306,6 +321,63 @@ class FpHostBoundary {
     std::feclearexcept(FE_ALL_EXCEPT);
 #endif
   }
+};
+
+// Discards the host's sticky FP flags (invariant I2): they were raised by host
+// code, not by the guest.
+inline void fp_discard_host_flags() noexcept {
+#if defined(_M_X64) || defined(__x86_64__)
+  const unsigned csr = _mm_getcsr();
+  if (csr & 0x3Fu) _mm_setcsr(csr & ~0x3Fu);
+#else
+  std::feclearexcept(FE_ALL_EXCEPT);
+#endif
+}
+
+// Cheap bracket for host code that does not touch the guest's FP status (a
+// module hook, a diagnostic formatter): the guest's own sticky flags stay in
+// the host register and keep accumulating, whatever flags the host code raises
+// are dropped on exit. One register read on entry and one on exit; no write
+// unless the host code actually raised something.
+class FpHostScope {
+ public:
+  FpHostScope() noexcept {
+#if defined(_M_X64) || defined(__x86_64__)
+    saved_ = _mm_getcsr() & 0x3Fu;
+#else
+    saved_ = static_cast<unsigned>(std::fetestexcept(FE_ALL_EXCEPT));
+#endif
+  }
+  FpHostScope(const FpHostScope&) = delete;
+  FpHostScope& operator=(const FpHostScope&) = delete;
+  ~FpHostScope() {
+#if defined(_M_X64) || defined(__x86_64__)
+    const unsigned csr = _mm_getcsr();
+    if ((csr & 0x3Fu) != saved_) _mm_setcsr((csr & ~0x3Fu) | saved_);
+#else
+    std::feclearexcept(FE_ALL_EXCEPT);
+    if (saved_) std::feraiseexcept(static_cast<int>(saved_));
+#endif
+  }
+
+ private:
+  unsigned saved_{};
+};
+
+// Brackets one host-to-guest run on a thread (a thread entry, a kernel
+// callback, a pump's guest callback): flags the host raised before it are not
+// the guest's and are dropped; on exit the guest's flags and pending FPRF are
+// folded into the state, so the next run on the same thread (or a reader of
+// the state) never inherits them.
+class FpGuestRun {
+ public:
+  explicit FpGuestRun(CpuState& state) noexcept : state_(state) { fp_discard_host_flags(); }
+  FpGuestRun(const FpGuestRun&) = delete;
+  FpGuestRun& operator=(const FpGuestRun&) = delete;
+  ~FpGuestRun() { state_.fp_sync(); }
+
+ private:
+  CpuState& state_;
 };
 
 static_assert(alignof(CpuState) >= 64);

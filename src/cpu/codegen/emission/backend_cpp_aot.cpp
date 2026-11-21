@@ -355,10 +355,10 @@ std::string emit_host_hook(const Instruction& i, const ir::Block& block,
 
   std::ostringstream o;
   if (on_true == 0u && on_false == 0u) {
-    o << "  " << flush_registers() << symbol << "(context); " << reload_registers() << "\n";
+    o << "  " << flush_registers() << "aot::fp_hook_call(" << symbol << ",context); " << reload_registers() << "\n";
     return o.str();
   }
-  o << "  { " << flush_registers() << "const bool xenon_hooked=" << symbol << "(context); "
+  o << "  { " << flush_registers() << "const bool xenon_hooked=aot::fp_hook_call(" << symbol << ",context); "
     << reload_registers() << "if(xenon_hooked) { ";
   emit_hook_action(o, on_true, true_target, i, block, local_targets);
   o << " } else { ";

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "xenon/core/session.hpp"
+#include "xenon/cpu/aot_semantics.hpp"
 #include "xenon/logging/logger.hpp"
 
 namespace {
@@ -69,6 +70,10 @@ struct SessionExecutionTestAccess {
 
   static void request_stop(XenonSession& session) {
     session.stop_requested_.store(true);
+  }
+
+  static xenon::cpu::CpuState& main_state(XenonSession& session) {
+    return *session.main_cpu_state_;
   }
 
   static const std::string& last_error(const XenonSession& session) {
@@ -246,6 +251,96 @@ void test_tail_branch_to_import_runs_once_and_returns_to_lr() {
   assert(g_import_calls == 1 && "the export must run exactly once");
 }
 
+// ---- Host floating-point flags never reach the guest's FPSCR (state.hpp, I2).
+namespace fpflags {
+namespace fb = xenon::cpu::fpscr_bits;
+constexpr GuestAddress kObserve = 0x2000u;
+constexpr GuestAddress kThunk = 0x3000u;
+std::uint32_t g_observed_by_guest = 0xFFFFFFFFu;
+
+// Host float math: raises the host's overflow, divide-by-zero and inexact flags.
+void host_float_math() {
+  volatile double big = 1e300;
+  volatile double zero = 0.0;
+  volatile double r = big * big;
+  r = 1.0 / zero;
+  r = 1.0 / 3.0;
+  static_cast<void>(r);
+}
+
+// Guest code: an inexact add (the guest's own XX), then a tail branch to the
+// import with the observing function as the return address.
+ExecutionResult guest_then_import(ExecutionContext& context) {
+  const double r = xenon::cpu::aot::fp_add(context.state, xenon::cpu::aot::fp_operand(1.0),
+                                           xenon::cpu::aot::fp_operand(0x1p-60));
+  xenon::cpu::aot::update_fpscr(context.state, r);
+  context.state.lr = kObserve;
+  context.state.cia = 0x1010u;
+  return {FlowReason::Branch, kThunk, 0u};
+}
+
+// What an mffs after the import would see.
+ExecutionResult observe_fpscr(ExecutionContext& context) {
+  g_observed_by_guest = context.state.observe_fpscr();
+  context.state.lr = 0u;
+  return {FlowReason::Return, 0u, 0u};
+}
+
+// Guest code that first reads the FPSCR (nothing the guest did raised a flag),
+// then does an inexact add and leaves it unfolded.
+ExecutionResult observe_then_add(ExecutionContext& context) {
+  g_observed_by_guest = context.state.observe_fpscr();
+  const double r = xenon::cpu::aot::fp_add(context.state, xenon::cpu::aot::fp_operand(1.0),
+                                           xenon::cpu::aot::fp_operand(0x1p-60));
+  xenon::cpu::aot::update_fpscr(context.state, r);
+  context.state.lr = 0u;
+  return {FlowReason::Return, 0u, 0u};
+}
+
+constexpr std::uint32_t kHostFlags = fb::OX | fb::ZX | fb::UX;
+}  // namespace fpflags
+
+// An export's own float math (a kernel routine computing with doubles) must not
+// leak into the FPSCR the guest reads after the call, while the guest's own
+// status from before the call survives it.
+void test_export_float_math_does_not_reach_guest_fpscr() {
+  namespace ff = fpflags;
+  xenon::cpu::CpuState discard{};
+  discard.fp_sync();
+  SessionHarness harness(&ff::guest_then_import, &ff::observe_fpscr);
+  xenon::core::SessionExecutionTestAccess::add_import(
+      harness.session, "testlib", 9u, ff::kThunk, [](xenon::core::ExportCallContext& call) {
+        static_cast<void>(call);
+        ff::host_float_math();
+        return true;
+      });
+  ff::g_observed_by_guest = 0xFFFFFFFFu;
+  assert(harness.run() == 0u);
+  assert(ff::g_observed_by_guest != 0xFFFFFFFFu && "the guest code after the import ran");
+  assert((ff::g_observed_by_guest & ff::fb::XX) != 0 && "the guest's own inexact flag survives");
+  assert((ff::g_observed_by_guest & ff::kHostFlags) == 0 &&
+         "the export's overflow/zero-divide/underflow flags must not appear in guest FPSCR");
+}
+
+// Host code that ran on the thread before the guest starts (a pump's loop, an
+// export that calls a guest routine) is not the guest's, and the guest's own
+// flags are folded into its state when the dispatch ends.
+void test_dispatch_brackets_host_flags_in() {
+  namespace ff = fpflags;
+  xenon::cpu::CpuState discard{};
+  discard.fp_sync();
+  SessionHarness harness(&ff::observe_then_add);
+  ff::host_float_math();  // raised on this thread, which run() then uses as the guest thread
+  ff::g_observed_by_guest = 0xFFFFFFFFu;
+  assert(harness.run() == 0u);
+  assert((ff::g_observed_by_guest & (ff::kHostFlags | ff::fb::XX)) == 0 &&
+         "flags the host raised before the guest started are not the guest's");
+  const auto& state = xenon::core::SessionExecutionTestAccess::main_state(harness.session);
+  assert((state.fpscr & ff::fb::XX) != 0 && "the guest's flag was folded into its state at exit");
+  assert((state.fpscr & ff::kHostFlags) == 0);
+  assert((_mm_getcsr() & 0x3Fu) == 0 && "no flag is left on the host thread");
+}
+
 std::uint32_t g_outer_dispatches = 0;
 
 // Each call is one outer-loop dispatch, like a return through a shared
@@ -415,6 +510,8 @@ int main() {
   test_return_with_zero_link_register_is_clean();
   test_stop_request_is_clean();
   test_tail_branch_to_import_runs_once_and_returns_to_lr();
+  test_export_float_math_does_not_reach_guest_fpscr();
+  test_dispatch_brackets_host_flags_in();
   test_dispatch_trace_is_verbose_only();
   test_crash_reports_pump_state();
   test_long_running_thread_is_not_capped();

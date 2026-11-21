@@ -209,6 +209,16 @@ template <VectorSemantic S>
     const bool nj = state.vector_non_java();
     (void)nj;
     (void)d;
+    // VMX arithmetic leaves sticky flags in the host's MXCSR that are not the
+    // guest's: mark them so the FPSCR fold discards them (state.hpp, vmx_dirty).
+    // One store; no load, no branch.
+    if constexpr (S == V::vaddfp || S == V::vaddfp128 || S == V::vsubfp || S == V::vsubfp128 ||
+                  S == V::vmulfp128 || S == V::vmaddfp || S == V::vmaddfp128 ||
+                  S == V::vmaddcfp128 || S == V::vnmsubfp || S == V::vnmsubfp128 ||
+                  S == V::vmsum3fp128 || S == V::vmsum4fp128 || S == V::vrefp ||
+                  S == V::vrefp128 || S == V::vrsqrtefp || S == V::vrsqrtefp128 ||
+                  S == V::vcfsx || S == V::vcsxwfp128)
+      state.vmx_dirty = 1;
     if constexpr (S == V::vaddfp || S == V::vaddfp128) {
       return write_vmx(add(read_vmx(a, nj), read_vmx(b, nj)), nj);
     } else if constexpr (S == V::vsubfp || S == V::vsubfp128) {

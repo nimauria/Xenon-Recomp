@@ -45,6 +45,8 @@ Effect effects(Op op) noexcept {
     case Op::FReciprocalEstimate: case Op::FReciprocalSqrtEstimate:
     case Op::FUpdateStatus:
       return Effect::StateWrite;
+    case Op::FCommitResult:
+      return Effect::StateRead | Effect::StateWrite;
 
     // The current family vector helper can update VSCR saturation. Phase 16
     // will split pure and saturating forms; until then preserve ordering.

@@ -77,7 +77,7 @@ std::string emit_one(const Instruction&i, const std::vector<Type>& value_types){
     case Op::SetXerSO:o<<"  state.set_xer_so("<<arg(i,0)<<");\n";break;
     case Op::SetXerOverflowSticky:o<<"  state.set_xer_overflow("<<arg(i,0)<<");\n";break;
     case Op::ReadFPSCR:return decl(i,"state.observe_fpscr()");
-    case Op::WriteFPSCR:o<<"  state.fpscr=static_cast<std::uint32_t>("<<arg(i,0)<<");\n";break;
+    case Op::WriteFPSCR:o<<"  state.write_fpscr(static_cast<std::uint32_t>("<<arg(i,0)<<"));\n";break;
     case Op::UpdateCR1FromFPSCR:o<<"  state.update_cr1_from_fpscr();\n";break;
     case Op::MoveFPSCRFieldToCR:o<<"  aot::move_fpscr_field_to_cr(state,"<<i.imm0<<","<<i.imm1<<");\n";break;
     case Op::MoveFPSCRToFPRBits:return decl(i,"static_cast<std::uint64_t>("+arg(i,0)+")");
@@ -145,6 +145,7 @@ std::string emit_one(const Instruction&i, const std::vector<Type>& value_types){
     case Op::FConvertToI64:return decl(i,"aot::fp_to_integer_bits(state,"+arg(i,0)+","+std::to_string(i.imm1)+","+(i.imm0?"true":"false")+")");
     case Op::FReciprocalEstimate:return decl(i,"aot::fp_reciprocal(state,"+arg(i,0)+")");
     case Op::FReciprocalSqrtEstimate:return decl(i,"aot::fp_rsqrt(state,"+arg(i,0)+")");
+    case Op::FCommitResult:return decl(i,"aot::fp_commit_result(state,"+arg(i,0)+","+arg(i,1)+")");
     case Op::FCompare:return decl(i,"aot::fp_compare_field("+arg(i,0)+","+arg(i,1)+")");
     case Op::FUpdateStatus:{
       if(i.args.size()>=2) {

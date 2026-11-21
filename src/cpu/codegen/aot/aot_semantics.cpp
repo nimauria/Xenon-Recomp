@@ -436,6 +436,9 @@ Vector128 execute_vector(VectorSemantic s, std::uint32_t w, CpuState& state,
                          const Vector128& a, const Vector128& b,
                          const Vector128& c, const Vector128& d) {
   (void)d;
+  // Whatever host flags this semantic raises are not the guest's (VMX never
+  // touches FPSCR): the next FPSCR fold discards them (state.hpp, vmx_dirty).
+  state.vmx_dirty = 1;
   Vector128 r{};
 #define CASE2(x,y,expr) case VectorSemantic::x: case VectorSemantic::y: return (expr)
   switch(s){

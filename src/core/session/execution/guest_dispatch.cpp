@@ -46,6 +46,12 @@ XenonSession::GuestDispatchOutcome XenonSession::dispatch_guest_thread(
     }
   } state_registration{this, tracked_thread_id, outer_state};
 
+  // Host code ran on this thread before the guest does (a pump's loop, the
+  // kernel thread start-up, an export that called a guest routine): its FP
+  // flags are not the guest's. On the way out the guest's own are folded into
+  // `state`, so a state that runs again (a callback pump's) keeps them.
+  const cpu::FpGuestRun fp_guest_run(state);
+
   cpu::ExecutionContext context(state, *memory_, *this);
   if (thread) context.safepoint_flag = thread->safepoint_flag();
   if (dynamic_fallback_) dynamic_fallback_->bind(context);
@@ -154,6 +160,7 @@ XenonSession::GuestDispatchOutcome XenonSession::dispatch_guest_thread(
         }
       }
       if (memory_watch_.active()) {
+        const cpu::FpHostScope fp_scope;  // diagnostics may format doubles
         WatchObserver observer{};
         observer.phase = WatchPhase::DispatchBoundary;
         observer.thread_id = tracked_thread_id;
@@ -336,6 +343,7 @@ XenonSession::GuestDispatchOutcome XenonSession::dispatch_guest_thread(
 
 void XenonSession::enter_safepoint(cpu::CpuState& state) {
   static_cast<void>(state);
+  const cpu::FpHostScope fp_scope;
   const auto thread =
       kernel_process_ ? kernel_process_->thread_manager().current_thread() : nullptr;
   if (!thread) return;

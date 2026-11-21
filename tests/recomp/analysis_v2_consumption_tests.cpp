@@ -894,10 +894,13 @@ int main() {
     assert(generate_project(options, report, error) && error.empty());
     const auto cmake = read_text(options.output / "CMakeLists.txt");
     assert(cmake.find(std::filesystem::absolute(hook_source).generic_string()) != std::string::npos);
+    // The hook runs inside the FP host scope, so its float math cannot reach the
+    // guest's FPSCR (aot::fp_hook_call).
     bool called = false;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(options.output / "functions"))
       if (entry.is_regular_file() &&
-          read_text(entry.path()).find("module_probe_hook(context);") != std::string::npos)
+          read_text(entry.path()).find("aot::fp_hook_call(module_probe_hook,context)") !=
+              std::string::npos)
         called = true;
     assert(called);
     assert(read_text(options.output / "hooks.cpp").find("module_probe_hook before") != std::string::npos);

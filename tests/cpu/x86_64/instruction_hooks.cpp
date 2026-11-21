@@ -21,6 +21,7 @@ using namespace xenon::cpu;
 ExecutionResult hooks_observe_v2(ExecutionContext&);
 ExecutionResult hooks_jump_v2(ExecutionContext&);
 ExecutionResult hooks_return_v2(ExecutionContext&);
+ExecutionResult hooks_fp_v2(ExecutionContext&);
 
 namespace {
 
@@ -69,6 +70,17 @@ bool hook_jump(ExecutionContext& context) { return context.state.gpr[6] != 0u; }
 
 bool hook_return(ExecutionContext& context) { return context.state.gpr[7] != 0u; }
 
+// Host float math between two guest instructions: raises the host's overflow,
+// divide-by-zero and inexact flags.
+void hook_float_math(ExecutionContext&) {
+  volatile double big = 1e300;
+  volatile double zero = 0.0;
+  volatile double r = big * big;
+  r = 1.0 / zero;
+  r = 1.0 / 3.0;
+  static_cast<void>(r);
+}
+
 int main() {
   FlatMemory memory(0x1000u);  // guest 0x0-0xFFF; the job object sits at 0x100
   NullRuntime runtime;
@@ -85,6 +97,26 @@ int main() {
     assert(observed_memory == 0u && memory.read32_be(0x104u) == 0x2u);
     assert(state.gpr[4] == 0x56u);                        // the hook's r3 reached the addi
     assert(observed_r4_after == 0x56u);
+  }
+
+  // A hook's own float math must not reach the guest's FPSCR (invariant I2 in
+  // state.hpp); the guest's flag raised before the hook is kept. mffs runs
+  // after the hook and reads the FPSCR the guest observes.
+  {
+    CpuState discard{};
+    discard.fp_sync();
+    CpuState state{};
+    state.lr = 0x9200u;
+    state.set_fpr(1, 1.0);
+    state.set_fpr(2, 0x1p-60);  // 1.0 + 2^-60 is inexact
+    ExecutionContext context(state, memory, runtime);
+    const auto result = hooks_fp_v2(context);
+    assert(result.reason == FlowReason::Return && result.next_address == 0x9200u);
+    const auto seen = static_cast<std::uint32_t>(state.fpr_bits[5]);
+    assert((seen & fpscr_bits::XX) != 0u && "the guest's inexact flag survives the hook");
+    assert((seen & (fpscr_bits::OX | fpscr_bits::ZX | fpscr_bits::UX)) == 0u &&
+           "the hook's overflow/zero-divide flags never reach the guest");
+    assert((state.observe_fpscr() & (fpscr_bits::OX | fpscr_bits::ZX)) == 0u);
   }
 
   // A true result jumps to a block only the hook reaches.

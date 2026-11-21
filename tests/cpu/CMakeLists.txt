@@ -128,6 +128,7 @@ if(XENON_BUILD_TESTS)
   xenon_enable_test_asserts(xenon_cpu_semantic_verification)
   add_test(NAME xenon_cpu_semantic_verification COMMAND xenon_cpu_semantic_verification)
 
+  xenon_add_generated_cpu_test(fp_exceptions codegen_fp_exceptions.cpp fp_exceptions.cpp)
   xenon_add_generated_cpu_test(function_flow codegen_function_flow.cpp function_flow.cpp)
   xenon_add_generated_cpu_test(branch_matrix codegen_branch_matrix.cpp branch_matrix.cpp)
   xenon_add_generated_cpu_test(control_boundaries codegen_control_boundaries.cpp control_boundaries.cpp)
@@ -222,6 +223,12 @@ int main() {
 
   xenon_add_standalone_test(xenon_cpu_fp_lazy_status_tests
     x86_64/fp_lazy_status.cpp xenon_cpu)
+  xenon_add_standalone_test(xenon_cpu_fpscr_access_lint_tests
+    fpscr_access_lint_tests.cpp)
+  target_compile_definitions(xenon_cpu_fpscr_access_lint_tests PRIVATE
+    XENON_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+  xenon_add_standalone_test(xenon_cpu_fp_host_boundary_tests
+    x86_64/fp_host_boundaries.cpp xenon_cpu)
   xenon_add_standalone_test(xenon_cpu_spin_hint_tests
     codegen/spin_hint.cpp xenon_cpu)
   xenon_add_standalone_test(xenon_cpu_v2_memory_integration_tests
@@ -236,6 +243,8 @@ int main() {
   if(TARGET xenon_memory)
     xenon_add_standalone_test(xenon_dynamic_fallback_rotate_tests
       dynamic_fallback_rotate_tests.cpp xenon_cpu xenon_memory)
+    xenon_add_standalone_test(xenon_dynamic_fallback_fp_exceptions_tests
+      dynamic_fallback_fp_exceptions_tests.cpp xenon_cpu xenon_memory)
     xenon_add_standalone_test(xenon_dynamic_fallback_parity_semantics_tests
       dynamic_fallback_parity_semantics_tests.cpp xenon_cpu xenon_memory)
   endif()

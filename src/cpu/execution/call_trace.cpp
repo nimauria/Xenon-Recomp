@@ -325,6 +325,7 @@ void arm_watch(const Traced& traced, std::uint64_t call, ExecutionContext& conte
 }
 
 void log_entry(const Traced& traced, std::uint64_t call, ExecutionContext& context) {
+  const FpHostScope fp_scope;  // the "%g" formatting below raises host FP flags
   const auto& cpu = context.state;
   std::string out;
   append_format(out,
@@ -347,6 +348,7 @@ void log_entry(const Traced& traced, std::uint64_t call, ExecutionContext& conte
 void log_exit(const Traced& traced, std::uint64_t call, ExecutionContext& context,
               const std::array<std::uint64_t, 32>& entry_gpr,
               const ExecutionResult& result) {
+  const FpHostScope fp_scope;
   const auto& cpu = context.state;
   std::string out;
   append_format(out, "<- %08X #%llu %s next=%08llX r3=%08llX f1=%.9g t=%lld\n", traced.address,

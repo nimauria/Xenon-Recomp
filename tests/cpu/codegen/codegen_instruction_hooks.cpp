@@ -16,8 +16,8 @@ using namespace xenon::cpu;
 namespace {
 
 // Ordinal n names hook_symbols[n]; the runner defines each routine.
-const std::array<std::string, 4> kHookSymbols = {"hook_after", "hook_jump", "hook_observe",
-                                                 "hook_return"};
+const std::array<std::string, 5> kHookSymbols = {"hook_after", "hook_jump", "hook_observe",
+                                                 "hook_return", "hook_float_math"};
 
 bool emit(std::ofstream& out, GuestAddress base, std::span<const std::uint32_t> words,
           std::span<const InstructionHook> hooks, std::string_view name) {
@@ -66,6 +66,14 @@ int main(int argc, char** argv) {
       InstructionHook{.address = 0x7004u, .ordinal = 3u,
                       .on_true = InstructionHookAction::Return}};
 
+  // fp: fadd f3,f1,f2; mffs f5; blr. hook_float_math runs before the mffs and
+  // does float math of its own: the flags that raises must not reach the
+  // guest's FPSCR, while the fadd's own (inexact) flag must.
+  const std::array<std::uint32_t, 3> fp = {0xFC61102Au, 0xFCA0048Eu, 0x4E800020u};
+  const std::array<InstructionHook, 1> fp_hooks = {
+      InstructionHook{.address = 0x8004u, .ordinal = 4u}};
+
+  if (!emit(out, 0x8000u, fp, fp_hooks, "hooks_fp")) return 7;
   if (!emit(out, 0x5000u, observe, observe_hooks, "hooks_observe")) return 4;
   if (!emit(out, 0x6000u, jump, jump_hooks, "hooks_jump")) return 5;
   if (!emit(out, 0x7000u, ret, ret_hooks, "hooks_return")) return 6;
