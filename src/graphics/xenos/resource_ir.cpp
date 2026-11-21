@@ -183,6 +183,9 @@ NativePipelineKey DrawResourceState::native_pipeline_key(
   hash = hash_value(hash, raster.msaa_samples_log2);
   hash = hash_value(hash, raster.clip_disabled);
   hash = hash_value(hash, program.multipass());
+  // PsParamGen (SQ_PROGRAM_CNTL.PARAM_GEN, SQ_CONTEXT_MISC.PARAM_GEN_POS)
+  // selects a different pixel shader: the interpolator it replaces, or none.
+  hash = hash_value(hash, program.param_gen_interpolator());
   hash = hash_value(hash, raster.cull_front);
   hash = hash_value(hash, raster.cull_back);
   hash = hash_value(hash, raster.front_face_clockwise);
@@ -233,6 +236,37 @@ ColorTargetPlan plan_color_targets(const DrawResourceState& state,
     }
   }
   return plan;
+}
+
+bool depth_target_bound(const DrawResourceState& state,
+                        const ColorTargetPlan& color_plan) noexcept {
+  if (state.program.multipass()) return false;
+  if (state.edram_mode != EdramMode::ColorDepth && state.edram_mode != EdramMode::DepthOnly)
+    return false;
+  if (!state.raster.surface_pitch || state.raster.scissor_bottom <= 0) return false;
+  const auto& depth = state.depth_target;
+  if (!depth.test_enabled && !depth.write_enabled && !depth.stencil_enabled) return false;
+  const auto slots = (std::min)(std::size_t{color_plan.attachment_count}, state.color_targets.size());
+  for (std::size_t slot = 0; slot < slots; ++slot)
+    if (color_plan.enabled[slot] && state.color_targets[slot].base_tile == depth.base_tile)
+      return false;
+  return true;
+}
+
+std::uint64_t host_pipeline_key(std::uint64_t state_hash,
+                                const HostPipelineInputs& inputs) noexcept {
+  auto hash = hash_value(state_hash, inputs.topology);
+  hash = hash_value(hash, inputs.rectangle_expansion);
+  hash = hash_value(hash, inputs.point_sprites);
+  hash = hash_value(hash, inputs.color_count);
+  const auto colors = (std::min)(std::size_t{inputs.color_count}, inputs.color_formats.size());
+  for (std::size_t slot = 0; slot < colors; ++slot)
+    hash = hash_value(hash, inputs.color_formats[slot]);
+  hash = hash_value(hash, inputs.depth_bound);
+  if (inputs.depth_bound) hash = hash_value(hash, inputs.depth_format);
+  hash = hash_value(hash, inputs.pixel_variant);
+  if (inputs.pixel_variant) hash = hash_value(hash, inputs.pixel_variant_key);
+  return hash_value(hash, inputs.memexport_writable);
 }
 
 HostDepthTransform host_depth_transform(const RasterState& raster,

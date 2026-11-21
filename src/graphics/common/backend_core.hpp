@@ -539,15 +539,20 @@ class BackendCore {
     const auto pixel = prefetch_decoded.find(draw.pixel_shader.hash);
     if (vertex == prefetch_decoded.end() || pixel == prefetch_decoded.end()) return;
     // The registers variants depend on: RB_SURFACE_INFO (MSAA), RB_DEPTH_INFO
-    // (format), RB_DEPTHCONTROL, SQ_PROGRAM_CNTL and SQ_CONTEXT_MISC (param
-    // gen). A combination seen before is not predicted again.
+    // (format and base), RB_DEPTHCONTROL, SQ_PROGRAM_CNTL and SQ_CONTEXT_MISC
+    // (param gen), plus what decides whether depth is bound at all
+    // (depth_target_bound): the color bases and write mask. A combination
+    // seen before is not predicted again.
     auto mix = [](std::uint64_t hash, std::uint64_t value) {
       hash ^= value + 0x9E3779B97F4A7C15ull + (hash << 6u) + (hash >> 2u);
       return hash;
     };
     std::uint64_t combination = mix(draw.vertex_shader.hash, draw.pixel_shader.hash);
     combination = mix(combination, (prefetch_registers.register_value(0x2000u) >> 16u) & 3u);
-    combination = mix(combination, (prefetch_registers.register_value(0x2002u) >> 16u) & 1u);
+    combination = mix(combination, prefetch_registers.register_value(0x2002u));
+    for (const std::uint32_t color_info : {0x2001u, 0x2003u, 0x2004u, 0x2005u})
+      combination = mix(combination, prefetch_registers.register_value(color_info) & 0xFFFu);
+    combination = mix(combination, prefetch_registers.register_value(0x2104u));
     combination = mix(combination, prefetch_registers.register_value(0x2200u) & 0x7Fu);
     combination = mix(combination, prefetch_registers.register_value(0x2180u));
     combination = mix(combination, prefetch_registers.register_value(0x2181u));
@@ -579,8 +584,12 @@ class BackendCore {
               writable_variant_options());
     }
     const auto state = prefetch_registers.snapshot_targets();
+    // As the draw decides it: depth that is not bound (it shares a color
+    // target's EDRAM base, or the draw is multipass) gets no float20 variant.
+    const auto color_plan =
+        plan_color_targets(state, shader_color_output_mask(pixel->second->reflection));
     const bool float20_depth =
-        !state.program.multipass() &&
+        depth_target_bound(state, color_plan) &&
         state.depth_target.format == static_cast<std::uint8_t>(DepthRenderTargetFormat::D24FS8) &&
         (state.depth_target.test_enabled || state.depth_target.write_enabled);
     if (const auto variant = pixel_variant(

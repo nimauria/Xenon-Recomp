@@ -417,6 +417,89 @@ void run_resolve_without_a_matching_render_target(Backend& backend,
   std::cout << name << " resolve without a matching render target: ok\n";
 }
 
+// Regression (F1; AC6's Direct3D clears put color target 0 and D24S8 depth
+// both at EDRAM tile 0 with depth testing on): the depth target was bound
+// anyway, so the depth image took the color image's tiles in the middle of
+// the draw, and the next color use took them back with depth bits in place
+// of the color the draw wrote. A depth target on the base of a color target
+// the draw writes is not bound (Xenia drops it too): no depth image is made
+// and no tile changes hands. A multipass vertex shader, which only exports to
+// memory, binds no depth target either; a depth target on a base of its own
+// still is.
+template <typename Backend>
+void run_depth_on_a_color_base_is_not_bound(Backend& backend, std::string_view name) {
+  constexpr std::uint32_t kSeparateDepthBaseTile = kSurfaceBaseTile + 64u;
+  xenon::memory::AddressSpace memory;
+  assert(memory.initialize());
+  Edram edram;
+  edram.reset();
+  const EdramSurfaceLayout color_surface{
+      kSurfaceBaseTile, kSurfacePitch, kGrownHeight, MsaaSamples::X1, false, false};
+  for (std::uint32_t y = 0; y < kGrownHeight; ++y) {
+    for (std::uint32_t x = 0; x < kSurfacePitch; ++x) {
+      assert(write_edram_sample(edram, color_surface, x, y,
+                                {0x3C000000u | (y << 8u) | x, 0u}));
+    }
+  }
+  backend.begin_submission(memory, edram);
+  assert_backend_ok(backend, "begin_submission");
+  const auto set_depth_info = [&](std::uint32_t base_tile) {
+    write_register(backend, 0x2002,
+                   base_tile |
+                       (static_cast<std::uint32_t>(DepthRenderTargetFormat::D24S8) << 16u));
+    write_register(backend, 0x2200, (1u << 1u) | (1u << 2u));
+  };
+
+  // A native color owner of the tiles.
+  set_color_draw_state(backend, kGrownHeight);
+  issue_dummy_draw(backend);
+  assert_backend_ok(backend, "color ownership");
+  assert(backend.realized_render_target_count() == 1);
+  assert(backend.realized_depth_target_count() == 0);
+  const auto before = backend.performance_counters();
+
+  // Color and depth on one base, depth tested and written: color only.
+  set_color_draw_state(backend, kGrownHeight);
+  set_depth_info(kSurfaceBaseTile);
+  issue_dummy_draw(backend);
+  assert_backend_ok(backend, "color and depth on one EDRAM base");
+  assert(backend.realized_depth_target_count() == 0);
+  assert(backend.realized_render_target_count() == 1);
+
+  // The color target draws on without taking anything back.
+  set_color_draw_state(backend, kGrownHeight);
+  issue_dummy_draw(backend);
+  assert_backend_ok(backend, "color after the shared-base draw");
+  const auto after = backend.performance_counters();
+  assert(after.direct_edram_transfers == before.direct_edram_transfers);
+  assert(after.gpu_canonical_edram_loads == before.gpu_canonical_edram_loads);
+  assert(after.gpu_canonical_edram_stores == before.gpu_canonical_edram_stores);
+
+  // A multipass vertex shader (SQ_PROGRAM_CNTL.VS_EXPORT_MODE 7) rasterizes
+  // nothing: no color and no depth target, even on a base of its own.
+  set_color_draw_state(backend, kGrownHeight);
+  set_depth_info(kSeparateDepthBaseTile);
+  write_register(backend, 0x2180, 7u << 24u);
+  issue_dummy_draw(backend);
+  assert_backend_ok(backend, "multipass draw");
+  assert(backend.realized_depth_target_count() == 0);
+  assert(backend.realized_render_target_count() == 1);
+
+  // Control: the same rasterizing draw binds its depth target on that base.
+  write_register(backend, 0x2180, 0u);
+  issue_dummy_draw(backend);
+  assert_backend_ok(backend, "depth on a base of its own");
+  assert(backend.realized_depth_target_count() == 1);
+
+  // The color image kept the tiles, and what they held.
+  assert(backend.make_edram_canonical());
+  assert(read_edram_sample(edram, color_surface, 0, 0)[0] == 0x3C000000u);
+  assert(read_edram_sample(edram, color_surface, 40, 0)[0] == 0x3C000028u);
+  assert(read_edram_sample(edram, color_surface, 63, 31)[0] == 0x3C001F3Fu);
+  backend.end_submission();
+  std::cout << name << " depth on a color base is not bound: ok\n";
+}
+
 // AC6's frame: a scene drawn at 640x360 with 4x MSAA is resolved as a
 // 1280x720 single-sample surface over the same EDRAM, converted, byte
 // swapped and cleared. The resolve runs on the GPU straight out of the MSAA
@@ -1810,6 +1893,11 @@ int main() {
     xenon::gpu::vulkan::Backend fresh;
     assert(fresh.initialize({.enable_validation = false}));
     run_resolve_without_a_matching_render_target(fresh, "Vulkan");
+    {
+      xenon::gpu::vulkan::Backend shared_base;
+      assert(shared_base.initialize({.enable_validation = false}));
+      run_depth_on_a_color_base_is_not_bound(shared_base, "Vulkan");
+    }
     xenon::gpu::vulkan::Backend transfer;
     assert(transfer.initialize({.enable_validation = false}));
     run_direct_color_transfer(transfer, "Vulkan");
@@ -1919,6 +2007,11 @@ int main() {
     xenon::gpu::d3d12::Backend fresh;
     assert(fresh.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
     run_resolve_without_a_matching_render_target(fresh, "D3D12");
+    {
+      xenon::gpu::d3d12::Backend shared_base;
+      assert(shared_base.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
+      run_depth_on_a_color_base_is_not_bound(shared_base, "D3D12");
+    }
     xenon::gpu::d3d12::Backend transfer;
     assert(transfer.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
     run_direct_color_transfer(transfer, "D3D12");

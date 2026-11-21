@@ -103,18 +103,14 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
   const auto color_count =
       static_cast<std::size_t>(color_plan.attachment_count);
   DepthTargetImage* active_depth = nullptr;
-  // A depth target on the EDRAM base of a color target the draw writes is
-  // not bound: one surface cannot be bound twice, and depth is the one
-  // dropped, as Xenia does.
-  bool depth_aliases_color = false;
-  for (std::size_t slot = 0; slot < color_count; ++slot)
-    depth_aliases_color |= color_plan.enabled[slot] &&
-                           state.color_targets[slot].base_tile == state.depth_target.base_tile;
-  const bool depth_bound =
-      rasterizes && !depth_aliases_color &&
-      (state.edram_mode == EdramMode::ColorDepth || state.edram_mode == EdramMode::DepthOnly) &&
-      (state.depth_target.test_enabled || state.depth_target.write_enabled ||
-       state.depth_target.stencil_enabled);
+  // Only a rasterizing draw binds depth, and a depth target on the EDRAM base
+  // of a color target the draw writes is not bound: one set of tiles cannot
+  // be held by a color and a depth image at once, and depth is the one
+  // dropped, as Xenia does (depth_target_bound). Binding both handed the
+  // color tiles to the depth image, and the next color use took them back
+  // with depth bits in place of what the draw wrote (AC6's clears put color
+  // and D24S8 depth both at tile 0).
+  const bool depth_bound = depth_target_bound(state, color_plan);
   // How far down the draw reaches, which sizes its render targets
   // (drawable_bottom_for: unclipped draws are bounded by their vertices).
   const auto drawable_bottom = rasterizes ? drawable_bottom_for(*draw, state)
@@ -190,11 +186,7 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
                                          active_targets, active_write_masks,
                                          active_blends)) return;
   }
-  if ((state.edram_mode == EdramMode::ColorDepth ||
-       state.edram_mode == EdramMode::DepthOnly) &&
-      state.raster.surface_pitch && state.raster.scissor_bottom > 0 &&
-      (state.depth_target.test_enabled || state.depth_target.write_enabled ||
-       state.depth_target.stencil_enabled)) {
+  if (depth_bound) {
     EdramSurfaceLayout surface{
         state.depth_target.base_tile, state.raster.surface_pitch,
         std::uint32_t((std::max)(1, drawable_bottom)),
@@ -634,7 +626,8 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     pixel_shader = writable_variant(draw->pixel_shader.hash,
                                     decoded_pixel->second, pixel_shader);
     if (!vertex_shader || !pixel_shader) return;
-    bool float20_depth_variant = false;
+    // The pixel shader variant the draw runs, by key; part of the pipeline key.
+    std::optional<std::uint64_t> pixel_variant_key;
     const auto samples = static_cast<MsaaSamples>(state.raster.msaa_samples_log2);
     // Pixel shader variants: D24FS8 depth output (float20e4 rounding, per
     // sample under MSAA) and PsParamGen (SQ_PROGRAM_CNTL.PARAM_GEN).
@@ -679,7 +672,7 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
                       .first;
       }
       pixel_shader = variant->second;
-      float20_depth_variant = float20_depth;
+      pixel_variant_key = variant_key;
     }
 
     // Shared with drawable_bottom_for(); cached while the guest index buffer
@@ -738,21 +731,24 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
         !vertex_memexport) {
       return;
     }
-    auto pipeline_key = state_pipeline_hash;
-    pipeline_key ^= std::uint64_t(batch.topology) << 61u;
-    if (batch.requires_rectangle_expansion)
-      pipeline_key ^= 0x52454354414E474Cull;
-    if (point_sprites) pipeline_key ^= 0x504F494E54535052ull;
-    if (color_count) {
-      for (std::size_t i = 0; i < color_count; ++i) {
-        pipeline_key ^= std::uint64_t(Api::color_format(active_targets[i]))
-                        << (16u + i * 8u);
-      }
-    } else {
-      pipeline_key ^= 0xD3F7000000000000ull;
-    }
-    if (float20_depth_variant) pipeline_key ^= 0x20E4D24F5A17A11Cull;
-    if (memexport_writable) pipeline_key ^= 0x4D454D4558504F52ull;
+    // Everything the pipeline is built from below: the register state, then
+    // what only the draw knows (host topology, bound targets and their native
+    // formats, whether a depth target is bound, the pixel shader variant).
+    HostPipelineInputs pipeline_inputs{};
+    pipeline_inputs.topology = static_cast<std::uint8_t>(batch.topology);
+    pipeline_inputs.rectangle_expansion = batch.requires_rectangle_expansion;
+    pipeline_inputs.point_sprites = point_sprites;
+    pipeline_inputs.color_count = static_cast<std::uint8_t>(color_count);
+    for (std::size_t i = 0; i < color_count; ++i)
+      pipeline_inputs.color_formats[i] =
+          static_cast<std::uint64_t>(Api::color_format(active_targets[i]));
+    pipeline_inputs.depth_bound = active_depth != nullptr;
+    if (active_depth)
+      pipeline_inputs.depth_format = static_cast<std::uint64_t>(active_depth->format());
+    pipeline_inputs.pixel_variant = pixel_variant_key.has_value();
+    pipeline_inputs.pixel_variant_key = pixel_variant_key.value_or(0u);
+    pipeline_inputs.memexport_writable = memexport_writable;
+    const auto pipeline_key = host_pipeline_key(state_pipeline_hash, pipeline_inputs);
     if (!pipeline_executor_bound) {
       pipelines.set_executor(async_pipelines_enabled() ? shader_prefetch.get() : nullptr);
       pipeline_executor_bound = true;

@@ -95,6 +95,8 @@ class Backend final : public xenon::gpu::Backend {
   [[nodiscard]] bool resource_layout_ready() const noexcept;
   [[nodiscard]] std::size_t realized_texture_count() const noexcept;
   [[nodiscard]] std::size_t realized_render_target_count() const noexcept;
+  // Native depth/stencil images alive (draws that bound a depth target).
+  [[nodiscard]] std::size_t realized_depth_target_count() const noexcept;
   // The rows of the tallest colour render target alive: how much EDRAM
   // the draws so far had to cover (a regression check for draws sized to
   // an open scissor).

@@ -63,8 +63,9 @@ class PipelineExecutor {
  public:
   virtual ~PipelineExecutor() = default;
   // Queues `task` under `id`: urgent tasks run before every non-urgent one,
-  // each group in submission order.
-  virtual void submit(std::uint64_t id, std::function<void()> task, bool urgent) = 0;
+  // each group in submission order. False: the task was not accepted (the pool
+  // is shutting down) and will never run; the caller must not wait for it.
+  [[nodiscard]] virtual bool submit(std::uint64_t id, std::function<void()> task, bool urgent) = 0;
   // Moves a still-queued task to the urgent group; false when `id` is not
   // waiting in the queue (running, finished, or unknown).
   virtual bool promote(std::uint64_t id) = 0;
@@ -161,8 +162,18 @@ class PipelineBuilds {
     perf::add(perf::Counter::PipelinesQueued, 1u);
     if (!executor_) {
       run(slot);
-    } else {
-      executor_->submit(key, [this, &slot] { run(slot); }, urgent);
+    } else if (!executor_->submit(key, [this, &slot] { run(slot); }, urgent)) {
+      // The pool dropped the task: finish the slot here, or a drain() or
+      // wait() would block on a build that never runs.
+      slot.build_ = nullptr;
+      slot.error_ = "pipeline creation was dropped: the worker pool is shutting down";
+      perf::add(perf::Counter::PipelineFailures, 1u);
+      {
+        std::scoped_lock lock(mutex_);
+        slot.state_.store(PipelineState::Failed, std::memory_order_release);
+        --outstanding_;
+      }
+      done_.notify_all();
     }
     return slot;
   }

@@ -82,16 +82,17 @@ bool ShaderCompileQueue::prefetched(std::uint64_t key) const {
   return prepared_.contains(key);
 }
 
-void ShaderCompileQueue::submit(std::uint64_t id, std::function<void()> task, bool urgent) {
+bool ShaderCompileQueue::submit(std::uint64_t id, std::function<void()> task, bool urgent) {
   {
     std::scoped_lock lock(mutex_);
-    if (stopping_) return;
+    if (stopping_) return false;
     Job job{};
     job.key = id;
     job.task = std::move(task);
     (urgent ? urgent_ : queue_).push_back(std::move(job));
   }
   work_ready_.notify_one();
+  return true;
 }
 
 bool ShaderCompileQueue::promote(std::uint64_t id) {

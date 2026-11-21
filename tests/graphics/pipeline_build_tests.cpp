@@ -57,12 +57,19 @@ class TestPool final : public gpu::PipelineExecutor {
     ready_.notify_all();
     for (auto& worker : workers_) worker.join();
   }
-  void submit(std::uint64_t id, std::function<void()> task, bool urgent) override {
+  bool submit(std::uint64_t id, std::function<void()> task, bool urgent) override {
     {
       std::scoped_lock lock(mutex_);
+      if (reject_) return false;
       (urgent ? urgent_ : normal_).push_back({id, std::move(task)});
     }
     ready_.notify_one();
+    return true;
+  }
+  // From now on submit() refuses tasks, as a pool that is shutting down does.
+  void reject_new_tasks() {
+    std::scoped_lock lock(mutex_);
+    reject_ = true;
   }
   bool promote(std::uint64_t id) override {
     std::scoped_lock lock(mutex_);
@@ -94,6 +101,7 @@ class TestPool final : public gpu::PipelineExecutor {
   std::deque<std::pair<std::uint64_t, std::function<void()>>> urgent_, normal_;
   std::vector<std::thread> workers_;
   bool stopping_{};
+  bool reject_{};
 };
 
 // A gate a build blocks on until the test opens it.
@@ -323,6 +331,23 @@ void test_states_are_observable() {
   assert(std::string(gpu::to_string(gpu::PipelineState::Failed)) == "failed");
 }
 
+void test_a_dropped_task_fails_its_slot_instead_of_hanging() {
+  TestPool pool(1);
+  Builds builds;
+  builds.set_executor(&pool);
+  auto& before = builds.request(1, ok_build(1), false);
+  assert(builds.wait(before) == gpu::PipelineState::Ready);
+  pool.reject_new_tasks();
+  auto& dropped = builds.request(2, ok_build(2), true);
+  // The pool refused the task: the slot is Failed (not Queued forever), and
+  // neither wait() nor drain() blocks.
+  assert(dropped.state() == gpu::PipelineState::Failed);
+  assert(builds.wait(dropped) == gpu::PipelineState::Failed);
+  assert(!dropped.error().empty());
+  assert(builds.outstanding() == 0);
+  builds.drain();
+}
+
 #ifdef XENON_TEST_DXC
 // The real worker pool: urgent tasks first, promotion, one worker.
 void test_shader_worker_pool_runs_pipeline_tasks_in_priority_order() {
@@ -334,7 +359,7 @@ void test_shader_worker_pool_runs_pipeline_tasks_in_priority_order() {
   std::mutex mutex;
   std::vector<int> order;
   std::promise<void> running;
-  queue.submit(1, [&] { running.set_value(); gate.wait(); }, true);
+  (void)queue.submit(1, [&] { running.set_value(); gate.wait(); }, true);
   running.get_future().wait();
   const auto record = [&](int id) {
     return [&, id] {
@@ -342,10 +367,10 @@ void test_shader_worker_pool_runs_pipeline_tasks_in_priority_order() {
       order.push_back(id);
     };
   };
-  queue.submit(10, record(10), false);
-  queue.submit(11, record(11), false);
-  queue.submit(12, record(12), true);
-  queue.submit(13, record(13), false);
+  (void)queue.submit(10, record(10), false);
+  (void)queue.submit(11, record(11), false);
+  (void)queue.submit(12, record(12), true);
+  (void)queue.submit(13, record(13), false);
   assert(queue.promote(13));
   assert(!queue.promote(13));   // already urgent
   assert(!queue.promote(999));  // unknown
@@ -376,6 +401,7 @@ int main() {
   test_no_deadlock_with_one_worker();
   test_priority_ordering();
   test_states_are_observable();
+  test_a_dropped_task_fails_its_slot_instead_of_hanging();
 #ifdef XENON_TEST_DXC
   test_shader_worker_pool_runs_pipeline_tasks_in_priority_order();
 #endif

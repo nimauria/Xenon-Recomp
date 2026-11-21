@@ -76,7 +76,8 @@ class ShaderCompileQueue final : public PipelineExecutor {
   // non-urgent one - shader compiles and prefetches included - each group in
   // submission order. A task must not wait for another task or compile of the
   // queue (it could occupy the last free worker); the pipeline builds do not.
-  void submit(std::uint64_t id, std::function<void()> task, bool urgent) override;
+  // False (the task is not queued) once the queue is shutting down.
+  [[nodiscard]] bool submit(std::uint64_t id, std::function<void()> task, bool urgent) override;
   // Moves a task still waiting in the normal group to the end of the urgent
   // group. False when `id` is not waiting there.
   bool promote(std::uint64_t id) override;

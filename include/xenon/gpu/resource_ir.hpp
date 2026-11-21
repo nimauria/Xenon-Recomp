@@ -378,6 +378,46 @@ struct ColorTargetPlan {
 [[nodiscard]] std::uint8_t shader_color_output_mask(
     const ShaderReflection& reflection) noexcept;
 
+// Whether a draw binds its depth/stencil target: a rasterizing draw (not a
+// multipass vertex shader, which only exports to memory) in ColorDepth or
+// DepthOnly mode, with a surface pitch and a scissor to size the target, that
+// tests or writes depth or stencil. A depth target on the EDRAM base of a
+// color target the draw writes (color_plan) is not bound: one set of EDRAM
+// tiles cannot be held by a color and a depth image at once, and depth, the
+// earlier pipeline stage, is the one dropped, as Xenia's render target cache
+// does. AC6's Direct3D clears set color and D24S8 depth both at tile 0.
+[[nodiscard]] bool depth_target_bound(const DrawResourceState& state,
+                                      const ColorTargetPlan& color_plan) noexcept;
+
+// What a draw's host pipeline depends on beyond its register state
+// (DrawResourceState::native_pipeline_key): the host topology and the
+// geometry expansion it needs, the native formats of the bound color targets,
+// whether a depth target is bound and in which native format, the pixel
+// shader variant the draw selected, and whether the shaders run with
+// writable guest memory. Formats are API enumerations (DXGI_FORMAT,
+// VkFormat) widened to 64 bits.
+struct HostPipelineInputs {
+  std::uint8_t topology{};
+  bool rectangle_expansion{};
+  bool point_sprites{};
+  std::uint8_t color_count{};
+  std::array<std::uint64_t, 4> color_formats{};
+  bool depth_bound{};
+  std::uint64_t depth_format{};
+  // The pixel shader variant (float20e4 depth, per-sample, writable memory,
+  // PsParamGen) by its variant key; none when the draw runs the shader as
+  // loaded.
+  bool pixel_variant{};
+  std::uint64_t pixel_variant_key{};
+  bool memexport_writable{};
+};
+
+// The key a draw's host pipeline is cached under. Every input is hashed in
+// (FNV-1a over its bytes), never XORed into bit positions another input also
+// uses: two draws share a pipeline only when every input matches.
+[[nodiscard]] std::uint64_t host_pipeline_key(std::uint64_t state_hash,
+                                              const HostPipelineInputs& inputs) noexcept;
+
 // Xenos dual polygon mode can request a different representation for front and
 // back faces. Modern pipelines expose one fill mode, so choose the most
 // conservative visible representation (point < line < fill), matching the

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <bit>
@@ -1192,6 +1193,186 @@ void test_snapshot_matches_a_fresh_decode_after_any_writes() {
   }
 }
 
+// Regression: PsParamGen (SQ_PROGRAM_CNTL.PARAM_GEN, SQ_CONTEXT_MISC
+// PARAM_GEN_POS) selects a different pixel shader, but the pipeline key did
+// not see it, so a draw with it on and one with it off - or at another
+// interpolator - shared one pipeline and one of them ran the wrong shader.
+void test_pipeline_key_follows_param_gen() {
+  using namespace xenon::gpu;
+  ResourceStateTracker tracker;
+  ir::DrawPacket draw{};
+  draw.vertex_shader = {true, 1, 0};
+  draw.pixel_shader = {true, 2, 0};
+  draw.primitive_type = PrimitiveType::TriangleList;
+  const auto key = [&](std::uint32_t program_control, std::uint32_t context_misc) {
+    tracker.apply({0x2180, program_control});
+    tracker.apply({0x2181, context_misc});
+    return tracker.snapshot().native_pipeline_key(draw);
+  };
+  constexpr std::uint32_t param_gen = 1u << 18;
+  const auto off = key(0u, 3u << 8);
+  const auto at_3 = key(param_gen, 3u << 8);
+  const auto at_5 = key(param_gen, 5u << 8);
+  assert(!(at_3 == off));
+  assert(!(at_5 == off));
+  assert(!(at_5 == at_3));
+  // A position past the 16 interpolators replaces none: the shader as loaded.
+  assert(key(param_gen, 16u << 8) == off);
+  // PARAM_GEN_POS means nothing while PARAM_GEN is off.
+  assert(key(0u, 5u << 8) == off);
+}
+
+// Which draws bind their depth target (F1, G2): a depth target on the EDRAM
+// base of a color target the draw writes is dropped (AC6's clears put color
+// 0 and D24S8 depth both at tile 0, and binding both moved the color tiles
+// into the depth image); a multipass vertex shader binds none; and so does a
+// draw outside ColorDepth/DepthOnly, or with no pitch or scissor to size it.
+void test_depth_target_binding() {
+  using namespace xenon::gpu;
+  DrawResourceState state{};
+  state.edram_mode = EdramMode::ColorDepth;
+  state.raster.surface_pitch = 640;
+  state.raster.scissor_bottom = 360;
+  state.color_targets[0].enabled = true;
+  state.color_targets[0].write_mask = 0xF;
+  state.color_targets[0].base_tile = 0;
+  state.depth_target.base_tile = 720;
+  state.depth_target.test_enabled = true;
+  state.depth_target.write_enabled = true;
+  const auto plan = plan_color_targets(state, 0b0001u);
+  assert(plan.enabled[0]);
+  assert(depth_target_bound(state, plan));
+
+  // Depth on color 0's base: color is bound, depth is not.
+  state.depth_target.base_tile = 0;
+  assert(!depth_target_bound(state, plan));
+  // A color target the shader does not export does not take the base.
+  assert(depth_target_bound(state, plan_color_targets(state, 0u)));
+  // Any bound MRT slot on the depth base takes it, not only slot 0.
+  state.color_targets[0].base_tile = 300;
+  state.color_targets[1] = state.color_targets[0];
+  state.color_targets[1].base_tile = 0;
+  const auto mrt = plan_color_targets(state, 0b0011u);
+  assert(mrt.enabled[0] && mrt.enabled[1]);
+  assert(!depth_target_bound(state, mrt));
+  state.color_targets[1] = {};
+  state.color_targets[0].base_tile = 0;
+  state.depth_target.base_tile = 720;
+
+  // A multipass vertex shader only exports to memory.
+  state.program.vertex_export_mode = 7;
+  assert(!depth_target_bound(state, ColorTargetPlan{}));
+  state.program.vertex_export_mode = 0;
+
+  // Depth-only passes bind depth; modes that write no surface do not.
+  state.edram_mode = EdramMode::DepthOnly;
+  assert(depth_target_bound(state, plan_color_targets(state, 0b0001u)));
+  for (const auto mode : {EdramMode::NoOperation, EdramMode::Copy}) {
+    state.edram_mode = mode;
+    assert(!depth_target_bound(state, plan_color_targets(state, 0b0001u)));
+  }
+  state.edram_mode = EdramMode::ColorDepth;
+
+  // No surface extent to size it.
+  state.raster.surface_pitch = 0;
+  assert(!depth_target_bound(state, plan));
+  state.raster.surface_pitch = 640;
+  state.raster.scissor_bottom = 0;
+  assert(!depth_target_bound(state, plan));
+  state.raster.scissor_bottom = 360;
+
+  // Nothing tested or written: no depth target; stencil alone is enough.
+  state.depth_target.test_enabled = false;
+  state.depth_target.write_enabled = false;
+  assert(!depth_target_bound(state, plan));
+  state.depth_target.stencil_enabled = true;
+  assert(depth_target_bound(state, plan));
+}
+
+// The host pipeline key (G1, G2, G3): two draws whose register state hashes
+// the same (native_pipeline_key does not see edram_mode, pitch or scissor)
+// still get different pipelines when one binds a depth target and the other
+// does not, or when they run different pixel shader variants; and no two
+// different input sets cancel out, as XORing formats and constants into
+// shared bit positions could.
+void test_host_pipeline_key_separates_its_inputs() {
+  using namespace xenon::gpu;
+  // The memexport scenario of G2: a draw with no color target and depth
+  // testing on, once in DepthOnly (depth bound) and once with no EDRAM mode.
+  DrawResourceState state{};
+  state.edram_mode = EdramMode::DepthOnly;
+  state.raster.surface_pitch = 640;
+  state.raster.scissor_bottom = 360;
+  state.depth_target.test_enabled = true;
+  ir::DrawPacket draw{};
+  draw.vertex_shader = {true, 1, 0};
+  draw.pixel_shader = {true, 2, 0};
+  auto unbound = state;
+  unbound.edram_mode = EdramMode::NoOperation;
+  assert(state.pipeline_hash(draw) == unbound.pipeline_hash(draw));
+  HostPipelineInputs with_depth{};
+  with_depth.memexport_writable = true;
+  with_depth.depth_bound = depth_target_bound(state, ColorTargetPlan{});
+  with_depth.depth_format = 45;  // DXGI_FORMAT_D24_UNORM_S8_UINT
+  HostPipelineInputs without_depth = with_depth;
+  without_depth.depth_bound = depth_target_bound(unbound, ColorTargetPlan{});
+  without_depth.depth_format = 0;
+  assert(with_depth.depth_bound && !without_depth.depth_bound);
+  assert(host_pipeline_key(state.pipeline_hash(draw), with_depth) !=
+         host_pipeline_key(unbound.pipeline_hash(draw), without_depth));
+  // The depth format counts only when a depth target is bound.
+  auto other_format = with_depth;
+  other_format.depth_format = 40;  // DXGI_FORMAT_D32_FLOAT
+  assert(host_pipeline_key(1u, other_format) != host_pipeline_key(1u, with_depth));
+  auto stale_format = without_depth;
+  stale_format.depth_format = 45;
+  assert(host_pipeline_key(1u, stale_format) == host_pipeline_key(1u, without_depth));
+
+  // Every combination below is a different pipeline, so every key differs.
+  std::vector<std::uint64_t> keys;
+  for (std::uint8_t topology = 0; topology < 3; ++topology)
+    for (std::uint8_t colors = 0; colors < 3; ++colors)
+      for (const std::uint64_t slot_format : {28ull, 87ull})
+        for (const bool depth : {false, true})
+          for (const std::uint64_t variant : {0ull, 0x5041524D47454E00ull ^ (3ull << 40),
+                                              0x5041524D47454E00ull ^ (5ull << 40)})
+            for (const bool memexport : {false, true}) {
+              if (!colors && slot_format != 28ull) continue;  // no slot to vary
+              HostPipelineInputs inputs{};
+              inputs.topology = topology;
+              inputs.color_count = colors;
+              // The last bound slot takes the varied format, the others 28.
+              for (int slot = 0; slot < colors; ++slot)
+                inputs.color_formats[static_cast<std::size_t>(slot)] =
+                    slot + 1 == colors ? slot_format : 28ull;
+              inputs.depth_bound = depth;
+              inputs.depth_format = 45;
+              inputs.pixel_variant = variant != 0;
+              inputs.pixel_variant_key = variant;
+              inputs.memexport_writable = memexport;
+              keys.push_back(host_pipeline_key(0x1234u, inputs));
+            }
+  for (const bool expansion : {false, true})
+    for (const bool sprites : {false, true}) {
+      if (!expansion && !sprites) continue;
+      HostPipelineInputs inputs{};
+      inputs.rectangle_expansion = expansion;
+      inputs.point_sprites = sprites;
+      keys.push_back(host_pipeline_key(0x1234u, inputs));
+    }
+  // A color slot beyond the count is not part of the pipeline.
+  HostPipelineInputs one_color{};
+  one_color.color_count = 1;
+  one_color.color_formats = {28u, 87u, 87u, 87u};
+  auto one_color_clean = one_color;
+  one_color_clean.color_formats = {28u, 0u, 0u, 0u};
+  assert(host_pipeline_key(0x1234u, one_color) == host_pipeline_key(0x1234u, one_color_clean));
+  std::sort(keys.begin(), keys.end());
+  assert(std::adjacent_find(keys.begin(), keys.end()) == keys.end());
+  // The register state is part of the key.
+  assert(host_pipeline_key(1u, HostPipelineInputs{}) != host_pipeline_key(2u, HostPipelineInputs{}));
+}
+
 int main() {
   test_snapshot_matches_a_fresh_decode_after_any_writes();
   test_rectangle_lists_are_never_face_culled();
@@ -1213,5 +1394,8 @@ int main() {
   test_host_polygon_mode();
   test_preferred_polygon_offset();
   test_depth_control_without_effect_is_disabled();
+  test_pipeline_key_follows_param_gen();
+  test_depth_target_binding();
+  test_host_pipeline_key_separates_its_inputs();
   std::cout << "xenon_resource_ir_tests: ok\n";
 }

@@ -98,6 +98,8 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
     return pipeline_cache_handle;
   }
   void open_pipeline_cache(const std::filesystem::path& path) {
+    // Queued builds hold the cache handle that close destroys.
+    drain_pipeline_builds();
     close_pipeline_cache();
     pipeline_cache_path = path;
     std::vector<char> data;
@@ -858,6 +860,9 @@ std::size_t Backend::realized_texture_count() const noexcept {
 }
 std::size_t Backend::realized_render_target_count() const noexcept {
   return impl_->render_targets.size();
+}
+std::size_t Backend::realized_depth_target_count() const noexcept {
+  return impl_->depth_targets.size();
 }
 std::uint32_t Backend::tallest_render_target_rows() const noexcept {
   std::uint32_t rows = 0;

@@ -863,6 +863,9 @@ std::size_t Backend::realized_texture_count() const noexcept {
 std::size_t Backend::realized_render_target_count() const noexcept {
   return impl_->render_targets.size();
 }
+std::size_t Backend::realized_depth_target_count() const noexcept {
+  return impl_->depth_targets.size();
+}
 std::uint32_t Backend::tallest_render_target_rows() const noexcept {
   std::uint32_t rows = 0;
   for (const auto& [key, image] : impl_->render_targets)
