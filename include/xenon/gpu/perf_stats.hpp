@@ -173,6 +173,8 @@ enum class Counter : std::uint32_t {
   PipelineWaits,       // draws that had to wait for their pipeline
   PipelinesQueued,     // pipelines handed to the async build workers
   PipelineFailures,    // pipeline builds that failed
+  BarrierWaitRegisters,   // ... of BarrierWaits, those polling a register (the rest poll memory)
+  BarrierWaitRegisterNs,  // time the frontend was held by them
   Count,
 };
 

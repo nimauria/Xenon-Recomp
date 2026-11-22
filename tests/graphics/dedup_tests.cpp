@@ -446,6 +446,11 @@ void test_texture_consume_uses_the_journal_with_exact_results() {
   const auto walks_before = tracker.consume_walks();
   assert(tracker.consume_dirty(3, coherency, epoch));
   assert(tracker.consume_walks() == walks_before + 1u);
+  // Every walk here was the cheaper choice (a texture of a few pages against an
+  // interval of many epochs), none a journal that could not answer: that second
+  // kind is what the diagnostic would flag in a running title.
+  assert(tracker.consume_journal_unknown() == 0u);
+  assert(tracker.consume_walks_by_cost() == tracker.consume_walks());
   assert(tracker.consume_dirty(1, coherency, epoch));  // the 0x400000 write, seen again
   assert(!tracker.consume_dirty(1, coherency, epoch));
 }

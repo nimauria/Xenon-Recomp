@@ -229,6 +229,27 @@ class CommandProcessor::Reader {
     return value;
   }
 
+  // `count` dwords, as count read() calls would return them, fetched with one
+  // guest-memory copy per contiguous run (two at most: a payload may wrap the
+  // ring) instead of one per dword.
+  void read_dwords(std::uint32_t* out, std::uint32_t count) {
+    if (count > remaining_) throw std::runtime_error("truncated GPU command packet");
+    std::uint32_t done = 0;
+    while (done < count) {
+      const std::uint32_t run = (std::min)(count - done, capacity_ - index_);
+      const std::span<std::byte> bytes(reinterpret_cast<std::byte*>(out + done),
+                                       std::size_t{run} * 4u);
+      if (!memory_.copy_physical_range(base_ + index_ * 4u, bytes)) {
+        throw std::runtime_error("GPU command read from invalid physical RAM");
+      }
+      for (std::uint32_t i = 0; i < run; ++i)
+        out[done + i] = load_be32(reinterpret_cast<const std::byte*>(out + done + i));
+      done += run;
+      index_ = (index_ + run) % capacity_;
+    }
+    remaining_ -= count;
+  }
+
   // The next dword, without consuming it.
   [[nodiscard]] std::uint32_t peek() const {
     if (!remaining_) throw std::runtime_error("truncated GPU command packet");
@@ -442,9 +463,8 @@ std::vector<std::uint32_t> CommandProcessor::read_payload(Reader& reader,
   if (reader.remaining() < count) {
     throw std::runtime_error("truncated Xenos type-3 packet");
   }
-  std::vector<std::uint32_t> payload;
-  payload.reserve(count);
-  for (std::uint32_t i = 0; i < count; ++i) payload.push_back(reader.read());
+  std::vector<std::uint32_t> payload(count);
+  reader.read_dwords(payload.data(), count);
   return payload;
 }
 
@@ -827,7 +847,7 @@ void CommandProcessor::execute_wait_reg_mem(
   // wrote is observed through it. AC6 polls it after every resolve, so
   // treating it as a barrier waited for each resolve's readback.
   if (memory_source || payload[1] != kCoherStatusHostRegister)
-    before_guest_visible_effect(BarrierKind::Wait);
+    before_guest_visible_effect(memory_source ? BarrierKind::Wait : BarrierKind::WaitRegister);
   // Polling COHER_STATUS_HOST is how a title waits for a host-memory coherency
   // request it queued (texture/vertex cache invalidation over a range). The
   // command processor completes the request itself as part of the poll and the
@@ -916,7 +936,7 @@ void CommandProcessor::execute_wait_register(
         "PM4_WAIT_REG_EQ/GTE requires exactly 4 dwords");
   }
   const std::uint32_t register_index = payload[0];
-  before_guest_visible_effect(BarrierKind::Wait);
+  before_guest_visible_effect(BarrierKind::WaitRegister);
   if (!registers_.valid(register_index)) {
     throw std::out_of_range("PM4 compact wait register outside register file");
   }
@@ -1470,7 +1490,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
 
   if (header.opcode == Type3Opcode::RegRmw) {
     execute_reg_rmw(payload);
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1481,26 +1501,26 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
 
   if (header.opcode == Type3Opcode::CondExec) {
     execute_cond_exec(reader, payload);
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::CondWrite) {
     execute_cond_write(payload);
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::WaitRegMem) {
     execute_wait_reg_mem(payload);
-    stream_.emit(ir::SynchronizationPacket{header.opcode, payload});
+    stream_.emit(ir::SynchronizationPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::WaitRegEq ||
       header.opcode == Type3Opcode::WaitRegGte) {
     execute_wait_register(payload, header.opcode == Type3Opcode::WaitRegGte);
-    stream_.emit(ir::SynchronizationPacket{header.opcode, payload});
+    stream_.emit(ir::SynchronizationPacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1511,7 +1531,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
     for (std::size_t i = 1; i < payload.size(); ++i) {
       emit_register_write(index++, payload[i]);
     }
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1523,28 +1543,28 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       emit_register_write(index++, payload[i]);
     }
     if (header.opcode == Type3Opcode::SetShaderConstants) {
-      stream_.emit(ir::ShaderPacket{header.opcode, payload});
+      stream_.emit(ir::ShaderPacket{header.opcode, std::move(payload)});
     } else {
-      stream_.emit(ir::StatePacket{header.opcode, payload});
+      stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     }
     return;
   }
 
   if (header.opcode == Type3Opcode::SetShaderBases) {
     execute_set_shader_bases(payload);
-    stream_.emit(ir::ShaderPacket{header.opcode, payload});
+    stream_.emit(ir::ShaderPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::InvalidateState) {
     execute_invalidate_state(payload);
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::ImStore) {
     if (execute_im_store(payload)) {
-      stream_.emit(ir::ShaderPacket{header.opcode, payload});
+      stream_.emit(ir::ShaderPacket{header.opcode, std::move(payload)});
       return;
     }
     // Unknown/shared instruction-store selectors were not executed.
@@ -1589,7 +1609,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       active_pixel_decoded_ = decoded;
     }
     stream_.emit(ir::ShaderLoad{header.opcode, false, address,
-                                std::move(program), std::move(decoded), payload});
+                                std::move(program), std::move(decoded), std::move(payload)});
     return;
   }
 
@@ -1622,7 +1642,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       active_pixel_decoded_ = decoded;
     }
     stream_.emit(ir::ShaderLoad{header.opcode, true, 0,
-                                std::move(program), std::move(decoded), payload});
+                                std::move(program), std::move(decoded), std::move(payload)});
     return;
   }
 
@@ -1647,43 +1667,43 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
           index++,
           load_be32(constant_snapshot.data() + std::size_t(i) * 4u));
     }
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::LoadAluConstant) {
     execute_load_alu_constant(payload);
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::VizQuery) {
     execute_viz_query(payload);
-    stream_.emit(ir::EventPacket{header.opcode, payload});
+    stream_.emit(ir::EventPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::EventWrite) {
     execute_event_write(payload);
-    stream_.emit(ir::EventPacket{header.opcode, payload});
+    stream_.emit(ir::EventPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::EventWriteShaderDone) {
     execute_event_write_shader_done(payload);
-    stream_.emit(ir::EventPacket{header.opcode, payload});
+    stream_.emit(ir::EventPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::EventWriteExtent) {
     execute_event_write_extent(payload);
-    stream_.emit(ir::EventPacket{header.opcode, payload});
+    stream_.emit(ir::EventPacket{header.opcode, std::move(payload)});
     return;
   }
 
   if (header.opcode == Type3Opcode::Interrupt) {
     execute_interrupt(payload);
-    stream_.emit(ir::EventPacket{header.opcode, payload});
+    stream_.emit(ir::EventPacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1692,7 +1712,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       throw std::runtime_error("PM4_SET_BIN_BASE_OFFSET missing value");
     }
     bin_base_offset_ = payload[0];
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1708,7 +1728,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
     } else {
       bin_select_ = value;
     }
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 
@@ -1738,7 +1758,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       default:
         break;
     }
-    stream_.emit(ir::StatePacket{header.opcode, payload});
+    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
     return;
   }
 

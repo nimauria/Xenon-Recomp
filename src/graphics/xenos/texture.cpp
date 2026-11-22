@@ -909,6 +909,7 @@ bool TextureDirtyTracker::consume_dirty(
       perf::add(perf::Counter::TextureConsumeJournal, 1u);
       dirty = probe == memory::GuestMemoryCoherency::JournalProbe::Dirty;
     } else {
+    if (span <= pages) ++journal_unknown_; else ++walks_by_cost_;
     ++walks_;
     perf::add(perf::Counter::TextureConsumeWalks, 1u);
     for (const auto& range : entry.ranges) {
@@ -949,6 +950,14 @@ std::uint64_t TextureDirtyTracker::consume_walks_skipped() const noexcept {
 std::uint64_t TextureDirtyTracker::consume_journal_checks() const noexcept {
   const std::scoped_lock lock(mutex_);
   return journal_checks_;
+}
+std::uint64_t TextureDirtyTracker::consume_walks_by_cost() const noexcept {
+  const std::scoped_lock lock(mutex_);
+  return walks_by_cost_;
+}
+std::uint64_t TextureDirtyTracker::consume_journal_unknown() const noexcept {
+  const std::scoped_lock lock(mutex_);
+  return journal_unknown_;
 }
 std::uint64_t TextureDirtyTracker::consume_walks() const noexcept {
   const std::scoped_lock lock(mutex_);

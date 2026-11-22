@@ -157,7 +157,9 @@ class CommandProcessor {
   // What a guest-visible barrier is for (last_barrier_kind(), read by the
   // barrier callback): a CP interrupt, a front-buffer flip, a wait on memory
   // or a register, or a guest memory write or instruction store.
-  enum class BarrierKind : std::uint8_t { Write, Wait, Interrupt, Swap, ShaderStore };
+  // Wait polls memory; WaitRegister polls a register (WAIT_REG_MEM on a register,
+  // WAIT_REG_EQ/GTE): counted apart so the report says which a title uses.
+  enum class BarrierKind : std::uint8_t { Write, Wait, Interrupt, Swap, ShaderStore, WaitRegister };
   [[nodiscard]] BarrierKind last_barrier_kind() const noexcept { return barrier_kind_; }
   void set_guest_visible_barrier(std::function<void()> barrier) {
     guest_visible_barrier_ = std::move(barrier);

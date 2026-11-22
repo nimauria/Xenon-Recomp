@@ -36,8 +36,20 @@ Clock::time_point g_window_start{};
 std::mutex g_last_line_mutex;
 std::string g_last_line;
 
+// add() makes one atomic update (it runs a few dozen times per draw on the
+// backend thread); the lifetime total is kept by folding each window into
+// g_lifetime when it is taken, and lifetime() adds the window still open. Both
+// happen under g_fold_mutex so a reader never sees a window that has been
+// emptied but not yet folded.
+std::mutex g_fold_mutex;
+
 std::uint64_t take(Counter counter) noexcept {
-  return g_counters[static_cast<std::size_t>(counter)].exchange(0u, std::memory_order_relaxed);
+  const auto index = static_cast<std::size_t>(counter);
+  const std::scoped_lock lock(g_fold_mutex);
+  const auto value = g_counters[index].exchange(0u, std::memory_order_relaxed);
+  // A maximum is not a total: it has no lifetime sum.
+  if (counter != Counter::BackendQueueMax) g_lifetime[index].fetch_add(value, std::memory_order_relaxed);
+  return value;
 }
 
 double ms(std::uint64_t ns) { return static_cast<double>(ns) / 1e6; }
@@ -52,7 +64,6 @@ double percentile(const std::vector<double>& sorted, double p) {
 
 void add(Counter counter, std::uint64_t value) noexcept {
   g_counters[static_cast<std::size_t>(counter)].fetch_add(value, std::memory_order_relaxed);
-  g_lifetime[static_cast<std::size_t>(counter)].fetch_add(value, std::memory_order_relaxed);
 }
 
 void note_max(Counter counter, std::uint64_t value) noexcept {
@@ -64,7 +75,10 @@ void note_max(Counter counter, std::uint64_t value) noexcept {
 }
 
 std::uint64_t lifetime(Counter counter) noexcept {
-  return g_lifetime[static_cast<std::size_t>(counter)].load(std::memory_order_relaxed);
+  const auto index = static_cast<std::size_t>(counter);
+  const std::scoped_lock lock(g_fold_mutex);
+  const auto open = counter == Counter::BackendQueueMax ? 0u : g_counters[index].load(std::memory_order_relaxed);
+  return g_lifetime[index].load(std::memory_order_relaxed) + open;
 }
 
 void set_frame_timeline(bool enabled) noexcept {
@@ -76,7 +90,7 @@ bool frame_timeline_enabled() noexcept { return g_frame_timeline.load(std::memor
 std::string take_frame_timeline_line(Clock::time_point when) {
   std::scoped_lock lock(g_timeline_mutex);
   std::array<std::uint64_t, static_cast<std::size_t>(Counter::Count)> now{};
-  for (std::size_t i = 0; i < now.size(); ++i) now[i] = g_lifetime[i].load(std::memory_order_relaxed);
+  for (std::size_t i = 0; i < now.size(); ++i) now[i] = lifetime(static_cast<Counter>(i));
   const auto delta = [&](Counter counter) {
     const auto i = static_cast<std::size_t>(counter);
     return now[i] - g_timeline_previous[i];
@@ -172,7 +186,7 @@ std::string take_line(double seconds) {
                 "up %llu reuse %llu binds set %llu skip %llu texmark %llu (%llu touched) "
                 "imload hit %llu miss %llu mirror batches %llu ranges %llu constfill skip %llu "
                 "blocks %llu texconsume journal %llu walk %llu | pipelines queued %llu failed "
-                "%llu wait %.0f ms (%llu)\n",
+                "%llu wait %.0f ms (%llu) | waits on registers %llu (%.0f ms)\n",
                 static_cast<double>(frames.size()) * per, percentile(frames, 0.5),
                 percentile(frames, 0.95), percentile(frames, 0.99), frames.empty() ? 0.0 : frames.back(),
                 static_cast<double>(take(Counter::Swaps)) * per, ms(take(Counter::RingNs)),
@@ -259,7 +273,9 @@ std::string take_line(double seconds) {
                 static_cast<unsigned long long>(take(Counter::PipelinesQueued)),
                 static_cast<unsigned long long>(take(Counter::PipelineFailures)),
                 ms(take(Counter::PipelineWaitNs)),
-                static_cast<unsigned long long>(take(Counter::PipelineWaits)));
+                static_cast<unsigned long long>(take(Counter::PipelineWaits)),
+                static_cast<unsigned long long>(take(Counter::BarrierWaitRegisters)),
+                ms(take(Counter::BarrierWaitRegisterNs)));
   return line;
 }
 

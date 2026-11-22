@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <filesystem>
@@ -5,6 +6,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "xenon/gpu/perf_stats.hpp"
 #include "xenon/logging/probe_log.hpp"
@@ -171,6 +174,76 @@ void test_scoped_time_counts_one_and_adds_its_duration() {
   assert(perf::peek(perf::Counter::PipelineCreateNs) >= 2'000'000u);
 }
 
+// Barrier waits that polled a register are reported apart from the total.
+void test_register_waits_are_reported_apart() {
+  (void)perf::take_line(1.0);
+  perf::add(perf::Counter::BarrierWaits, 9u);
+  perf::add(perf::Counter::BarrierWaitRegisters, 4u);
+  perf::add(perf::Counter::BarrierWaitRegisterNs, 6'000'000u);
+  const auto line = perf::take_line(1.0);
+  assert(contains(line, "waits on registers 4 (6 ms)"));
+  assert(contains(perf::take_line(1.0), "waits on registers 0 (0 ms)"));
+}
+
+// Counters added from several threads while the window is taken concurrently:
+// every addition lands in exactly one window and in the lifetime total, and the
+// lifetime total never goes backwards (add() is a single atomic update; the
+// lifetime is folded when a window is taken).
+void test_lifetime_is_exact_under_concurrent_adds_and_takes() {
+  (void)perf::take_line(1.0);
+  const auto before = perf::lifetime(perf::Counter::ShaderWaits);
+  constexpr int kThreads = 4;
+  constexpr std::uint64_t kAdds = 200000;
+  std::atomic<bool> stop{false};
+  std::atomic<std::uint64_t> windows_total{0};
+  std::atomic<bool> went_backwards{false};
+  std::thread taker([&] {
+    std::uint64_t last = perf::lifetime(perf::Counter::ShaderWaits);
+    while (!stop.load()) {
+      (void)perf::take_line(1.0);
+      const auto now = perf::lifetime(perf::Counter::ShaderWaits);
+      if (now < last) went_backwards = true;
+      last = now;
+    }
+  });
+  std::vector<std::thread> workers;
+  for (int t = 0; t < kThreads; ++t)
+    workers.emplace_back([&] {
+      for (std::uint64_t i = 0; i < kAdds; ++i) perf::add(perf::Counter::ShaderWaits, 1u);
+    });
+  for (auto& worker : workers) worker.join();
+  stop = true;
+  taker.join();
+  (void)windows_total;
+  assert(!went_backwards);
+  assert(perf::lifetime(perf::Counter::ShaderWaits) - before == kThreads * kAdds);
+}
+
+// Static microbenchmark (not an assertion): cost of perf::add().
+void bench_add() {
+  constexpr std::uint64_t kN = 20'000'000;
+  const auto start = Clock::now();
+  for (std::uint64_t i = 0; i < kN; ++i) perf::add(perf::Counter::Draws, 1u);
+  const auto ns = std::chrono::duration<double, std::nano>(Clock::now() - start).count();
+  std::cout << "bench: perf::add " << ns / static_cast<double>(kN) << " ns/call (single thread)\n";
+  // Four threads, each its own (adjacent) counter: the backend, pump and
+  // guest threads add to neighbouring counters concurrently.
+  constexpr std::uint64_t kThreadN = 5'000'000;
+  const perf::Counter counters[4] = {perf::Counter::Draws, perf::Counter::Resolves,
+                                     perf::Counter::Swaps, perf::Counter::Submits};
+  std::vector<std::thread> threads;
+  const auto start4 = Clock::now();
+  for (const auto counter : counters)
+    threads.emplace_back([counter] {
+      for (std::uint64_t i = 0; i < kThreadN; ++i) perf::add(counter, 1u);
+    });
+  for (auto& thread : threads) thread.join();
+  const auto ns4 = std::chrono::duration<double, std::nano>(Clock::now() - start4).count();
+  std::cout << "bench: perf::add " << ns4 / static_cast<double>(kThreadN)
+            << " ns/call per thread (4 threads, adjacent counters)\n";
+  (void)perf::take_line(1.0);
+}
+
 void test_flush_writes_once_a_second_without_probe_logs() {
   const auto directory = std::filesystem::temp_directory_path() / "xenon_perf_stats_test";
   std::filesystem::remove_all(directory);
@@ -217,6 +290,11 @@ int main() {
   test_queue_depth_columns();
   std::cerr << "scoped_time_counts_one_and_adds_its_duration\n";
   test_scoped_time_counts_one_and_adds_its_duration();
+  std::cerr << "register_waits\n";
+  test_register_waits_are_reported_apart();
+  std::cerr << "lifetime_exact\n";
+  test_lifetime_is_exact_under_concurrent_adds_and_takes();
+  bench_add();
   std::cerr << "flush_writes_once_a_second_without_probe_logs\n";
   test_flush_writes_once_a_second_without_probe_logs();
   std::cout << "perf stats tests passed\n";

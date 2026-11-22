@@ -244,6 +244,13 @@ class TextureDirtyTracker {
   [[nodiscard]] std::uint64_t consume_walks() const noexcept;
   // Consumes answered from the coherency write journal instead of a page walk.
   [[nodiscard]] std::uint64_t consume_journal_checks() const noexcept;
+  // Why a walk was done where the journal might have answered: the texture is
+  // smaller than the epoch interval is long (a walk of its few pages is
+  // cheaper), or the journal was asked and could not answer (entry overwritten,
+  // a writer mid-publish). The first is the normal case in a running title, the
+  // second would be a defect.
+  [[nodiscard]] std::uint64_t consume_walks_by_cost() const noexcept;
+  [[nodiscard]] std::uint64_t consume_journal_unknown() const noexcept;
   // How many textures a write to [address, address + size) would examine (the
   // ones sharing a bucket with it), whether or not they overlap it exactly.
   [[nodiscard]] std::size_t candidates_for(std::uint32_t address, std::uint32_t size) const;
@@ -268,6 +275,8 @@ class TextureDirtyTracker {
   std::uint64_t walks_skipped_{};
   std::uint64_t walks_{};
   std::uint64_t journal_checks_{};
+  std::uint64_t walks_by_cost_{};
+  std::uint64_t journal_unknown_{};
 };
 
 }  // namespace xenon::gpu

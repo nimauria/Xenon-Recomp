@@ -397,6 +397,33 @@ void test_pm4_wait_reg_mem(AddressSpace& memory, CommandProcessor& cp) {
   assert(cp.statistics().wait_reg_mem_polls > before_polls);
 }
 
+// A wait that polls memory and one that polls a register both hold the
+// frontend behind the work before them, and say which they were (the report's
+// "waits on registers" splits the barrier-wait total).
+void test_wait_barriers_say_what_they_poll() {
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  xenon::gpu::ir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  std::vector<CommandProcessor::BarrierKind> kinds;
+  cp.set_guest_visible_barrier([&] { kinds.push_back(cp.last_barrier_kind()); });
+  constexpr std::uint32_t commands = 0x01002C00;
+  constexpr std::uint32_t poll_memory = 0x01214000;
+  store_be32(memory, poll_memory, 0x12345678u);
+  assert(regs.write(0x330, 7u));
+  write_words(memory, commands,
+              {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u,
+               poll_memory | static_cast<std::uint32_t>(Endian::Swap8In32),
+               0x12345678u, 0xFFFFFFFFu, 0u,
+               make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x03u, 0x330u, 7u, 0xFFFFFFFFu, 0u,
+               make_packet_type3(Type3Opcode::WaitRegEq, 4), 0x330u, 7u, 0xFFFFFFFFu, 0u});
+  cp.execute_buffer(commands, 17);
+  assert((kinds == std::vector<CommandProcessor::BarrierKind>{
+                       CommandProcessor::BarrierKind::Wait, CommandProcessor::BarrierKind::WaitRegister,
+                       CommandProcessor::BarrierKind::WaitRegister}));
+}
+
 void test_pm4_compact_register_waits(AddressSpace& memory,
                                      CommandProcessor& cp,
                                      RegisterFile& regs) {
@@ -631,6 +658,70 @@ void test_ring_wrap(AddressSpace& memory, CommandProcessor& cp,
   assert(new_read == 2);
   assert(regs.read(0x330) == 0x11110000);
   assert(regs.read(0x331) == 0x22220000);
+}
+
+// A packet's payload is fetched with one memory copy per contiguous run of the
+// ring: it must read the same dwords as one fetch per dword did, across the
+// wrap point, and the IR record must hold exactly the payload that was decoded
+// (it is moved into the stream, not copied).
+void test_payload_fetch_across_ring_wrap_and_ir_payload() {
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  xenon::gpu::ir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x01008000;
+  constexpr std::uint32_t capacity = 8;
+  // SET_CONSTANT with 5 payload dwords (selector + 4 values) starting at slot
+  // 5: header 5, selector 6, values 7, 0, 1, 2 -> the payload wraps after slot 7.
+  const std::uint32_t selector = 0x0010u;  // ALU constants, register 0x4010
+  const std::array<std::uint32_t, 4> values{0xA0000001u, 0xB0000002u, 0xC0000003u, 0xD0000004u};
+  store_be32(memory, ring + 5 * 4, make_packet_type3(Type3Opcode::SetConstant, 5));
+  store_be32(memory, ring + 6 * 4, selector);
+  store_be32(memory, ring + 7 * 4, values[0]);
+  store_be32(memory, ring + 0 * 4, values[1]);
+  store_be32(memory, ring + 1 * 4, values[2]);
+  store_be32(memory, ring + 2 * 4, values[3]);
+  assert(cp.execute_ring(ring, capacity, 5, 3) == 3);
+  for (std::uint32_t i = 0; i < 4; ++i) assert(regs.read(0x4010u + i) == values[i]);
+  const auto& commands = stream.commands();
+  const auto* state = std::get_if<xenon::gpu::ir::StatePacket>(&commands.back());
+  assert(state && state->opcode == Type3Opcode::SetConstant);
+  assert((state->payload == std::vector<std::uint32_t>{selector, values[0], values[1], values[2], values[3]}));
+  // The four register writes precede the packet record, in order.
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    const auto* write = std::get_if<xenon::gpu::ir::RegisterWrite>(&commands[commands.size() - 5 + i]);
+    assert(write && write->index == 0x4010u + i && write->value == values[i]);
+  }
+}
+
+// Static microbenchmark (not an assertion): frontend decode of a stream of
+// SET_CONSTANT packets, as a title's draws are made of. Prints ns per packet.
+void bench_frontend_set_constant_decode() {
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  xenon::gpu::ir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x01010000;
+  constexpr std::uint32_t packets = 2048, per_packet = 18;  // header + selector + 16 dwords
+  constexpr std::uint32_t used = packets * per_packet, capacity = used + 64;
+  for (std::uint32_t p = 0; p < packets; ++p) {
+    const auto at = ring + p * per_packet * 4u;
+    store_be32(memory, at, make_packet_type3(Type3Opcode::SetConstant, per_packet - 1));
+    store_be32(memory, at + 4, 0x0000u + (p & 0x3Fu) * 16u);
+    for (std::uint32_t i = 0; i < 16; ++i) store_be32(memory, at + 8 + i * 4u, p * 16u + i);
+  }
+  using Clock = std::chrono::steady_clock;
+  double best = 1e30;
+  for (int round = 0; round < 12; ++round) {
+    stream.clear();
+    const auto start = Clock::now();
+    assert(cp.execute_ring(ring, capacity, 0, used) == used);
+    const auto ns = std::chrono::duration<double, std::nano>(Clock::now() - start).count();
+    best = (std::min)(best, ns / packets);
+  }
+  std::cout << "bench: frontend SET_CONSTANT decode (16 dwords) " << best << " ns/packet (best of 12)\n";
 }
 
 // The command processor reports a drain whose draws read, by address, guest
@@ -2368,6 +2459,7 @@ int main() {
   test_pm4_cond_exec(memory, cp, regs);
   test_pm4_cond_write(memory, cp, regs);
   test_pm4_wait_reg_mem(memory, cp);
+  test_wait_barriers_say_what_they_poll();
   test_pm4_compact_register_waits(memory, cp, regs);
   test_load_alu_constant(memory, cp, regs);
   test_event_write_and_fences(memory, cp, regs);
@@ -2379,6 +2471,8 @@ int main() {
   test_unexecuted_packets_are_unlowered(memory, cp, stream);
   test_indirect_buffer(memory, cp, regs);
   test_ring_wrap(memory, cp, regs);
+  test_payload_fetch_across_ring_wrap_and_ir_payload();
+  bench_frontend_set_constant_decode();
   test_drains_reading_command_memory(memory, cp);
   for (const bool backend_thread : {false, true}) {
     test_ring_effects_follow_the_work_before_them(backend_thread);

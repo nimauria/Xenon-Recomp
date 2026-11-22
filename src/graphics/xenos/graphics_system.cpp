@@ -536,12 +536,18 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
         kind == Kind::Interrupt ? std::pair{perf::Counter::BarrierInterrupts,
                                             perf::Counter::BarrierInterruptNs}
         : kind == Kind::Swap    ? std::pair{perf::Counter::BarrierSwaps, perf::Counter::BarrierSwapNs}
-        : kind == Kind::Wait    ? std::pair{perf::Counter::BarrierWaits, perf::Counter::BarrierWaitNs}
+        : kind == Kind::Wait || kind == Kind::WaitRegister
+                                ? std::pair{perf::Counter::BarrierWaits, perf::Counter::BarrierWaitNs}
                                 : std::pair{perf::Counter::BarrierWrites, perf::Counter::BarrierWriteNs};
+    const auto held_ns = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - started)
+            .count());
     perf::add(count, 1u);
-    perf::add(time, static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                   std::chrono::steady_clock::now() - started)
-                                                   .count()));
+    perf::add(time, held_ns);
+    if (kind == Kind::WaitRegister) {
+      perf::add(perf::Counter::BarrierWaitRegisters, 1u);
+      perf::add(perf::Counter::BarrierWaitRegisterNs, held_ns);
+    }
   });
   // A sync point captures guest memory as it stands now, for the commands
   // after it (Backend::sync_guest_reads()): the CPU code it releases may
