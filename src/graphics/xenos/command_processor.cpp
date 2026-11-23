@@ -470,6 +470,36 @@ std::vector<std::uint32_t> CommandProcessor::read_payload(Reader& reader,
 
 void CommandProcessor::emit_register_write(std::uint32_t index,
                                            std::uint32_t value) {
+  apply_register_write(index, value);
+  stream_.emit(ir::RegisterWrite{index, value});
+}
+
+void CommandProcessor::emit_register_run(Type3Opcode opcode, std::uint32_t first_index,
+                                         std::span<const std::uint32_t> values) {
+  ir::RegisterWriteRun run{};
+  run.opcode = opcode;
+  run.index = first_index;
+  const auto flush = [&] {
+    if (run.count == 0u) return;
+    stream_.emit(run);
+    run.index += run.count;
+    run.count = 0u;
+  };
+  try {
+    for (const std::uint32_t value : values) {
+      apply_register_write(run.index + run.count, value);
+      run.values[run.count++] = value;
+      if (run.count == ir::RegisterWriteRun::kCapacity) flush();
+    }
+  } catch (...) {
+    flush();
+    throw;
+  }
+  flush();
+}
+
+void CommandProcessor::apply_register_write(std::uint32_t index,
+                                            std::uint32_t value) {
   if (!registers_.write(index, value)) {
     ++stats_.unknown_register_writes;
     throw std::out_of_range("Xenos register index outside register file");
@@ -501,7 +531,6 @@ void CommandProcessor::emit_register_write(std::uint32_t index,
   if (index == kCoherStatusHostRegister) {
     static_cast<void>(registers_.write(index, value | kCoherStatusPending));
   }
-  stream_.emit(ir::RegisterWrite{index, value});
 }
 
 void CommandProcessor::write_physical_dword(std::uint32_t address_with_endian,
@@ -1395,6 +1424,56 @@ void CommandProcessor::execute_draw(Type3Opcode opcode, bool predicate,
   if (draw_emitted_callback_) draw_emitted_callback_();
 }
 
+// Activity trace: each type-3 packet, timed (a WAIT_REG_MEM's time is how
+// long the ring waited; an IB's includes the packets inside it).
+static void begin_pm4_activity(std::optional<logging::ActivityScope>& activity,
+                               const PacketHeader& header,
+                               std::span<const std::uint32_t> payload) {
+  if (!logging::activity_trace_enabled()) return;
+  static std::array<std::atomic<std::uint32_t>, 128> keys{};
+  const auto opcode = static_cast<std::uint32_t>(header.opcode) & 0x7Fu;
+  auto key = keys[opcode].load(std::memory_order_relaxed);
+  if (!key) {
+    key = logging::intern_activity({"pm4", type3_opcode_name(opcode),
+                                    {"dwords", "first", "second", ""}, false});
+    keys[opcode].store(key, std::memory_order_relaxed);
+  }
+  activity.emplace(key, std::array<std::uint64_t, 4>{
+                            header.count, payload.empty() ? 0u : payload[0],
+                            payload.size() > 1 ? payload[1] : 0u, 0u});
+}
+
+void CommandProcessor::execute_constant_packet(Reader& reader, const PacketHeader& header) {
+  if (reader.remaining() < header.count) {
+    throw std::runtime_error("truncated Xenos type-3 packet");
+  }
+  constant_scratch_.resize(header.count);
+  reader.read_dwords(constant_scratch_.data(), header.count);
+  const std::span<const std::uint32_t> payload(constant_scratch_);
+
+  std::optional<logging::ActivityScope> activity;
+  begin_pm4_activity(activity, header, payload);
+
+  // A failed predicate suppresses the whole packet, as for every type-3 packet.
+  if (header.predicate && !predicate_passes()) {
+    ++stats_.predicated_packets_skipped;
+    return;
+  }
+  if (payload.empty()) {
+    throw std::runtime_error(header.opcode == Type3Opcode::SetConstant
+                                 ? "PM4_SET_CONSTANT missing selector"
+                                 : "constant packet missing selector");
+  }
+  // SetConstant and SetConstant2/SetShaderConstants differ only in how the
+  // selector names the first register; the writes are recorded as register
+  // runs carrying the packet's opcode.
+  const std::uint32_t index =
+      header.opcode == Type3Opcode::SetConstant
+          ? (payload[0] & 0x7FFu) + constant_register_base((payload[0] >> 16) & 0xFFu)
+          : payload[0] & 0xFFFFu;
+  emit_register_run(header.opcode, index, payload.subspan(1));
+}
+
 void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
                                      std::uint32_t depth) {
   if (reader.remaining() < header.count) {
@@ -1408,24 +1487,16 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
           depth, header.predicate ? 1 : 0);
     }
   }
+  if (header.opcode == Type3Opcode::SetConstant ||
+      header.opcode == Type3Opcode::SetConstant2 ||
+      header.opcode == Type3Opcode::SetShaderConstants) {
+    execute_constant_packet(reader, header);
+    return;
+  }
   auto payload = read_payload(reader, header.count);
 
-  // Activity trace: each type-3 packet, timed (a WAIT_REG_MEM's time is how
-  // long the ring waited; an IB's includes the packets inside it).
   std::optional<logging::ActivityScope> activity;
-  if (logging::activity_trace_enabled()) {
-    static std::array<std::atomic<std::uint32_t>, 128> keys{};
-    const auto opcode = static_cast<std::uint32_t>(header.opcode) & 0x7Fu;
-    auto key = keys[opcode].load(std::memory_order_relaxed);
-    if (!key) {
-      key = logging::intern_activity({"pm4", type3_opcode_name(opcode),
-                                      {"dwords", "first", "second", ""}, false});
-      keys[opcode].store(key, std::memory_order_relaxed);
-    }
-    activity.emplace(key, std::array<std::uint64_t, 4>{
-                              header.count, payload.empty() ? 0u : payload[0],
-                              payload.size() > 1 ? payload[1] : 0u, 0u});
-  }
+  begin_pm4_activity(activity, header, payload);
 
   // Type-3 predication is command-processor state, not draw/backend state.
   // A failed predicate suppresses the complete packet after its payload has
@@ -1521,32 +1592,6 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       header.opcode == Type3Opcode::WaitRegGte) {
     execute_wait_register(payload, header.opcode == Type3Opcode::WaitRegGte);
     stream_.emit(ir::SynchronizationPacket{header.opcode, std::move(payload)});
-    return;
-  }
-
-  if (header.opcode == Type3Opcode::SetConstant) {
-    if (payload.empty()) throw std::runtime_error("PM4_SET_CONSTANT missing selector");
-    std::uint32_t index = (payload[0] & 0x7FFu) +
-                          constant_register_base((payload[0] >> 16) & 0xFFu);
-    for (std::size_t i = 1; i < payload.size(); ++i) {
-      emit_register_write(index++, payload[i]);
-    }
-    stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
-    return;
-  }
-
-  if (header.opcode == Type3Opcode::SetConstant2 ||
-      header.opcode == Type3Opcode::SetShaderConstants) {
-    if (payload.empty()) throw std::runtime_error("constant packet missing selector");
-    std::uint32_t index = payload[0] & 0xFFFFu;
-    for (std::size_t i = 1; i < payload.size(); ++i) {
-      emit_register_write(index++, payload[i]);
-    }
-    if (header.opcode == Type3Opcode::SetShaderConstants) {
-      stream_.emit(ir::ShaderPacket{header.opcode, std::move(payload)});
-    } else {
-      stream_.emit(ir::StatePacket{header.opcode, std::move(payload)});
-    }
     return;
   }
 

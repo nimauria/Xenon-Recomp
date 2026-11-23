@@ -364,6 +364,8 @@ def pm4_classifier_groups(processor: str) -> dict[str, str]:
     # distinction when the surrounding branch is scanned above.
     if "Type3Opcode::SetShaderConstants" in processor:
         groups["SetShaderConstants"] = "Shader"
+    if "Type3Opcode::SetConstant" in processor:
+        groups["SetConstant"] = "State"
     if "Type3Opcode::SetConstant2" in processor:
         groups["SetConstant2"] = "State"
     if "Type3Opcode::ImLoad" in processor and "ir::ShaderLoad" in processor:

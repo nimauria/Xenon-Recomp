@@ -523,6 +523,7 @@ class ResourceStateTracker {
 
   void reset() noexcept;
   void apply(const ir::RegisterWrite& write) noexcept;
+  void apply(const ir::RegisterWriteRun& run) noexcept;
   [[nodiscard]] std::optional<TextureDescriptor> texture(
       std::uint32_t fetch_constant) const noexcept;
   [[nodiscard]] std::optional<VertexBufferDescriptor> vertex_buffer(

@@ -323,6 +323,7 @@ enum class CommandTag : std::uint8_t {
   EventPacket,
   StatePacket,
   Type3Packet,
+  RegisterWriteRun,
 };
 
 bool write_command(Writer& out, const ir::Command& command) {
@@ -332,6 +333,15 @@ bool write_command(Writer& out, const ir::Command& command) {
         if constexpr (std::is_same_v<T, ir::RegisterWrite>) {
           return out.integer(CommandTag::RegisterWrite) && out.integer(value.index) &&
                  out.integer(value.value);
+        } else if constexpr (std::is_same_v<T, ir::RegisterWriteRun>) {
+          if (value.count > ir::RegisterWriteRun::kCapacity) return false;
+          if (!out.integer(CommandTag::RegisterWriteRun) || !out.integer(value.opcode) ||
+              !out.integer(value.index) || !out.integer(value.count)) {
+            return false;
+          }
+          for (std::uint32_t i = 0; i < value.count; ++i)
+            if (!out.integer(value.values[i])) return false;
+          return true;
         } else if constexpr (std::is_same_v<T, ir::PhysicalMemoryWrite>) {
           return out.integer(CommandTag::PhysicalMemoryWrite) &&
                  out.integer(value.physical_address) && out.integer(value.value) &&
@@ -375,6 +385,17 @@ bool read_command(Reader& in, ir::Command& command) {
     case CommandTag::RegisterWrite: {
       ir::RegisterWrite value{};
       if (!in.integer(value.index) || !in.integer(value.value)) return false;
+      command = value;
+      return true;
+    }
+    case CommandTag::RegisterWriteRun: {
+      ir::RegisterWriteRun value{};
+      if (!in.integer(value.opcode) || !in.integer(value.index) || !in.integer(value.count) ||
+          value.count > ir::RegisterWriteRun::kCapacity) {
+        return false;
+      }
+      for (std::uint32_t i = 0; i < value.count; ++i)
+        if (!in.integer(value.values[i])) return false;
       command = value;
       return true;
     }

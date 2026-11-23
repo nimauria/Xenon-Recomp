@@ -17,6 +17,7 @@
 #include "xenon/gpu/command_processor.hpp"
 #include "xenon/gpu/graphics_system.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/resource_ir.hpp"
 #include "xenon/gpu/types.hpp"
 #include "xenon/logging/diagnostic_events.hpp"
 #include "xenon/memory/address_space.hpp"
@@ -684,15 +685,118 @@ void test_payload_fetch_across_ring_wrap_and_ir_payload() {
   store_be32(memory, ring + 2 * 4, values[3]);
   assert(cp.execute_ring(ring, capacity, 5, 3) == 3);
   for (std::uint32_t i = 0; i < 4; ++i) assert(regs.read(0x4010u + i) == values[i]);
+  // The packet is one register run holding the four values in order: no
+  // separate payload record.
   const auto& commands = stream.commands();
-  const auto* state = std::get_if<xenon::gpu::ir::StatePacket>(&commands.back());
-  assert(state && state->opcode == Type3Opcode::SetConstant);
-  assert((state->payload == std::vector<std::uint32_t>{selector, values[0], values[1], values[2], values[3]}));
-  // The four register writes precede the packet record, in order.
+  assert(commands.size() == 1u);
+  const auto* run = std::get_if<xenon::gpu::ir::RegisterWriteRun>(&commands.back());
+  assert(run && run->opcode == Type3Opcode::SetConstant);
+  assert(run->index == 0x4010u && run->count == 4u);
   for (std::uint32_t i = 0; i < 4; ++i) {
-    const auto* write = std::get_if<xenon::gpu::ir::RegisterWrite>(&commands[commands.size() - 5 + i]);
-    assert(write && write->index == 0x4010u + i && write->value == values[i]);
+    assert(run->values[i] == values[i]);
+    assert(run->write(i).index == 0x4010u + i && run->write(i).value == values[i]);
   }
+}
+
+// Constant packets are recorded as register runs of at most kCapacity dwords.
+// A long packet splits into consecutive runs; replaying the runs into a state
+// tracker gives exactly the state (and write generations) that replaying the
+// same writes one by one does; SET_CONSTANT2 and SET_SHADER_CONSTANTS keep
+// their opcode; a predicated-off packet records nothing.
+void test_constant_packets_record_register_runs() {
+  namespace gir = xenon::gpu::ir;
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  gir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x01009000;
+  constexpr std::uint32_t capacity = 128;
+  constexpr std::uint32_t value_count = 2u * gir::RegisterWriteRun::kCapacity + 5u;
+  std::vector<std::uint32_t> words{make_packet_type3(Type3Opcode::SetConstant2, value_count + 1u),
+                                   0x2000u};
+  for (std::uint32_t i = 0; i < value_count; ++i) words.push_back(0xC0DE0000u + i);
+  words.push_back(make_packet_type3(Type3Opcode::SetShaderConstants, 3));
+  words.push_back(0x4908u);
+  words.push_back(0x11111111u);
+  words.push_back(0x22222222u);
+  for (std::uint32_t i = 0; i < words.size(); ++i) store_be32(memory, ring + i * 4u, words[i]);
+  const auto count = static_cast<std::uint32_t>(words.size());
+  assert(cp.execute_ring(ring, capacity, 0, count) == count);
+
+  std::vector<std::uint32_t> expected_indices;
+  std::vector<std::uint32_t> expected_values;
+  const auto& commands = stream.commands();
+  assert(commands.size() == 4u);  // 16 + 16 + 5, then the 2-dword packet
+  std::uint32_t next = 0x2000u;
+  for (std::size_t c = 0; c < commands.size(); ++c) {
+    const auto* run = std::get_if<gir::RegisterWriteRun>(&commands[c]);
+    assert(run && run->count > 0u && run->count <= gir::RegisterWriteRun::kCapacity);
+    assert(run->opcode == (c < 3 ? Type3Opcode::SetConstant2 : Type3Opcode::SetShaderConstants));
+    assert(run->index == next);
+    if (c < 2) assert(run->count == gir::RegisterWriteRun::kCapacity);
+    next += run->count;
+    if (c == 2) next = 0x4908u;
+    for (std::uint32_t i = 0; i < run->count; ++i) {
+      expected_indices.push_back(run->write(i).index);
+      expected_values.push_back(run->write(i).value);
+      assert(regs.read(run->write(i).index) == run->write(i).value);
+    }
+  }
+  assert(expected_indices.size() == value_count + 2u);
+  assert(expected_values.front() == 0xC0DE0000u && expected_values.back() == 0x22222222u);
+
+  xenon::gpu::ResourceStateTracker by_run;
+  xenon::gpu::ResourceStateTracker by_write;
+  for (const auto& command : commands) by_run.apply(std::get<gir::RegisterWriteRun>(command));
+  for (std::size_t i = 0; i < expected_indices.size(); ++i)
+    by_write.apply(gir::RegisterWrite{expected_indices[i], expected_values[i]});
+  assert(by_run.generation() == by_write.generation() && by_run.generation() == expected_indices.size());
+
+  // A predicated-off constant packet leaves no record and no state.
+  stream.clear();
+  const auto skipped_before = cp.statistics().predicated_packets_skipped;
+  store_be32(memory, ring, make_packet_type3(Type3Opcode::SetBinMask, 2));
+  store_be32(memory, ring + 4, 1u);
+  store_be32(memory, ring + 8, 0u);
+  store_be32(memory, ring + 12, make_packet_type3(Type3Opcode::SetBinSelect, 2));
+  store_be32(memory, ring + 16, 0u);
+  store_be32(memory, ring + 20, 0u);
+  store_be32(memory, ring + 24, make_packet_type3(Type3Opcode::SetConstant2, 2, true));
+  store_be32(memory, ring + 28, 0x2F20u);
+  store_be32(memory, ring + 32, 0xFEEDF00Du);
+  assert(cp.execute_ring(ring, capacity, 0, 9) == 9u);
+  assert(cp.statistics().predicated_packets_skipped == skipped_before + 1u);
+  assert(regs.read(0x2F20u) == 0u);
+  for (const auto& command : stream.commands())
+    assert(!std::holds_alternative<gir::RegisterWriteRun>(command));
+}
+
+// A constant packet running off the register file records the writes made
+// before the failing one, as per-dword writes did, then throws.
+void test_constant_packet_out_of_range_keeps_prefix() {
+  namespace gir = xenon::gpu::ir;
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  gir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x0100A800;
+  const std::uint32_t last = static_cast<std::uint32_t>(RegisterFile::kRegisterCount) - 2u;
+  std::vector<std::uint32_t> words{make_packet_type3(Type3Opcode::SetConstant2, 5), last,
+                                   1u, 2u, 3u, 4u};
+  for (std::uint32_t i = 0; i < words.size(); ++i) store_be32(memory, ring + i * 4u, words[i]);
+  bool threw = false;
+  try {
+    cp.execute_buffer(ring, static_cast<std::uint32_t>(words.size()));
+  } catch (const std::out_of_range&) {
+    threw = true;
+  }
+  assert(threw);
+  assert(regs.read(last) == 1u && regs.read(last + 1u) == 2u);
+  assert(stream.size() == 1u);
+  const auto& run = std::get<gir::RegisterWriteRun>(stream.commands().front());
+  assert(run.index == last && run.count == 2u && run.values[0] == 1u && run.values[1] == 2u);
 }
 
 // Static microbenchmark (not an assertion): frontend decode of a stream of
@@ -2472,6 +2576,8 @@ int main() {
   test_indirect_buffer(memory, cp, regs);
   test_ring_wrap(memory, cp, regs);
   test_payload_fetch_across_ring_wrap_and_ir_payload();
+  test_constant_packets_record_register_runs();
+  test_constant_packet_out_of_range_keeps_prefix();
   bench_frontend_set_constant_decode();
   test_drains_reading_command_memory(memory, cp);
   for (const bool backend_thread : {false, true}) {

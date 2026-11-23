@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -15,6 +16,24 @@ namespace xenon::gpu::ir {
 struct RegisterWrite {
   std::uint32_t index{};
   std::uint32_t value{};
+};
+
+// A contiguous run of register writes (SET_CONSTANT / SET_CONSTANT2 /
+// SET_SHADER_CONSTANTS carry one), stored inline: no per-packet heap payload,
+// and one command instead of one per dword. Writes apply in order to
+// registers index .. index + count - 1. `opcode` records the packet the run
+// came from. A packet longer than kCapacity dwords is emitted as consecutive
+// runs.
+struct RegisterWriteRun {
+  static constexpr std::uint32_t kCapacity = 16;
+  Type3Opcode opcode{Type3Opcode::Nop};
+  std::uint32_t index{};
+  std::uint32_t count{};
+  std::array<std::uint32_t, kCapacity> values{};
+
+  [[nodiscard]] RegisterWrite write(std::uint32_t i) const noexcept {
+    return RegisterWrite{index + i, values[i]};
+  }
 };
 
 struct PhysicalMemoryWrite {
@@ -131,7 +150,7 @@ struct Type3Packet {
   std::vector<std::uint32_t> payload{};
 };
 
-using Command = std::variant<RegisterWrite, PhysicalMemoryWrite, IndirectBuffer,
+using Command = std::variant<RegisterWrite, RegisterWriteRun, PhysicalMemoryWrite, IndirectBuffer,
                              DrawPacket, ShaderLoad, ShaderPacket, SynchronizationPacket,
                              EventPacket, StatePacket, Type3Packet>;
 

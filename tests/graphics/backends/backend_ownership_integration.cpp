@@ -662,6 +662,101 @@ void run_tiles_round_trip_between_layouts(Backend& backend, std::string_view nam
   std::cout << name << " EDRAM tiles round-trip between pitch-240 4x and pitch-640 2x: ok\n";
 }
 
+// Regression (AC6 comm box, EDRAM write-back): flushing a native image wrote the
+// whole image into canonical EDRAM, including tiles another image had taken from
+// it, and so replaced the newer words those tiles held with its own stale pixels.
+// A 640x112 2x image takes tiles 0-111; a 240x144 4x image takes tiles 0-107 from
+// it and a resolve clears them; the first image is flushed last and may write
+// back only tiles 108-111, which are still its own.
+template <typename Backend>
+void run_flush_keeps_tiles_it_does_not_own(Backend& backend, std::string_view name,
+                                           bool gpu_flush) {
+  constexpr std::uint32_t kWindowPitch = 240, kWindowHeight = 144;  // 4x MSAA, tiles 0-107
+  constexpr std::uint32_t kScenePitch = 640, kSceneHeight = 112;    // 2x MSAA, tiles 0-111
+  constexpr std::uint32_t kSampleRows = 304;  // tiles 0-113: 6 tiles per 16 sample rows
+  constexpr std::uint32_t kWindowSampleRows = kWindowHeight * 2u;
+  constexpr std::uint32_t kDestination = 0x00100000u;
+  xenon::memory::AddressSpace memory;
+  assert(memory.initialize());
+  Edram edram;
+  edram.reset();
+  backend.set_gpu_canonical_edram_flushes(gpu_flush);
+  const std::array<float, 6> window_vertices{-0.5f, -0.5f, kWindowPitch - 0.5f,
+                                             -0.5f, -0.5f, kWindowHeight - 0.5f};
+  write_guest_bytes(memory, kResolveVertices, window_vertices.data(), sizeof(window_vertices));
+
+  // Every tile the two images use as 1x samples, 6 tiles across.
+  const EdramSurfaceLayout samples{0, kWindowPitch * 2u, kSampleRows, MsaaSamples::X1, false,
+                                   false};
+  const auto seeded = [](std::uint32_t x, std::uint32_t y) {
+    return 0x3C000000u ^ (y * 0x10001u) ^ (x * 0x0101u) ^ (x << 20u);
+  };
+  for (std::uint32_t y = 0; y < samples.height_pixels; ++y)
+    for (std::uint32_t x = 0; x < samples.pitch_pixels; ++x)
+      assert(write_edram_sample(edram, samples, x, y, {seeded(x, y), 0u}));
+  backend.begin_submission(memory, edram);
+  assert_backend_ok(backend, "begin_submission");
+  const auto own = [&](std::uint32_t pitch, std::uint32_t height, std::uint32_t msaa,
+                       std::string_view phase) {
+    write_register(backend, 0x2000, pitch | (msaa << 16u));
+    write_register(backend, 0x200E, 0u);
+    write_register(backend, 0x200F, pitch | (height << 16u));
+    write_register(backend, 0x2081, 1u << 31u);
+    write_register(backend, 0x2082, pitch | (height << 16u));
+    write_register(backend, 0x2001,
+                   0u | (static_cast<std::uint32_t>(ColorRenderTargetFormat::R8G8B8A8) << 16u));
+    write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::ColorDepth));
+    write_register(backend, 0x2104, 0xFu);
+    write_register(backend, 0x2200, 0u);
+    issue_dummy_draw(backend);
+    assert_backend_ok(backend, phase);
+  };
+  own(kScenePitch, kSceneHeight, 1u, "pitch-640 2x image takes tiles 0-111");
+  own(kWindowPitch, kWindowHeight, 2u, "pitch-240 4x image takes tiles 0-107");
+
+  // Resolve the window with a colour clear: its tiles now hold the clear.
+  write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::Copy));
+  set_resolve_fetch(backend);
+  write_register(backend, 0x2318,
+                 (1u << 8u) | (static_cast<std::uint32_t>(CopyCommand::Raw) << 20u));
+  write_register(backend, 0x2319, kDestination);
+  write_register(backend, 0x231A, 256u | (160u << 16u));
+  write_register(backend, 0x231B, std::uint32_t(6u) << 7u);
+  write_register(backend, 0x231E, kColorClear);
+  write_register(backend, 0x231F, 0u);
+  issue_dummy_draw(backend);
+  guest_observes_resolve(backend);
+  assert_backend_ok(backend, "window resolve and clear");
+
+  assert(backend.make_edram_canonical());
+  assert_backend_ok(backend, "make_edram_canonical");
+  std::uint32_t wrong = 0;
+  const auto expect = [&](std::uint32_t x, std::uint32_t y, std::uint32_t want,
+                          const char* what) {
+    const auto word = read_edram_sample(edram, samples, x, y)[0];
+    if (word == want) return;
+    if (wrong++ < 8)
+      std::cerr << name << ": " << what << " sample (" << x << ',' << y << ") holds 0x"
+                << std::hex << word << ", not 0x" << want << std::dec << '\n';
+  };
+  // Tiles 0-107 were cleared after the first image lost them; its stale pixels
+  // must not have come back over the clear.
+  for (std::uint32_t y = 0; y < kWindowSampleRows; ++y)
+    for (std::uint32_t x = 0; x < samples.pitch_pixels; ++x)
+      expect(x, y, kColorClear, "cleared tile");
+  // Tiles 108-111 stayed with the first image; flushing it writes them back intact.
+  for (std::uint32_t y = kWindowSampleRows; y < kWindowSampleRows + 16u; ++y)
+    for (std::uint32_t x = 0; x < 4u * 80u; ++x) expect(x, y, seeded(x, y), "owned tile");
+  if (wrong) {
+    std::cerr << name << ": " << wrong << " samples wrong after the flush (gpu_flush="
+              << gpu_flush << ")\n";
+    assert(false);
+  }
+  backend.end_submission();
+  std::cout << name << " flush leaves tiles the image does not own alone (gpu_flush=" << gpu_flush
+            << "): ok\n";
+}
+
 // Regression (AC6 missions at 7-12 fps): two kinds of resolve every mission
 // frame fell back to the CPU path - a readback and a GPU stall each - the
 // 640x360 16_16_FLOAT target copied to k_16_16_FLOAT ("destination format has
@@ -1922,6 +2017,11 @@ int main() {
       assert(layouts.initialize({.enable_validation = false}));
       run_tiles_round_trip_between_layouts(layouts, "Vulkan");
     }
+    for (const bool gpu_flush : {true, false}) {
+      xenon::gpu::vulkan::Backend keeps;
+      assert(keeps.initialize({.enable_validation = false}));
+      run_flush_keeps_tiles_it_does_not_own(keeps, "Vulkan", gpu_flush);
+    }
     {
       xenon::gpu::vulkan::Backend dots;
       assert(dots.initialize({.enable_validation = false}));
@@ -2035,6 +2135,11 @@ int main() {
       xenon::gpu::d3d12::Backend layouts;
       assert(layouts.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
       run_tiles_round_trip_between_layouts(layouts, "D3D12");
+    }
+    for (const bool gpu_flush : {true, false}) {
+      xenon::gpu::d3d12::Backend keeps;
+      assert(keeps.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
+      run_flush_keeps_tiles_it_does_not_own(keeps, "D3D12", gpu_flush);
     }
     {
       xenon::gpu::d3d12::Backend dots;

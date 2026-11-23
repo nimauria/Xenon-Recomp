@@ -84,6 +84,10 @@ TemporalPass TemporalFrameAnalyzer::observe(const ir::Command& command) {
     registers_.apply(*write);
     return TemporalPass::None;
   }
+  if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
+    registers_.apply(*run);
+    return TemporalPass::None;
+  }
   if (const auto* load = std::get_if<ir::ShaderLoad>(&command)) {
     if (load->decoded && load->program.stage() == ShaderStage::Vertex)
       vertex_constants_[load->program.hash()] = load->decoded->reflection.float_constants;

@@ -57,7 +57,9 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
   // resources; the rest collect what the GPU has finished with. Collecting at
   // every command queried the GPU fence ~3000 times a frame (a quarter of
   // the backend's consume time replaying AC6's title screen).
-  if (!std::holds_alternative<ir::RegisterWrite>(command)) collect_retired_resources();
+  const bool register_state = std::holds_alternative<ir::RegisterWrite>(command) ||
+                              std::holds_alternative<ir::RegisterWriteRun>(command);
+  if (!register_state) collect_retired_resources();
   ++command_count;
   ++performance.commands;
   // RegisterWrite/DrawPacket/ShaderLoad carry state the host renderer needs.
@@ -83,13 +85,14 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
         });
     return;
   }
-  if (!std::holds_alternative<ir::RegisterWrite>(command) &&
-      !std::holds_alternative<ir::DrawPacket>(command) &&
+  if (!register_state && !std::holds_alternative<ir::DrawPacket>(command) &&
       !std::holds_alternative<ir::ShaderLoad>(command)) {
     return;
   }
   if (const auto* write = std::get_if<ir::RegisterWrite>(&command)) {
     resource_state.apply(*write);
+  } else if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
+    resource_state.apply(*run);
   }
   if (const auto* draw = std::get_if<ir::DrawPacket>(&command)) {
     ++draw_count;

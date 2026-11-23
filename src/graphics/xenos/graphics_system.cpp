@@ -211,6 +211,10 @@ bool build_portable_capture(memory::AddressSpace& memory, Edram& edram,
       tracker->apply(*write);
       continue;
     }
+    if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
+      tracker->apply(*run);
+      continue;
+    }
     if (const auto* write = std::get_if<ir::PhysicalMemoryWrite>(&command)) {
       if (!add_range(ranges, write->physical_address, 4u,
                      CaptureRangeUsage::FrontendSideEffect, error)) {

@@ -607,6 +607,10 @@ void ResourceStateTracker::reset() noexcept {
   vertex_buffers_dirty_.fill(~0u);
 }
 
+void ResourceStateTracker::apply(const ir::RegisterWriteRun& run) noexcept {
+  for (std::uint32_t i = 0; i < run.count; ++i) apply(run.write(i));
+}
+
 void ResourceStateTracker::apply(const ir::RegisterWrite& write) noexcept {
   if (write.index >= registers_.size()) return;
   registers_[write.index] = write.value;

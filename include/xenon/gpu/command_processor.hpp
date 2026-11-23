@@ -303,6 +303,17 @@ class CommandProcessor {
   [[nodiscard]] std::vector<std::uint32_t> read_payload(
       Reader& reader, std::uint32_t count);
   void emit_register_write(std::uint32_t index, std::uint32_t value);
+  // The register-file side of a register write (range check, scratch
+  // write-through, COHER_STATUS_HOST arming), without the IR record.
+  void apply_register_write(std::uint32_t index, std::uint32_t value);
+  // Writes values to consecutive registers from first_index and records them
+  // as RegisterWriteRun commands (kCapacity dwords each). If a write throws,
+  // the writes before it are still recorded, as they would be one by one.
+  void emit_register_run(Type3Opcode opcode, std::uint32_t first_index,
+                         std::span<const std::uint32_t> values);
+  // SET_CONSTANT / SET_CONSTANT2 / SET_SHADER_CONSTANTS: payload read into a
+  // reused buffer, never a per-packet vector.
+  void execute_constant_packet(Reader& reader, const PacketHeader& header);
   void execute_mem_write(std::span<const std::uint32_t> payload);
   void execute_reg_rmw(std::span<const std::uint32_t> payload);
   void execute_reg_to_mem(std::span<const std::uint32_t> payload);
@@ -424,6 +435,7 @@ class CommandProcessor {
     std::uint32_t length{};
     std::uint32_t offset{};  // dword offset of the packet being executed
   };
+  std::vector<std::uint32_t> constant_scratch_{};  // constant packet payload, reused
   std::vector<ResumeFrame> stall_frames_{};   // collected innermost-first while unwinding
   std::vector<ResumeFrame> resume_frames_{};  // outermost-first, applied on the next drain
   std::uint32_t resume_ring_index_{};         // ring packet the suspended wait lives in
