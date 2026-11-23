@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "xenon/kernel/host_thread.hpp"
 #include "xenon/kernel/multi_wait_list.hpp"
 #include "xenon/kernel/object.hpp"
 
@@ -274,7 +275,8 @@ class KernelThread final : public KernelObject {
   // instead of only being observed the next time something happens to poll
   // suspend_count_.
   std::condition_variable suspend_condition_;
-  std::unique_ptr<std::thread> host_thread_;
+  // Created with at least the stack the guest requested (see host_thread.hpp).
+  std::unique_ptr<HostThread> host_thread_;
   ThreadState state_{ThreadState::Initialized};
   ThreadPriority priority_{ThreadPriority::Normal};
   std::int32_t guest_base_priority_{0};

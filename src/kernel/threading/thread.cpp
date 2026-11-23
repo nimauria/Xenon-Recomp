@@ -44,13 +44,13 @@ int windows_thread_priority(ThreadPriority priority) noexcept {
   return THREAD_PRIORITY_NORMAL;
 }
 
-void apply_host_priority(std::thread& host_thread, ThreadPriority priority) noexcept {
+void apply_host_priority(HostThread& host_thread, ThreadPriority priority) noexcept {
   const auto handle = static_cast<HANDLE>(host_thread.native_handle());
   if (!handle) return;
   SetThreadPriority(handle, windows_thread_priority(priority));
 }
 
-void apply_host_affinity(std::thread& host_thread, std::uint32_t affinity) noexcept {
+void apply_host_affinity(HostThread& host_thread, std::uint32_t affinity) noexcept {
   // 0xFFFFFFFF is ThreadCreationParams's "no restriction requested" sentinel
   // (see thread.hpp) - leave the host's own default affinity untouched
   // rather than pinning every unrestricted thread to the low bits of
@@ -218,7 +218,11 @@ bool KernelThread::start() {
   }
 
   try {
-    host_thread_ = std::make_unique<std::thread>(&KernelThread::thread_main, this);
+    // The guest's requested stack (and a floor): std::thread would take the
+    // host's default, which on a small-stack libc overflows on ordinary
+    // guest recursion.
+    host_thread_ = std::make_unique<HostThread>([this] { thread_main(); },
+                                                guest_host_stack_bytes(stack_size_));
 #if defined(_WIN32)
     apply_host_priority(*host_thread_, priority_);
     apply_host_affinity(*host_thread_, processor_affinity_);
@@ -326,7 +330,7 @@ bool KernelThread::join(std::uint32_t timeout_ms) {
   // synchronously on itself. Detach instead: the host thread is already at
   // (or extremely close to) completion_future_ being ready in that case, so
   // there is nothing left to actually wait for.
-  if (std::this_thread::get_id() == host_thread_->get_id()) {
+  if (host_thread_->is_current()) {
     if (host_thread_->joinable()) {
       host_thread_->detach();
     }
@@ -360,7 +364,7 @@ bool KernelThread::join(std::uint32_t timeout_ms) {
 }
 
 bool KernelThread::is_current_host_thread() const noexcept {
-  return host_thread_ && std::this_thread::get_id() == host_thread_->get_id();
+  return host_thread_ && host_thread_->is_current();
 }
 
 std::optional<std::uint64_t> KernelThread::get_tls(std::uint32_t slot) const {
