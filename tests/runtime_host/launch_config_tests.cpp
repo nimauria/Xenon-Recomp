@@ -6,6 +6,7 @@
 // process-spawning dependency.
 
 #include "launch_config.hpp"
+#include "xenon/input/types.hpp"
 #include "host_setup.hpp"
 #include "xenon/logging/logger.hpp"
 
@@ -499,6 +500,50 @@ int main() {
     std::filesystem::remove_all(session);
   }
   std::cout << "  [PASS] Error logs get a timestamped folder per run, oldest pruned\n";
+
+  // runtimeMenu: defaults when absent, custom values, and precise failures.
+  {
+    const auto base = [](const std::string& extra) {
+      return std::string(R"json({"configVersion": 1, "sessionId": "s", "sessionDir": "d",
+        "gameId": "g", "title": "t", "contentPath": "c")json") + extra + "}";
+    };
+    TempFile defaults("menu_defaults.json");
+    defaults.write(base(""));
+    LaunchConfig config;
+    std::string error;
+    assert(LaunchConfig::load_from_file(defaults.string(), config, error));
+    assert(config.runtime_menu.enabled && config.runtime_menu.guide_button);
+    assert(config.runtime_menu.keyboard_hotkey == "F10" && config.runtime_menu.hotkey_code == 0x43);
+    assert(config.runtime_menu.chord_hold_ms == 1500 && config.runtime_menu.confirm_quit);
+    assert(!config.runtime_menu.guide_passthrough && config.runtime_menu.language == "auto");
+    assert(config.runtime_menu.chord_mask == (xenon::input::Back | xenon::input::Start));
+
+    TempFile custom("menu_custom.json");
+    custom.write(base(R"json(, "runtimeMenu": {"enabled": false, "keyboardHotkey": "",
+      "guideButton": false, "controllerChord": ["lb", "RB", "Y"], "chordHoldMs": 800,
+      "guidePassthrough": true, "language": "fr", "confirmQuit": false})json"));
+    LaunchConfig custom_config;
+    assert(LaunchConfig::load_from_file(custom.string(), custom_config, error));
+    const auto& m = custom_config.runtime_menu;
+    assert(!m.enabled && !m.guide_button && m.hotkey_code == 0 && m.chord_hold_ms == 800);
+    assert(m.guide_passthrough && m.language == "fr" && !m.confirm_quit);
+    assert(m.chord_mask == (xenon::input::LeftShoulder | xenon::input::RightShoulder | xenon::input::Y));
+
+    const auto rejects = [&](const std::string& extra, const std::string& field) {
+      TempFile bad("menu_bad.json");
+      bad.write(base(extra));
+      LaunchConfig rejected;
+      std::string message;
+      return !LaunchConfig::load_from_file(bad.string(), rejected, message) &&
+             message.find(field) != std::string::npos;
+    };
+    assert(rejects(R"json(, "runtimeMenu": {"keyboardHotkey": "NotAKey"})json", "runtimeMenu.keyboardHotkey"));
+    assert(rejects(R"json(, "runtimeMenu": {"controllerChord": ["Back", "Banana"]})json", "runtimeMenu.controllerChord"));
+    assert(rejects(R"json(, "runtimeMenu": {"controllerChord": ["Guide"]})json", "runtimeMenu.controllerChord"));
+    assert(rejects(R"json(, "runtimeMenu": {"chordHoldMs": 5})json", "runtimeMenu.chordHoldMs"));
+    assert(rejects(R"json(, "runtimeMenu": 3)json", "runtimeMenu"));
+  }
+  std::cout << "  [PASS] runtimeMenu defaults, custom values and precise load errors\n";
 
   std::cout << "All LaunchConfig tests passed!\n";
   return 0;

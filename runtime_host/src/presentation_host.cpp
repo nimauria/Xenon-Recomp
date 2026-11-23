@@ -168,6 +168,18 @@ void PresentationHost::set_mouse_capture(bool capture) {
   if (SDL_SetWindowRelativeMouseMode(window_, capture)) mouse_captured_ = capture;
 }
 
+void PresentationHost::set_title(const std::string& title) {
+  if (window_) SDL_SetWindowTitle(window_, title.c_str());
+}
+
+std::pair<std::uint32_t, std::uint32_t> PresentationHost::pixel_size() const {
+  int w = 0, h = 0;
+  if (window_ && SDL_GetWindowSizeInPixels(window_, &w, &h) && w > 0 && h > 0) {
+    return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
+  }
+  return {0u, 0u};
+}
+
 void PresentationHost::destroy() noexcept {
   if (window_) {
     SDL_DestroyWindow(window_);
@@ -234,14 +246,18 @@ void PresentationHost::pump_events(PresentationEvents& out_events) {
         }
         if (button) {
           out_events.input.push_back({PresentationInput::Kind::MouseButton, button,
-                                      event.type == SDL_EVENT_MOUSE_BUTTON_DOWN});
+                                      event.type == SDL_EVENT_MOUSE_BUTTON_DOWN, 0.0f, 0.0f,
+                                      event.button.x * SDL_GetWindowPixelDensity(window_),
+                                      event.button.y * SDL_GetWindowPixelDensity(window_)});
         }
         break;
       }
       case SDL_EVENT_MOUSE_MOTION:
         if (event.motion.windowID != window_id) break;
         out_events.input.push_back({PresentationInput::Kind::MouseMotion, 0, false,
-                                    event.motion.xrel, event.motion.yrel});
+                                    event.motion.xrel, event.motion.yrel,
+                                    event.motion.x * SDL_GetWindowPixelDensity(window_),
+                                    event.motion.y * SDL_GetWindowPixelDensity(window_)});
         break;
       default:
         break;
@@ -277,6 +293,8 @@ void PresentationHost::pump_events(PresentationEvents& out_events) {
 }
 
 void PresentationHost::set_mouse_capture(bool) {}
+void PresentationHost::set_title(const std::string&) {}
+std::pair<std::uint32_t, std::uint32_t> PresentationHost::pixel_size() const { return {0u, 0u}; }
 
 #endif  // XENON_HAS_PRESENTATION_HOST
 

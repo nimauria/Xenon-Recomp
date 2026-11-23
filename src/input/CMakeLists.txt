@@ -9,6 +9,7 @@ if(XENON_ENABLE_INPUT)
   add_library(xenon_input STATIC
     action_router.cpp
     system/activity.cpp
+    system/host_capture.cpp
     system/lifecycle.cpp
     system/queries.cpp
     system/routing.cpp

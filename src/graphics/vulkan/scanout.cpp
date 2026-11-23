@@ -247,8 +247,9 @@ void ScanoutRenderer::record(VkCommandBuffer command, GuestMemoryMirror& mirror,
 bool ScanoutRenderer::capture(VkPhysicalDevice physical_device, VkDevice device,
                               CommandQueue& queue, GuestMemoryMirror& mirror,
                               const ScanoutConstants& constants,
-                              PreparedPresentationFrame& output) {
-  constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
+                              PreparedPresentationFrame& output,
+                              const AfterScanout& after_scanout, bool srgb_target) {
+  const VkFormat kFormat = srgb_target ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
   output = {};
   if (!constants.target_width || !constants.target_height) {
     error_ = "Vulkan scan-out capture needs a non-zero extent";
@@ -258,7 +259,9 @@ bool ScanoutRenderer::capture(VkPhysicalDevice physical_device, VkDevice device,
 
   VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
   image_info.imageType = VK_IMAGE_TYPE_2D;
-  image_info.format = kFormat;
+  image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+  // The view is sRGB, the stored bytes are what the copy returns.
+  if (srgb_target) image_info.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
   image_info.extent = {constants.target_width, constants.target_height, 1};
   image_info.mipLevels = 1;
   image_info.arrayLayers = 1;
@@ -326,6 +329,7 @@ bool ScanoutRenderer::capture(VkPhysicalDevice physical_device, VkDevice device,
     vkCmdPipelineBarrier2(command, &dependency);
 
     record(command, mirror, view, kFormat, constants);
+    if (after_scanout) after_scanout(command, view, kFormat);
 
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;

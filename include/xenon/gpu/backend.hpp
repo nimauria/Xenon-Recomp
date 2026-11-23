@@ -1,6 +1,9 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <variant>
 #include <vector>
@@ -8,6 +11,7 @@
 #include "xenon/gpu/edram.hpp"
 #include "xenon/gpu/failure_log.hpp"
 #include "xenon/gpu/ir.hpp"
+#include "xenon/gpu/overlay.hpp"
 #include "xenon/gpu/presentation.hpp"
 #include "xenon/gpu/register_file.hpp"
 #include "xenon/gpu/resolve_readback.hpp"
@@ -172,6 +176,40 @@ class Backend {
     output.error = "this backend cannot capture scan-out";
     return false;
   }
+  // Scan-out followed by `overlay` (null: none), as presentation draws them,
+  // into an offscreen RGBA8 image. With `srgb_target` the image is an sRGB
+  // render target, as an sRGB swapchain is, and the stored bytes are returned.
+  // False where the backend cannot capture.
+  [[nodiscard]] virtual bool capture_scanout_overlay(const PresentationFrame& frame,
+                                                     std::uint32_t width, std::uint32_t height,
+                                                     const OverlayFrame* overlay, bool srgb_target,
+                                                     PreparedPresentationFrame& output) {
+    if (overlay == nullptr && !srgb_target) return capture_scanout(frame, width, height, output);
+    output = {};
+    output.error = "this backend cannot capture scan-out with an overlay";
+    return false;
+  }
+  // The host overlay drawn as the last pass of every present (never touching
+  // EDRAM or guest memory). Any thread. A null frame draws nothing at no cost.
+  // A backend with no presentation keeps the frame and never reports it
+  // presented: there is no screen for it to reach.
+  virtual void set_overlay(std::shared_ptr<const OverlayFrame> frame) {
+    const std::scoped_lock lock(overlay_mutex_);
+    overlay_ = std::move(frame);
+    overlay_revision_.store(overlay_ ? overlay_->revision : 0u, std::memory_order_release);
+  }
+  [[nodiscard]] std::shared_ptr<const OverlayFrame> overlay() const {
+    const std::scoped_lock lock(overlay_mutex_);
+    return overlay_;
+  }
+  // Revision of the overlay last set (0: none).
+  [[nodiscard]] virtual std::uint64_t overlay_revision() const noexcept {
+    return overlay_revision_.load(std::memory_order_acquire);
+  }
+  // Revision of the overlay the last successful present drew (0: it drew none).
+  [[nodiscard]] virtual std::uint64_t overlay_revision_presented() const noexcept {
+    return overlay_revision_presented_.load(std::memory_order_acquire);
+  }
   [[nodiscard]] virtual bool resize_presentation(std::uint32_t width,
                                                  std::uint32_t height) = 0;
   [[nodiscard]] virtual bool presentation_ready() const noexcept = 0;
@@ -244,6 +282,19 @@ class Backend {
   // keeps no device-side copy of guest memory writes resolves straight into
   // it, so has no readback to schedule.
   virtual void set_resolve_readback(ResolveReadback policy) { static_cast<void>(policy); }
+
+ protected:
+  // Presenting backends call this after a successful present with the
+  // overlay they drew (null: none).
+  void note_overlay_presented(const OverlayFrame* drawn) noexcept {
+    overlay_revision_presented_.store(drawn ? drawn->revision : 0u, std::memory_order_release);
+  }
+
+ private:
+  mutable std::mutex overlay_mutex_{};
+  std::shared_ptr<const OverlayFrame> overlay_{};
+  std::atomic<std::uint64_t> overlay_revision_{0};
+  std::atomic<std::uint64_t> overlay_revision_presented_{0};
 };
 
 class NullBackend final : public Backend {

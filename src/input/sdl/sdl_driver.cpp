@@ -398,6 +398,23 @@ Result SdlInputDriver::get_keystroke(NativeDeviceId device,
   return Result::Empty;
 }
 
+void SdlInputDriver::resync_keystrokes(NativeDeviceId device) {
+  std::scoped_lock lock(mutex_);
+  if (!setup_ || !host_) return;
+  GamepadState state{};
+  if (host_->get_state(device, state) != Result::Success) return;
+  auto tracker = std::find_if(keystrokes_.begin(), keystrokes_.end(),
+                              [&](const auto& item) { return item.first == device; });
+  if (tracker == keystrokes_.end()) {
+    keystrokes_.push_back({device, {}});
+    tracker = std::prev(keystrokes_.end());
+  }
+  // Whatever is held now becomes the baseline: no key-down is generated for
+  // it later, and a release still to come is a change from a seen press.
+  tracker->second.buttons = static_cast<std::uint64_t>(state.buttons) | analog_to_keyfield(state);
+  tracker->second.repeat_state = RepeatState::Idle;
+}
+
 std::unique_ptr<InputDriver> create_sdl_input_driver(SdlInputOptions options) {
   return std::make_unique<SdlInputDriver>(std::move(options));
 }

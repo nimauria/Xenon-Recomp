@@ -29,7 +29,7 @@ bool register_ui_exports(core::ExportRegistry& registry, core::XenonSession& ses
   // runs headless (xeXamDispatchHeadless): XN_SYS_UI is broadcast on, the
   // answer is written, XN_SYS_UI is broadcast off, and the call returns its
   // result directly or completes its XOVERLAPPED. No dialog stays open, so
-  // XamIsUIActive is false.
+  // XamIsUIActive does not count them (it follows the runtime menu).
   const auto answer_dialog = [&session, &notifications](core::ExportCallContext& ctx,
                                                         cpu::GuestAddress overlapped,
                                                         const std::function<void()>& write) {
@@ -49,8 +49,8 @@ bool register_ui_exports(core::ExportRegistry& registry, core::XenonSession& ses
     desc.name = "XamIsUIActive";
     desc.ordinal = ordinal::XamIsUIActive;
     desc.requirement = core::ExportRequirement::Required;
-    desc.handler = [](core::ExportCallContext& ctx) -> bool {
-      ctx.cpu.gpr[3] = 0u;
+    desc.handler = [&session](core::ExportCallContext& ctx) -> bool {
+      ctx.cpu.gpr[3] = session.system_ui_active() ? 1u : 0u;
       return true;
     };
     ok = registry.register_export(std::move(desc)) && ok;

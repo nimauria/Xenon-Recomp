@@ -126,6 +126,28 @@ if(XENON_BUILD_TESTS)
     xenon_enable_test_asserts(xenon_scanout_integration_tests)
     add_test(NAME xenon_scanout_integration_tests
       COMMAND xenon_scanout_integration_tests)
+    add_executable(xenon_overlay_integration_tests
+      backends/overlay_integration.cpp)
+    target_link_libraries(xenon_overlay_integration_tests
+      PRIVATE xenon_graphics)
+    if(WIN32 AND TARGET xenon_graphics_d3d12)
+      target_link_libraries(xenon_overlay_integration_tests
+        PRIVATE xenon_graphics_d3d12)
+      target_compile_definitions(xenon_overlay_integration_tests
+        PRIVATE XENON_TEST_D3D12=1)
+    endif()
+    if(TARGET xenon_graphics_vulkan)
+      target_link_libraries(xenon_overlay_integration_tests
+        PRIVATE xenon_graphics_vulkan)
+      target_compile_definitions(xenon_overlay_integration_tests
+        PRIVATE XENON_TEST_VULKAN=1)
+    endif()
+    if(TARGET xenon_graphics_dxc)
+      xenon_stage_runtime_dependencies(xenon_overlay_integration_tests)
+    endif()
+    xenon_enable_test_asserts(xenon_overlay_integration_tests)
+    add_test(NAME xenon_overlay_integration_tests
+      COMMAND xenon_overlay_integration_tests)
     # XEN-001: the same suite with storage buffers limited to the Vulkan
     # minimum, so the segmented and windowed guest-memory bindings run on
     # every GPU.

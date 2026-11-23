@@ -11,7 +11,7 @@
 namespace xenon::input {
 
 bool InputSystem::effective_active_locked() const noexcept {
-  return active_ &&
+  return active_ && !host_capture_ &&
          (focused_ || background_policy_ == BackgroundInputPolicy::Always);
 }
 

@@ -181,6 +181,9 @@ class KeyboardMouseInputDriver final : public InputDriver {
   void set_mouse_button(MouseButton button, bool pressed);
   void add_mouse_delta(float x, float y);
   void clear_input();
+  // Pending keystrokes belong to presses made while keystrokes were not being
+  // read; they are dropped (held-key state is the host's, see clear_input()).
+  void resync_keystrokes(NativeDeviceId device) override;
   void set_options(KeyboardMouseOptions options);
   [[nodiscard]] KeyboardMouseOptions options() const;
   // Selects options().contexts[name]'s bindings; an empty name returns to the

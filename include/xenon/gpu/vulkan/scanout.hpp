@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -34,10 +35,15 @@ class ScanoutRenderer {
               VkFormat format, const ScanoutConstants& constants);
   // Draws into an offscreen RGBA8 image and reads it back: a screenshot of
   // scan-out at the constants' target size.
+  // `after_scanout` (when set) records more passes into the image after
+  // scan-out (in COLOR_ATTACHMENT_OPTIMAL); `srgb_target` makes the image an
+  // sRGB attachment and returns its stored bytes.
+  using AfterScanout = std::function<void(VkCommandBuffer, VkImageView, VkFormat)>;
   [[nodiscard]] bool capture(VkPhysicalDevice physical_device, VkDevice device,
                              CommandQueue& queue, GuestMemoryMirror& mirror,
                              const ScanoutConstants& constants,
-                             PreparedPresentationFrame& output);
+                             PreparedPresentationFrame& output,
+                             const AfterScanout& after_scanout = {}, bool srgb_target = false);
   void reset() noexcept;
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 

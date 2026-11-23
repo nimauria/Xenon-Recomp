@@ -140,6 +140,13 @@ class ContentManager {
   [[nodiscard]] XResult close_package(filesystem::VirtualFileSystem& vfs,
                                       const std::string& root_name);
 
+  // How many packages the title created itself (saved games and other
+  // writable content, not installed STFS packages such as DLC) are open right
+  // now. The runtime menu's quit waits briefly for this to reach 0 so a save
+  // the title is committing is not cut short; an installed package never
+  // counts.
+  [[nodiscard]] std::size_t open_title_content_count() const;
+
   // A package's thumbnail (PNG bytes), kept as __thumbnail.png inside the
   // package as xenia keeps it. ERROR_FILE_NOT_FOUND when the content or its
   // thumbnail does not exist.

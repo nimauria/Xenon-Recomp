@@ -31,6 +31,7 @@
 #include "xenon/core/bottleneck_report.hpp"
 #include "xenon/core/hitch_monitor.hpp"
 #include "xenon/core/in_flight_calls.hpp"
+#include "xenon/core/runtime_actions.hpp"
 #include "xenon/core/guest_thread_context.hpp"
 #include "xenon/core/wake_signal.hpp"
 #include "xenon/cpu/dynamic_fallback.hpp"
@@ -41,11 +42,13 @@
 #include "xenon/filesystem/virtual_file_system.hpp"
 #include "xenon/gpu/backend.hpp"
 #include "xenon/gpu/graphics_system.hpp"
+#include "xenon/gpu/overlay.hpp"
 #include "xenon/gpu/register_aperture.hpp"
 #include "xenon/input/keyboard_mouse_driver.hpp"
 #include "xenon/input/system.hpp"
 #include "xenon/input/xam_guest.hpp"
 #include "xenon/kernel/exception.hpp"
+#include "xenon/runtime/runtime_actions_api.h"
 #include "xenon/kernel/io_manager.hpp"
 #include "xenon/kernel/process.hpp"
 #include "xenon/kernel/time_stamp_bundle.hpp"
@@ -326,6 +329,51 @@ class XenonSession final : public cpu::RuntimeServices {
   // True while the module's active input context steers with the mouse, so
   // the presentation window should capture the cursor (relative motion).
   [[nodiscard]] bool wants_mouse_capture() const;
+
+  // ---- Host runtime menu ("Xenon Guide") hooks. The runtime host owns the
+  // menu; these are the session-side effects it needs, so the Xbox-visible
+  // semantics (neutral guest input, XN_SYS_UI, XamIsUIActive) live in Xenon.
+
+  // The action registry shared by the overlay, the module C ABI and
+  // game-native menu hooks (core/runtime_actions.hpp).
+  [[nodiscard]] RuntimeActions& runtime_actions() noexcept { return runtime_actions_; }
+  // While captured the title reads connected controllers with nothing pressed
+  // and no keystrokes, and keyboard/mouse state is released; leaving capture
+  // hides controls still held (InputSystem::set_host_capture()).
+  void set_host_input_capture(bool captured);
+  // Releases every key and mouse button held in the virtual controller.
+  void release_host_keyboard();
+  // Raw controller state of `user` for the host UI (includes Guide); false
+  // without input or a controller.
+  [[nodiscard]] bool poll_host_pad(std::uint32_t user_index, input::GamepadState& out);
+  // System UI is up: broadcasts XN_SYS_UI and makes XamIsUIActive true until
+  // cleared. No-op when the state does not change.
+  void set_system_ui_active(bool active);
+  [[nodiscard]] bool system_ui_active() const noexcept { return system_ui_active_.load(); }
+  // Hands the GPU backend the overlay drawn after every present (null clears).
+  void set_overlay(std::shared_ptr<const gpu::OverlayFrame> frame);
+  // Session-local master volume, 0..1 (SessionConfig::audio_master_volume
+  // seeds it); false without audio.
+  [[nodiscard]] bool set_audio_volume(float volume);
+  [[nodiscard]] float audio_volume() const noexcept { return audio_volume_.load(); }
+  // Title-created content (saves) currently open; see ContentManager.
+  [[nodiscard]] std::size_t open_title_content_count();
+  // Asks the GPU worker to write the current front buffer (without the
+  // overlay) as a PNG into `directory`, or to arm a frame capture of `frames`
+  // frames in `directory`. Both return at once; the outcome is taken with
+  // take_host_request_result(). False when one is already pending or there is
+  // no graphics.
+  [[nodiscard]] bool request_screenshot(const std::filesystem::path& directory);
+  [[nodiscard]] bool request_gpu_capture(const std::filesystem::path& directory,
+                                         std::uint32_t frames);
+  struct HostRequestResult {
+    std::string kind{};  // "screenshot" or "gpu capture"
+    bool ok{};
+    std::string message{};  // the path written, or why it failed
+  };
+  [[nodiscard]] std::optional<HostRequestResult> take_host_request_result();
+  // Snapshot of the module's attach state, for diagnostics and tests.
+  [[nodiscard]] bool module_actions_attached() const noexcept { return module_actions_attached_; }
 
   // Subsystem access
   [[nodiscard]] memory::AddressSpace* memory() noexcept { return memory_.get(); }
@@ -648,6 +696,22 @@ class XenonSession final : public cpu::RuntimeServices {
   // XENON_ANOMALY_CAPTURE=1: a detected frame anomaly also arms the GPU frame
   // capture (limits: XENON_ANOMALY_CAPTURE_COUNT / _COOLDOWN_MS).
   AnomalyCaptureGate anomaly_capture_gate_{AnomalyCaptureGate::options_from_environment()};
+  // Sustained dark frames (anomalies.log "sustained black"), GPU backend task.
+  DarkRunDetector dark_run_{};
+  // What was last on screen: the last frame presented successfully and what
+  // its readback measured (when a diagnostic reads it back), for the stop
+  // report. Written by the present path, read by the stop report.
+  mutable std::mutex last_presented_mutex_;
+  gpu::PresentationFrame last_presented_frame_{};
+  bool have_last_presented_frame_{};
+  FrameColorStats last_presented_stats_{};
+  std::uint64_t last_presented_stats_frame_{};  // presented-frame index of the stats
+  std::uint64_t last_presented_count_{};        // frames presented successfully
+  // av_sync.log (XENON_AV_SYNC_LOG=1, or with the frame timeline): one line
+  // per presented frame comparing audio moved against host time.
+  void log_av_sync(std::chrono::steady_clock::time_point when, std::uint64_t presented_frames);
+  std::mutex av_sync_mutex_;
+  AvSyncTracker av_sync_{};
   // Entry point for gpu_vsync_thread_: at 60 Hz, asks the worker to present
   // and delivers the vsync interrupt, whatever the worker is doing - as on
   // hardware, vertical blank does not wait for the GPU.
@@ -953,7 +1017,37 @@ class XenonSession final : public cpu::RuntimeServices {
   static constexpr std::uint32_t kGpuWakeRingWork = 1u << 0u;  // write pointer moved
   static constexpr std::uint32_t kGpuWakePresent = 1u << 1u;   // vsync: present a frame
   static constexpr std::uint32_t kGpuWakeStop = 1u << 2u;
+  static constexpr std::uint32_t kGpuWakeHostRequest = 1u << 3u;  // overlay / screenshot / capture
   WakeSignal gpu_wake_{};
+
+  // Host runtime menu state (see the public "Host runtime menu" section).
+  RuntimeActions runtime_actions_{};
+  std::atomic<bool> system_ui_active_{false};
+  std::atomic<float> audio_volume_{1.0f};
+  // A request for the GPU worker: 0 none, 1 screenshot, 2 GPU capture.
+  std::atomic<int> host_request_kind_{0};
+  std::mutex host_request_mutex_{};
+  std::filesystem::path host_request_directory_{};
+  std::uint32_t host_request_frames_{};
+  std::optional<HostRequestResult> host_request_result_{};
+  // Steady-clock nanoseconds of the last frame a guest swap presented.
+  std::atomic<std::int64_t> last_game_present_ns_{0};
+  // GPU worker: services host requests and overlay-only re-presents.
+  void service_host_requests();
+  void present_overlay_refresh();
+  // The module's runtime-actions attachment (native_extension.cpp).
+  using AttachRuntimeActionsFn = void (*)(const XenonRuntimeActionsV1*);
+  XenonRuntimeActionsV1 module_actions_table_{};
+  AttachRuntimeActionsFn module_attach_fn_{nullptr};
+  bool module_actions_attached_{false};
+  std::vector<memory::GuestAddress> module_guest_allocations_{};
+  void attach_module_runtime_actions();
+  void detach_module_runtime_actions() noexcept;
+  [[nodiscard]] void* resolve_native_export(const char* name) const;
+  [[nodiscard]] bool allocate_module_guest_memory(std::uint32_t size, std::uint32_t alignment,
+                                                  std::uint32_t& out);
+  bool gpu_capture_pending_{false};  // GPU worker only
+  std::atomic<std::uint64_t> overlay_refreshes_{0};
   // Scan-out latching. The display samples the front buffer at vertical blank,
   // and the title waits for the vblank interrupt before it renders into that
   // buffer again (AC6 resolves every frame into one front buffer). The vsync

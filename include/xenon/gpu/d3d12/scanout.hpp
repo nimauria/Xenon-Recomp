@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -29,9 +30,15 @@ class ScanoutRenderer {
               const ScanoutConstants& constants);
   // Draws into an offscreen RGBA8 image and reads it back: a screenshot of
   // scan-out at the constants' target size.
+  // `after_scanout` (when set) records more passes into the image after
+  // scan-out, with the target and format to draw to; `srgb_target` makes the
+  // image an sRGB render target (the stored bytes are what is returned).
+  using AfterScanout = std::function<void(ID3D12GraphicsCommandList*,
+                                          D3D12_CPU_DESCRIPTOR_HANDLE, DXGI_FORMAT)>;
   [[nodiscard]] bool capture(ID3D12Device* device, CommandQueue& queue,
                              GuestMemoryMirror& mirror, const ScanoutConstants& constants,
-                             PreparedPresentationFrame& output);
+                             PreparedPresentationFrame& output,
+                             const AfterScanout& after_scanout = {}, bool srgb_target = false);
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
  private:

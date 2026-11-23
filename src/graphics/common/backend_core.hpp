@@ -144,8 +144,9 @@ class BackendCore {
   //   bool convert_depth_tiles(RenderTargetImage& or DepthTargetImage&,
   //                            DepthTargetImage&, ...);
   //   bool presentation_srgb_target() const;
-  //   PresentStatus present_scanout(const ScanoutConstants&);
-  //   bool capture_scanout_image(const ScanoutConstants&, PreparedPresentationFrame&);
+  //   PresentStatus present_scanout(const ScanoutConstants&, const OverlayFrame*);
+  //   bool capture_scanout_image(const ScanoutConstants&, PreparedPresentationFrame&,
+  //                              const OverlayFrame*, bool srgb_target);
   //   void forget_backend_render_targets();      // EDRAM was rebound
   //   bool initialize_mirror(memory::AddressSpace&);
   //   bool bind_guest_memory();                  // mirror -> descriptor layout
@@ -193,14 +194,15 @@ class BackendCore {
   // When resolves are copied back into guest memory (Backend::set_resolve_readback()).
   ResolveReadback resolve_readback{ResolveReadback::Always};
   bool invalidate_edram_native_state();
-  PresentStatus present(const PresentationFrame& frame);
+  PresentStatus present(const PresentationFrame& frame, const OverlayFrame* overlay = nullptr);
   // Plans scan-out of `frame` to a width x height target and makes its source
   // bytes current in the mirror.
   bool prepare_scanout(const PresentationFrame& frame, std::uint32_t width,
                        std::uint32_t height, bool srgb_target, ScanoutPlan& plan);
   // Scan-out drawn on the GPU into an offscreen image and read back.
   bool capture_scanout(const PresentationFrame& frame, std::uint32_t width,
-                       std::uint32_t height, PreparedPresentationFrame& output);
+                       std::uint32_t height, PreparedPresentationFrame& output,
+                       const OverlayFrame* overlay = nullptr, bool srgb_target = false);
   // Records a new window size; present() applies it (see the definition).
   bool resize_presentation(std::uint32_t width, std::uint32_t height);
   bool apply_pending_resize();
@@ -513,6 +515,10 @@ class BackendCore {
     for (const auto& command : commands) {
       if (const auto* write = std::get_if<ir::RegisterWrite>(&command)) {
         prefetch_registers.apply(*write);
+        continue;
+      }
+      if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
+        prefetch_registers.apply(*run);
         continue;
       }
       if (const auto* load = std::get_if<ir::ShaderLoad>(&command)) {
@@ -986,6 +992,22 @@ class BackendCore {
     return {EdramSurfaceRegion{0, 0, std::int32_t(width), std::int32_t(height)}};
   }
 
+  // The tiles `owner` holds among those `image` covers, as whole-pixel
+  // rectangles of the image. False when they do not map to whole pixels (a
+  // 64bpp half pair); the caller then flushes the whole image.
+  template <typename Image>
+  bool owned_regions(EdramOwnerId owner, const Image& image,
+                     std::vector<EdramSurfaceRegion>& regions) const {
+    regions.clear();
+    std::vector<std::uint16_t> owned;
+    for (const auto tile : covered_edram_tiles(
+             image.surface(),
+             {0, 0, std::int32_t(image.width()), std::int32_t(image.height())}))
+      if (edram_ownership.owner(tile) == owner) owned.push_back(tile);
+    if (owned.empty()) return true;
+    return edram_tile_regions(image.surface(), owned, regions);
+  }
+
   bool flush_color_owner(EdramOwnerId owner) {
     const auto found = owner_render_targets.find(owner);
     if (!edram || found == owner_render_targets.end() || !found->second) {
@@ -993,7 +1015,14 @@ class BackendCore {
       return false;
     }
     auto* image = found->second;
-    if (!color_to_canonical(*image, whole_image(image->width(), image->height()))) return false;
+    // Only the tiles it still owns: the others hold newer words (another
+    // image's, or a canonical clear) that its stale pixels must not replace.
+    std::vector<EdramSurfaceRegion> regions;
+    if (!owned_regions(owner, *image, regions)) {
+      const auto whole = whole_image(image->width(), image->height());
+      regions.assign(whole.begin(), whole.end());
+    }
+    if (!regions.empty() && !color_to_canonical(*image, regions)) return false;
     edram_ownership.release(owner);
     return true;
   }
@@ -1005,7 +1034,12 @@ class BackendCore {
       return false;
     }
     auto* image = found->second;
-    if (!depth_to_canonical(*image, whole_image(image->width(), image->height()))) return false;
+    std::vector<EdramSurfaceRegion> regions;
+    if (!owned_regions(owner, *image, regions)) {
+      const auto whole = whole_image(image->width(), image->height());
+      regions.assign(whole.begin(), whole.end());
+    }
+    if (!regions.empty() && !depth_to_canonical(*image, regions)) return false;
     edram_ownership.release(owner);
     return true;
   }
@@ -1489,6 +1523,9 @@ class BackendCore {
     std::uint8_t depth_function{};
     bool stencil{};
     bool alpha_test{};
+    // RB_ALPHA_REF and the alpha function (RB_COLORCONTROL bits 0-2).
+    float alpha_reference{};
+    std::uint8_t alpha_function{};
     std::uint16_t pitch{};
     std::uint8_t msaa_log2{};
     std::int32_t scissor[4]{};
@@ -1752,6 +1789,8 @@ class BackendCore {
     entry.depth_function = static_cast<std::uint8_t>(state.depth_target.function);
     entry.stencil = state.depth_target.stencil_enabled;
     entry.alpha_test = state.pixel_control.alpha_test_enabled;
+    entry.alpha_reference = state.pixel_control.alpha_reference;
+    entry.alpha_function = static_cast<std::uint8_t>(state.pixel_control.alpha_function);
     entry.pitch = state.raster.surface_pitch;
     entry.msaa_log2 = state.raster.msaa_samples_log2;
     entry.scissor[0] = state.raster.scissor_left;
@@ -2117,13 +2156,14 @@ class BackendCore {
       length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length),
                               " viewport scale=(%g,%g,%g) offset=(%g,%g,%g) window_offset=%d(%d,%d)"
                               " drawable_bottom=%d vte=0x%X clip=0x%X mode=0x%X"
-                              " blendctl=0x%08X colorctl=0x%08X",
+                              " blendctl=0x%08X colorctl=0x%08X alpha_ref=%g alpha_func=%u",
                               double(e.viewport[0]), double(e.viewport[2]), double(e.viewport[4]),
                               double(e.viewport[1]), double(e.viewport[3]), double(e.viewport[5]),
                               int(e.window_offset), e.window_offset_xy[0], e.window_offset_xy[1],
                               e.drawable_bottom, unsigned(e.vte_control),
                               unsigned(e.clip_control), unsigned(e.mode_control),
-                              unsigned(e.blend_control), unsigned(e.color_control));
+                              unsigned(e.blend_control), unsigned(e.color_control),
+                              double(e.alpha_reference), unsigned(e.alpha_function));
     }
     for (std::uint8_t c = 0; c < e.ps_constant_count && length > 0 &&
                              length < static_cast<int>(sizeof(line));
@@ -2148,6 +2188,12 @@ class BackendCore {
       length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length),
                               " vb%u @%08X (%u dwords):", unsigned(e.vertex_buffer_slot),
                               e.vertex_buffer, e.vertex_buffer_dwords);
+      // Vertex 0's first four dwords raw too: a packed colour is not a float.
+      if (e.vertex_word_count >= 4 && length < static_cast<int>(sizeof(line))) {
+        length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length),
+                                " v0raw=%08X,%08X,%08X,%08X", e.vertex_words[0],
+                                e.vertex_words[1], e.vertex_words[2], e.vertex_words[3]);
+      }
       for (std::uint8_t d = 0; d < e.vertex_word_count && length < static_cast<int>(sizeof(line));
            ++d) {
         length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length),

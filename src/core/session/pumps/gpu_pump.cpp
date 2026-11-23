@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "core/session/session_internal.hpp"
+#include "xenon/audio/system.hpp"
 #include "xenon/core/frame_anomaly.hpp"
 #include "xenon/core/frame_dump.hpp"
 #include "xenon/gpu/display_vblank.hpp"
@@ -154,6 +156,8 @@ void XenonSession::stop_gpu_pump_thread() noexcept {
   // The pump no longer hands work over: play what it handed over (presents
   // included), then join the backend thread, before gpu_ can be destroyed.
   if (graphics_system_) graphics_system_->stop_backend_thread();
+  // The last presented frame's timeline line, still waiting for a luminance.
+  gpu::perf::flush_pending_frame_timeline(std::chrono::steady_clock::now(), true);
 }
 
 // XENON_FRAME_DUMP=<directory>: every XENON_FRAME_DUMP_EVERY-th presented
@@ -165,7 +169,15 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
     const char* value = std::getenv("XENON_FRAME_DUMP");
     return value && *value ? std::filesystem::path(value) : std::filesystem::path{};
   }();
-  if ((directory.empty() && !anomaly_capture_gate_.enabled()) || !gpu_) return;
+  // The frame timeline's luminance column (frame_timeline.log) reads the
+  // presented frame back small, as the anomaly watch does; on with the
+  // timeline unless XENON_FRAME_TIMELINE_LUMA=0.
+  static const bool luma_off = [] {
+    const char* value = std::getenv("XENON_FRAME_TIMELINE_LUMA");
+    return value && value[0] == '0' && value[1] == '\0';
+  }();
+  const bool want_luma = gpu::perf::frame_timeline_enabled() && !luma_off;
+  if ((directory.empty() && !anomaly_capture_gate_.enabled() && !want_luma) || !gpu_) return;
   static const std::uint64_t every = [] {
     const char* value = std::getenv("XENON_FRAME_DUMP_EVERY");
     const auto parsed = value ? std::strtoull(value, nullptr, 10) : 0ull;
@@ -182,24 +194,49 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
     const char* value = std::getenv("XENON_FRAME_ANOMALY");
     return value && *value && std::string_view(value) != "0";
   }() || anomaly_capture_gate_.enabled();
-  if (anomaly_watch) {
+  // The anomaly checks themselves keep their own condition: a directory to
+  // save into or captures to arm. The luminance read alone (timeline on) does
+  // not turn them on.
+  const bool anomaly_active =
+      anomaly_watch && !(directory.empty() && !anomaly_capture_gate_.enabled());
+  if (anomaly_watch || want_luma) {
     gpu::PreparedPresentationFrame small{};
-    if (gpu_->capture_scanout(frame, 64u, 36u, small) && small.valid) {
-      const auto stats = frame_color_stats(small.rgba8, small.width, small.height,
-                                           small.row_pitch ? small.row_pitch : small.width * 4u);
-      const auto kind = classify_frame_change(last_frame_stats_, stats);
+    const bool read_small = gpu_->capture_scanout(frame, 64u, 36u, small) && small.valid;
+    const auto stats =
+        read_small ? frame_color_stats(small.rgba8, small.width, small.height,
+                                       small.row_pitch ? small.row_pitch : small.width * 4u)
+                   : FrameColorStats{};
+    if (want_luma) gpu::perf::note_frame_luminance(stats.valid ? stats.luminance : -1.0);
+    if (stats.valid) {
+      std::scoped_lock lock(last_presented_mutex_);
+      last_presented_stats_ = stats;
+      last_presented_stats_frame_ = last_presented_count_;
+    }
+    if (stats.valid && anomaly_active) {
+      auto kind = classify_frame_change(last_frame_stats_, stats);
+      // A black picture that held for seconds (or faded in over several
+      // frames, which the change check never flags) is reported by its run:
+      // when it reaches the threshold, every further stretch, and its end.
+      const auto dark = dark_run_.observe(stats);
+      if (kind.empty() && dark.started) kind = "sustained black";
+      if (kind.empty() && dark.continuing) kind = "still black";
       const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now().time_since_epoch())
                               .count();
       const auto save = [&](std::string_view label) {
         if (directory.empty()) return;
+        // Images draw on the same byte budget as GPU captures.
+        constexpr std::uint64_t kImageBytes = 640u * 360u * 4u + 54u;
+        if (!anomaly_capture_gate_.try_charge_bytes(kImageBytes)) return;
         gpu::PreparedPresentationFrame image{};
         if (!gpu_->capture_scanout(frame, 640u, 360u, image)) return;
+        std::string name(label);
+        std::replace(name.begin(), name.end(), ' ', '_');
         std::error_code error;
         std::filesystem::create_directories(directory, error);
         static_cast<void>(write_frame_bmp(
             directory / ("anomaly_" + std::to_string(now_ms) + "_" + std::to_string(index) + "_" +
-                         std::string(label) + ".bmp"),
+                         name + ".bmp"),
             image));
       };
       const auto log_line = [&](std::string_view what) {
@@ -212,6 +249,11 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
             stats.mean_g, stats.mean_b, stats.dark_fraction, stats.bright_fraction,
             stats.green_fraction, gpu::perf::last_frame_timeline_line().c_str());
       };
+      if (dark.ended_length != 0u) {
+        logging::append_run_log("anomalies.log", "%lld ms frame %llu: black run ended after %u frames\n",
+                                static_cast<long long>(now_ms),
+                                static_cast<unsigned long long>(index), dark.ended_length);
+      }
       if (!kind.empty()) {
         log_line(kind);
         save(kind == "brightness jump" ? std::string_view("jump") : kind);
@@ -355,6 +397,13 @@ std::uint32_t XenonSession::run_gpu_pump_thread() {
                     std::to_string(result->physical_bytes / (1024u * 1024u)) + " MiB of guest memory)"
               : "GPU capture failed: " + result->path.string() + ": " + result->error;
       logging::append_run_log("gpu_capture.log", "%s\n", line.c_str());
+      // An anomaly capture's size comes off the run's byte budget, so the
+      // next anomaly arms only while there is room (XENON_ANOMALY_CAPTURE_MAX_MB).
+      if (result->ok && result->path.filename().string().rfind("gpu_capture_anomaly_", 0) == 0) {
+        std::error_code size_error;
+        const auto size = std::filesystem::file_size(result->path, size_error);
+        if (!size_error) anomaly_capture_gate_.charge_bytes(size);
+      }
       if (config_.enable_logging) {
         std::scoped_lock console_log_lock(console_log_mutex());
         std::cout << "[XenonSession] " << line << std::endl;
@@ -385,13 +434,35 @@ std::uint32_t XenonSession::run_gpu_pump_thread() {
           capture.frames);
   };
 
+  Clock::time_point overlay_mismatch_since{};
+  constexpr auto kOverlayPoll = std::chrono::milliseconds(10);
   while (gpu_pump_running_.load(std::memory_order_relaxed)) {
     const bool parked =
         graphics_system_ && graphics_system_->command_processor().parked_on_wait();
     const auto reasons =
-        gpu_wake_.wait_until(Clock::now() + (parked ? kParkedWaitPoll : kIdleFallback));
+        gpu_wake_.wait_until(Clock::now() + (overlay_mismatch_since != Clock::time_point{}
+                                                 ? kOverlayPoll
+                                             : parked ? kParkedWaitPoll
+                                                      : kIdleFallback));
     if (!gpu_pump_running_.load(std::memory_order_relaxed)) break;
     if (!graphics_system_ || !gpu_ || !kernel_process_) continue;
+    // Host requests (screenshot, GPU capture) and the overlay: a changed
+    // overlay normally rides the guest's next present; when the guest is not
+    // presenting (paused, loading, hung) it is re-presented on its own.
+    service_host_requests();
+    if (gpu_->presentation_ready() && gpu_->overlay_revision() != gpu_->overlay_revision_presented()) {
+      const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              Clock::now().time_since_epoch())
+                              .count();
+      if (overlay_mismatch_since == Clock::time_point{}) overlay_mismatch_since = Clock::now();
+      const bool guest_idle =
+          now_ns - last_game_present_ns_.load(std::memory_order_relaxed) >= 100'000'000;
+      if (guest_idle && Clock::now() - overlay_mismatch_since >= std::chrono::milliseconds(10)) {
+        present_overlay_refresh();
+      }
+    } else {
+      overlay_mismatch_since = {};
+    }
 
     // A vblank scans out what the front buffer holds now, before any ring
     // work the title queues after it: the vsync thread holds the interrupt
@@ -589,6 +660,44 @@ std::uint32_t XenonSession::run_gpu_pump_thread() {
   return 0;
 }
 
+// av_sync.log (XENON_AV_SYNC_LOG=1, or whenever the frame timeline is on): one
+// line per presented frame of how far the audio moved against the host clock
+// and the picture - what the title submitted, what the host mixer consumed and
+// what reached the device - so a cutscene whose sound drifts from its picture
+// (or stops under it) shows when it began. Generic: it reads the audio
+// system's own counters, whatever is playing.
+void XenonSession::log_av_sync(std::chrono::steady_clock::time_point when,
+                               std::uint64_t presented_frames) {
+  static const bool requested = [] {
+    const char* value = std::getenv("XENON_AV_SYNC_LOG");
+    return value && *value && std::string_view(value) != "0";
+  }();
+  if (!audio_ || !(requested || gpu::perf::frame_timeline_enabled())) return;
+  static const bool limit_set = [] {
+    logging::set_probe_log_limit(
+        "av_sync.log",
+        logging::byte_limit_from_megabytes_text(std::getenv("XENON_AV_SYNC_LOG_MB"), 128));
+    return true;
+  }();
+  static_cast<void>(limit_set);
+  AvSyncSample sample{};
+  sample.host_ms = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(when.time_since_epoch()).count());
+  sample.presented_frames = presented_frames;
+  for (const auto& client : audio_->render_client_stats()) {
+    sample.callbacks_issued += client.callbacks_issued;
+    sample.frames_submitted += client.frames_submitted;
+    sample.frames_consumed += client.frames_consumed;
+  }
+  sample.device_frames = audio_->output_levels().frames;
+  sample.underruns = audio_->underrun_count();
+  std::scoped_lock lock(av_sync_mutex_);
+  const auto step = av_sync_.observe(sample);
+  if (!step.valid) return;
+  const auto line = AvSyncTracker::format(step, presented_frames);
+  logging::append_run_log("av_sync.log", "%s", line.c_str());
+}
+
 void XenonSession::present_front_buffer(
     const kernel::KernelProcess::GpuFrontBufferState& front_buffer) {
   using Clock = std::chrono::steady_clock;
@@ -629,6 +738,17 @@ void XenonSession::present_front_buffer(
                                                     .count()));
       if (status == gpu::PresentStatus::Success || status == gpu::PresentStatus::Suboptimal) {
         gpu::perf::note_presented_frame(_present_end);
+        {
+          std::scoped_lock lock(last_presented_mutex_);
+          last_presented_frame_ = frame;
+          have_last_presented_frame_ = true;
+          ++last_presented_count_;
+        }
+        log_av_sync(_present_end, last_presented_count_);
+        last_game_present_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        _present_end.time_since_epoch())
+                                        .count(),
+                                    std::memory_order_relaxed);
         note_presented_frame_for_hitches(_present_end);
         last_presented_generation = front_buffer.generation;
         dump_presented_frame(frame);

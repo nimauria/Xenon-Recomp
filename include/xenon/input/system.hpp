@@ -87,6 +87,28 @@ class InputSystem {
   [[nodiscard]] bool vibration_enabled() const noexcept;
   [[nodiscard]] bool effective_active() const noexcept;
 
+  // Host UI capture (the runtime menu). Separate owner from set_active() and
+  // set_focused(): while captured, the guest reads connected controllers with
+  // nothing pressed, keystrokes are empty and vibration is stopped (the same
+  // neutral path an inactive system takes). Leaving capture records a release
+  // latch per user: every button held, trigger above 30 or stick outside its
+  // deadzone at that moment stays invisible to the guest until it has been
+  // physically released, so the press that closed the menu never leaks into
+  // the game. Keystroke generators are re-baselined too.
+  void set_host_capture(bool captured);
+  [[nodiscard]] bool host_capture() const noexcept;
+  // Polls every controller source of `user` for the host UI, bypassing the
+  // active/capture gating but not the focus policy (unfocused: neutral). The
+  // raw state includes Guide. Keyboard and mouse companions are excluded: the
+  // host consumes those as window events. Touches no guest-visible state:
+  // packet numbers, merged state, companion stickiness and keystroke trackers
+  // are left alone.
+  [[nodiscard]] Result poll_host_state(std::uint32_t user_index, GamepadState& out_state);
+  // The Guide button belongs to the system: it is removed from guest state
+  // unless passthrough is enabled.
+  void set_guide_passthrough(bool passthrough);
+  [[nodiscard]] bool guide_passthrough() const noexcept;
+
   [[nodiscard]] Result get_state(std::uint32_t user_index, State& out_state);
   [[nodiscard]] Result get_capabilities(std::uint32_t user_index,
                                         std::uint32_t flags,
@@ -161,8 +183,11 @@ class InputSystem {
                                          InputDriver& driver,
                                          GamepadState& out_state);
   void write_merged_state_locked(std::uint32_t user_index,
-                                 const GamepadState& merged,
+                                 GamepadState merged,
                                  State& out_state);
+  // Hides controls still held from before a host capture ended; clears each
+  // latched control once the host reports it released.
+  void apply_release_latch_locked(std::uint32_t user_index, GamepadState& merged);
   void auto_assign_locked();
   void reconcile_user_routes_locked();
   [[nodiscard]] bool is_companion_locked(const DeviceRecord& record) const;
@@ -204,6 +229,18 @@ class InputSystem {
   DeviceId next_device_id_{1};
   std::uint32_t next_ordinal_{};
   std::uint32_t refresh_generation_{1};
+  struct ReleaseLatch {
+    std::uint16_t buttons{};
+    bool left_trigger{};
+    bool right_trigger{};
+    bool thumb_lx{};
+    bool thumb_ly{};
+    bool thumb_rx{};
+    bool thumb_ry{};
+  };
+  std::array<ReleaseLatch, kMaxUsers> release_latch_{};
+  bool host_capture_{};
+  bool guide_passthrough_{};
   bool setup_{};
   bool active_{true};
   bool focused_{true};

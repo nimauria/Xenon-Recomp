@@ -192,10 +192,59 @@ void test_get_gamertag() {
 
 }  // namespace
 
+// While the runtime menu ("Xenon Guide") is open the title is told system UI is
+// up: XamIsUIActive is TRUE, and false again once it closes. A headless dialog
+// answered meanwhile does not change that.
+void test_xam_is_ui_active_follows_the_runtime_menu() {
+  Fixture f;
+  cpu::CpuState cpu{};
+  assert(f.call(kIsUiActive, cpu) == 0u && "no system UI");
+  f.session.set_system_ui_active(true);
+  assert(f.session.system_ui_active());
+  cpu = cpu::CpuState{};
+  assert(f.call(kIsUiActive, cpu) == 1u && "the runtime menu is open");
+  f.session.set_system_ui_active(true);  // idempotent
+  cpu = cpu::CpuState{};
+  assert(f.call(kIsUiActive, cpu) == 1u);
+  f.session.set_system_ui_active(false);
+  cpu = cpu::CpuState{};
+  assert(f.call(kIsUiActive, cpu) == 0u && "closed again");
+  std::cout << "test_xam_is_ui_active_follows_the_runtime_menu passed\n";
+}
+
+// XN_SYS_UI(1) is broadcast when the menu opens and XN_SYS_UI(0) when it
+// closes, once per change, reaching an XNotify listener.
+void test_the_runtime_menu_broadcasts_xn_sys_ui() {
+  core::XenonSession session;
+  core::SessionConfig config{};
+  config.enable_logging = false;
+  assert(session.initialize(config).success);
+  auto& notifications = session.xam()->notifications();
+  const auto listener = notifications.create_listener(~std::uint64_t{0}, 0x1FFu);
+  std::uint32_t id = 0;
+  std::uint32_t param = 0;
+  // The first listener gets the startup notifications; drain them.
+  while (notifications.dequeue(listener.get(), 0u, id, param)) {}
+
+  session.set_system_ui_active(true);
+  assert(notifications.dequeue(listener.get(), xam::notification::kSystemUi, id, param));
+  assert(id == xam::notification::kSystemUi && param == 1u);
+  assert(!notifications.dequeue(listener.get(), xam::notification::kSystemUi, id, param));
+  session.set_system_ui_active(true);  // no change, no notification
+  assert(!notifications.dequeue(listener.get(), xam::notification::kSystemUi, id, param));
+  session.set_system_ui_active(false);
+  assert(notifications.dequeue(listener.get(), xam::notification::kSystemUi, id, param));
+  assert(id == xam::notification::kSystemUi && param == 0u);
+  session.shutdown();
+  std::cout << "test_the_runtime_menu_broadcasts_xn_sys_ui passed\n";
+}
+
 int main() {
   test_a_message_box_answers_with_the_focused_button();
   test_the_keyboard_returns_the_default_text();
   test_get_gamertag();
+  test_xam_is_ui_active_follows_the_runtime_menu();
+  test_the_runtime_menu_broadcasts_xn_sys_ui();
   std::cout << "All XAM UI tests passed!\n";
   return 0;
 }

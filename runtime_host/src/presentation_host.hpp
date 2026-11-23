@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "xenon/gpu/backend.hpp"
@@ -27,6 +28,9 @@ struct PresentationInput {
   bool pressed{};
   float dx{};
   float dy{};
+  // Pointer position in window pixels (mouse buttons and motion).
+  float x{};
+  float y{};
 };
 
 struct PresentationEvents {
@@ -72,6 +76,11 @@ class PresentationHost {
   // window) while `capture` is set, as a title steering with the mouse
   // needs; released whenever the window loses focus. Idempotent.
   void set_mouse_capture(bool capture);
+
+  // The window title (the runtime menu fallback when the overlay cannot be
+  // presented), and the drawable size in pixels (0x0 without a window).
+  void set_title(const std::string& title);
+  [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> pixel_size() const;
 
  private:
   bool mouse_captured_{false};

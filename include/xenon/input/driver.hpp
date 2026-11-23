@@ -29,6 +29,13 @@ class InputDriver {
   [[nodiscard]] virtual Result get_keystroke(NativeDeviceId device,
                                              Keystroke& out_keystroke) = 0;
 
+  // Re-baselines any keystroke generator to the device's current state, so
+  // presses and releases that happened while keystrokes were not being read
+  // (host UI capture) are never reported afterwards. Drivers that generate no
+  // keystrokes from tracked state have nothing to re-baseline: the empty base
+  // implementation is correct for them.
+  virtual void resync_keystrokes(NativeDeviceId device) { static_cast<void>(device); }
+
   // Optional advanced-device operations. Backends that cannot expose these
   // features report Unsupported rather than fabricating data.
   [[nodiscard]] virtual Result get_power_info(NativeDeviceId device,

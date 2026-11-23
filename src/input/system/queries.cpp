@@ -60,9 +60,42 @@ Result InputSystem::poll_state_source(std::uint32_t user_index,
   return result;
 }
 
+void InputSystem::apply_release_latch_locked(std::uint32_t user_index, GamepadState& merged) {
+  constexpr std::uint8_t kTriggerRelease = 30;
+  constexpr int kLeftDeadzone = 7849;
+  constexpr int kRightDeadzone = 8689;
+  auto& latch = release_latch_[user_index];
+  latch.buttons = static_cast<std::uint16_t>(latch.buttons & merged.buttons);
+  merged.buttons = static_cast<std::uint16_t>(merged.buttons & ~latch.buttons);
+  const auto trigger = [&](bool& latched, std::uint8_t& value) {
+    if (!latched) return;
+    if (value < kTriggerRelease) {
+      latched = false;
+    } else {
+      value = 0;
+    }
+  };
+  trigger(latch.left_trigger, merged.left_trigger);
+  trigger(latch.right_trigger, merged.right_trigger);
+  const auto axis = [&](bool& latched, std::int16_t& value, int deadzone) {
+    if (!latched) return;
+    if (std::abs(static_cast<int>(value)) <= deadzone) {
+      latched = false;
+    } else {
+      value = 0;
+    }
+  };
+  axis(latch.thumb_lx, merged.thumb_lx, kLeftDeadzone);
+  axis(latch.thumb_ly, merged.thumb_ly, kLeftDeadzone);
+  axis(latch.thumb_rx, merged.thumb_rx, kRightDeadzone);
+  axis(latch.thumb_ry, merged.thumb_ry, kRightDeadzone);
+}
+
 void InputSystem::write_merged_state_locked(std::uint32_t user_index,
-                                            const GamepadState& merged,
+                                            GamepadState merged,
                                             State& out_state) {
+  // The Guide button opens the system UI on a console; the title never sees it.
+  if (!guide_passthrough_) merged.buttons = static_cast<std::uint16_t>(merged.buttons & ~Guide);
   if (!merged_has_state_[user_index] ||
       merged_last_state_[user_index] != merged) {
     merged_last_state_[user_index] = merged;
@@ -176,6 +209,7 @@ Result InputSystem::get_state(std::uint32_t user_index, State& out_state) {
   if (!any_success) return first_error;
 
   std::scoped_lock lock(mutex_);
+  apply_release_latch_locked(user_index, merged);
   write_merged_state_locked(user_index, merged, out_state);
   return Result::Success;
 }

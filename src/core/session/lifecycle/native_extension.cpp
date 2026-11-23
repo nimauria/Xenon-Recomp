@@ -171,6 +171,7 @@ void XenonSession::load_native_extension() {
   auto* bind_fn = reinterpret_cast<XenonBindCompiledRegistryFn>(symbol);
   compiled_registry_binder_ = [bind_fn](cpu::ExecutionContext& context) { bind_fn(context); };
   native_extension_bound_ = true;
+  attach_module_runtime_actions();
   if (config_.enable_logging) {
     std::scoped_lock console_log_lock(console_log_mutex());
     std::cout << "[XenonSession] Native extension bound: " << config_.native_extension_path
@@ -178,7 +179,14 @@ void XenonSession::load_native_extension() {
   }
 }
 
+void* XenonSession::resolve_native_export(const char* name) const {
+  return native_extension_handle_ ? resolve_native_symbol(native_extension_handle_, name) : nullptr;
+}
+
 void XenonSession::unload_native_extension() noexcept {
+  // The module's hooks must not call into Xenon, and Xenon must not call
+  // its menu callbacks, once the library is gone: detach first (NULL table).
+  detach_module_runtime_actions();
   cpu::bump_dispatch_generation();
   if (native_extension_handle_) {
     unload_native_library(native_extension_handle_);

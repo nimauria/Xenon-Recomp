@@ -22,6 +22,23 @@ struct InputUserSources {
   std::vector<std::string> sources{};
 };
 
+// The "Xenon Guide" runtime menu (host overlay). Optional in the JSON; every
+// field has the default shown. Names are validated when the launch
+// configuration loads: an unknown key or button name fails the load.
+struct RuntimeMenuSettings {
+  bool enabled{true};
+  std::string keyboard_hotkey{"F10"};  // "" disables the hotkey
+  bool guide_button{true};
+  std::vector<std::string> controller_chord{"Back", "Start"};  // empty disables the chord
+  std::uint32_t chord_hold_ms{1500};
+  bool guide_passthrough{false};  // deliver the Guide button to the game too
+  std::string language{"auto"};   // "auto": the title's XAM language
+  bool confirm_quit{true};
+  // Resolved from the names above by the parser.
+  std::uint16_t hotkey_code{0x43};  // USB HID usage (F10); 0 = no hotkey
+  std::uint16_t chord_mask{0x0030};  // GamepadButton bits (Back + Start); 0 = no chord
+};
+
 struct LaunchConfig {
   // Schema version of the launch configuration contract this struct/parser
   // implements. Bump this and reject older/newer configs in
@@ -126,6 +143,8 @@ struct LaunchConfig {
   // content/presentation/audio missing, e.g. an automated compatibility
   // sweep or a dedicated/offscreen host with no window.
   bool headless_mode{false};
+
+  RuntimeMenuSettings runtime_menu{};
 
   // Parses a launch configuration from a JSON file at `path`. Returns false
   // and fills `error` on any structural problem (missing file, invalid JSON,

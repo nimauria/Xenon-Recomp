@@ -131,6 +131,26 @@ if(XENON_BUILD_TESTS)
   xenon_enable_test_asserts(xenon_title_update_integration_tests)
   add_test(NAME xenon_title_update_integration_tests COMMAND xenon_title_update_integration_tests)
 
+  # Runtime actions (the "Xenon Guide" action registry): the queue contract,
+  # and the module-facing C ABI through a real shared library.
+  xenon_add_standalone_test(xenon_runtime_actions_tests
+    runtime_actions_tests.cpp xenon_core)
+  add_library(xenon_fake_actions_module SHARED ../support/fake_actions_module.cpp)
+  target_link_libraries(xenon_fake_actions_module PRIVATE xenon_cpu)
+  target_include_directories(xenon_fake_actions_module PRIVATE "${XENON_SOURCE_DIR}/include")
+  add_executable(xenon_module_runtime_actions_tests module_runtime_actions_tests.cpp)
+  target_link_libraries(xenon_module_runtime_actions_tests PRIVATE xenon_core)
+  add_dependencies(xenon_module_runtime_actions_tests xenon_fake_actions_module
+                   xenon_title_update_test_module)
+  target_compile_definitions(xenon_module_runtime_actions_tests PRIVATE
+    XENON_FAKE_ACTIONS_MODULE_PATH="$<TARGET_FILE:xenon_fake_actions_module>"
+    XENON_TITLE_UPDATE_TEST_MODULE_PATH="$<TARGET_FILE:xenon_title_update_test_module>")
+  if(UNIX)
+    target_link_libraries(xenon_module_runtime_actions_tests PRIVATE ${CMAKE_DL_LIBS})
+  endif()
+  xenon_enable_test_asserts(xenon_module_runtime_actions_tests)
+  add_test(NAME xenon_module_runtime_actions_tests COMMAND xenon_module_runtime_actions_tests)
+
   # Keep standalone regressions attached to a build target and CTest. The
   # source ownership audit checks this contract for every test main().
   xenon_add_standalone_test(xenon_export_trace_tests

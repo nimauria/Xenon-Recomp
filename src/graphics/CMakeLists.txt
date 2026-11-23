@@ -35,6 +35,7 @@ if(XENON_ENABLE_GRAPHICS)
     common/recording_workers.cpp
     common/display_vblank.cpp
     common/failure_log.cpp
+    common/overlay_shader.cpp
     common/perf_stats.cpp
     common/readback_publisher.cpp
     common/texture_replacement.cpp
@@ -90,6 +91,7 @@ if(XENON_ENABLE_GRAPHICS)
         vulkan/render_target.cpp
         vulkan/edram_transfer.cpp
         vulkan/scanout.cpp
+        vulkan/overlay.cpp
         vulkan/gpu_resolve.cpp
         vulkan/depth_target.cpp
         vulkan/texture.cpp
@@ -127,6 +129,7 @@ if(XENON_ENABLE_GRAPHICS)
       d3d12/render_target.cpp
       d3d12/edram_transfer.cpp
       d3d12/scanout.cpp
+      d3d12/overlay.cpp
       d3d12/gpu_resolve.cpp
       d3d12/depth_target.cpp
       d3d12/texture.cpp

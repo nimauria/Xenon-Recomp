@@ -127,6 +127,9 @@ struct SessionExecutionTestAccess {
     return session.describe_present_results();
   }
   // Replaces the backend init_gpu() chose; before create_guest_process().
+  [[nodiscard]] static std::uint64_t overlay_refreshes(const XenonSession& session) noexcept {
+    return session.overlay_refreshes_.load();
+  }
   static void set_backend(XenonSession& session, std::unique_ptr<gpu::Backend> backend) {
     session.gpu_ = std::move(backend);
   }
@@ -711,6 +714,81 @@ void test_present_outcomes_are_counted_by_status() {
   assert(texture.format == 6u && texture.endian == gpu::Endian::Swap8In32);
 }
 
+// Invariant I7: an overlay-only re-present (the guest is not presenting) draws
+// the last front buffer again with the new overlay, and is never counted as a
+// game frame. It happens only when the overlay changed.
+class OverlayPresentBackend final : public gpu::Backend {
+ public:
+  explicit OverlayPresentBackend(std::shared_ptr<PresentLog> log) : log_(std::move(log)) {}
+  void begin_submission(memory::AddressSpace&, gpu::Edram&) override {}
+  void consume(const gpu::ir::Command&) override {}
+  void end_submission() override {}
+  bool make_guest_memory_cpu_visible(std::uint32_t, std::uint32_t) override { return true; }
+  bool make_edram_canonical() override { return true; }
+  bool invalidate_edram_native_state() override { return true; }
+  gpu::PresentStatus present(const gpu::PresentationFrame&) override {
+    ++log_->presents;
+    note_overlay_presented(overlay().get());
+    return gpu::PresentStatus::Success;
+  }
+  bool resize_presentation(std::uint32_t, std::uint32_t) override { return true; }
+  bool presentation_ready() const noexcept override { return true; }
+
+ private:
+  std::shared_ptr<PresentLog> log_;
+};
+
+void test_overlay_refresh_is_not_a_game_frame() {
+  GpuPumpHarness harness;
+  auto log = std::make_shared<PresentLog>();
+  xenon::core::SessionExecutionTestAccess::set_backend(
+      harness.session, std::make_unique<OverlayPresentBackend>(log));
+  assert(xenon::core::SessionExecutionTestAccess::create_guest_process(harness.session));
+  const std::array<std::uint32_t, 6> fetch{0x80000002u | 2u << 22, 0x3000u | 2u << 6 | 6u,
+                                           63u | 63u << 13, 0u, 0u, 0x200u};
+  harness.session.kernel_process()->set_gpu_front_buffer(0x3000u, 64u, 64u, 256u, 6u, fetch);
+  for (int i = 0; i < 400 && log->presents.load() < 1; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  assert(log->presents.load() == 1);
+  // Let the game's own present settle: nothing more is presented for an
+  // unchanged front buffer, with or without an overlay revision pending.
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  assert(log->presents.load() == 1);
+  const auto game_frames = xenon::core::SessionExecutionTestAccess::present_results(harness.session);
+  assert(!game_frames.empty());
+  assert(xenon::core::SessionExecutionTestAccess::overlay_refreshes(harness.session) == 0u);
+
+  auto overlay = std::make_shared<gpu::OverlayFrame>();
+  overlay->revision = 5;
+  harness.session.set_overlay(overlay);
+  for (int i = 0; i < 400 && harness.session.gpu()->overlay_revision_presented() != 5u; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  assert(harness.session.gpu()->overlay_revision_presented() == 5u);
+  assert(log->presents.load() == 2 && "one re-present of the last frame");
+  assert(xenon::core::SessionExecutionTestAccess::overlay_refreshes(harness.session) == 1u);
+  // Not a game frame: the present results and last presented generation are
+  // exactly what the game's own present left.
+  assert(xenon::core::SessionExecutionTestAccess::present_results(harness.session) == game_frames);
+
+  // No refresh while the revision is unchanged.
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  assert(log->presents.load() == 2);
+  assert(xenon::core::SessionExecutionTestAccess::overlay_refreshes(harness.session) == 1u);
+
+  // Clearing the overlay refreshes once more (revision 0 presented).
+  harness.session.set_overlay(nullptr);
+  for (int i = 0; i < 400 && log->presents.load() < 3; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  assert(log->presents.load() == 3 && harness.session.gpu()->overlay_revision_presented() == 0u);
+  assert(xenon::core::SessionExecutionTestAccess::present_results(harness.session) == game_frames);
+  const bool shutdown_completed = run_with_timeout(
+      [&] { harness.session.shutdown(); }, std::chrono::milliseconds(5000));
+  assert(shutdown_completed);
+}
+
 // A front buffer published without a fetch constant has no known layout and
 // is not presented (the old path presented a texture that was never valid).
 void test_a_front_buffer_without_a_fetch_constant_is_not_presented() {
@@ -1141,6 +1219,7 @@ int main() {
   test_published_ring_work_wakes_the_worker();
   test_present_outcomes_are_counted_by_status();
   test_a_front_buffer_without_a_fetch_constant_is_not_presented();
+  test_overlay_refresh_is_not_a_game_frame();
   test_vblank_interrupt_follows_the_scanout_it_ends();
   test_vblank_interrupt_waits_for_a_long_present();
 

@@ -102,6 +102,7 @@ class SdlInputDriver final : public InputDriver {
                                      const Vibration& vibration) override;
   [[nodiscard]] Result get_keystroke(NativeDeviceId device,
                                      Keystroke& out_keystroke) override;
+  void resync_keystrokes(NativeDeviceId device) override;
   [[nodiscard]] Result get_power_info(NativeDeviceId device,
                                       PowerInfo& out_power) override;
   [[nodiscard]] Result set_player_indicator(

@@ -126,6 +126,7 @@ void XenonSession::shutdown() {
       for (const auto id : still_running) std::cout << " t" << id;
       std::cout << std::endl;
     }
+    detach_module_runtime_actions();
     native_extension_handle_ = nullptr;
   }
 

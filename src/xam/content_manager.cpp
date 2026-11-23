@@ -310,6 +310,17 @@ XResult ContentManager::open_package(filesystem::VirtualFileSystem& vfs,
   return result::Success;
 }
 
+std::size_t ContentManager::open_title_content_count() const {
+  std::scoped_lock lock(mutex_);
+  std::size_t count = 0;
+  for (const auto& [root, package] : open_packages_) {
+    static_cast<void>(root);
+    const auto it = content_.find(package.content_id);
+    if (it != content_.end() && it->second.package_file.empty()) ++count;
+  }
+  return count;
+}
+
 XResult ContentManager::read_thumbnail(std::uint32_t content_id,
                                       std::vector<std::uint8_t>& out) const {
   std::scoped_lock lock(mutex_);

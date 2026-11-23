@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -249,6 +250,64 @@ void test_tail_branch_to_import_runs_once_and_returns_to_lr() {
       });
   assert(harness.run() == 0u);
   assert(g_import_calls == 1 && "the export must run exactly once");
+}
+
+// ---- Runtime actions: a guest thread posts xenon.quit; the host thread drains
+// it, and the stop it performs ends the guest within the grace period. The
+// action must never run on the guest thread (it would stop the thread that
+// has to unwind).
+namespace quit_action {
+xenon::core::XenonSession* g_session = nullptr;
+std::atomic<bool> g_posted{false};
+std::atomic<int> g_runs{0};
+std::thread::id g_guest_thread{};
+std::thread::id g_action_thread{};
+
+ExecutionResult spin_and_post_quit(ExecutionContext&) {
+  if (!g_posted.exchange(true)) {
+    g_guest_thread = std::this_thread::get_id();
+    const auto result = g_session->runtime_actions().post("xenon.quit", 1);
+    assert(result == xenon::core::InvokeResult::Ok);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  return {FlowReason::Branch, 0x1000u, 0u};  // a loop the guest leaves only when stopped
+}
+}  // namespace quit_action
+
+void test_posted_quit_stops_the_guest_from_the_host_thread() {
+  using namespace quit_action;
+  SessionHarness harness(&spin_and_post_quit);
+  g_session = &harness.session;
+  g_posted = false;
+  g_runs = 0;
+  const bool registered = harness.session.runtime_actions().register_action(
+      {"xenon.quit", "main", "menu.quit", "Quit", xenon::core::ActionKind::Command, 1},
+      [] { return xenon::core::ActionState{}; },
+      [&harness](std::int64_t arg) {
+        assert((arg & 1) == 1);
+        g_action_thread = std::this_thread::get_id();
+        ++g_runs;
+        xenon::core::SessionExecutionTestAccess::request_stop(harness.session);
+        return xenon::core::InvokeResult::Ok;
+      });
+  assert(registered);
+
+  std::atomic<bool> finished{false};
+  std::thread supervisor([&] {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!finished && std::chrono::steady_clock::now() < deadline) {
+      harness.session.runtime_actions().drain();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  });
+  const auto begin = std::chrono::steady_clock::now();
+  const auto code = harness.run();
+  finished = true;
+  supervisor.join();
+  assert(code == 0u);
+  assert(std::chrono::steady_clock::now() - begin < std::chrono::seconds(5));
+  assert(g_runs == 1);
+  assert(g_action_thread != g_guest_thread && "the action must not run on the guest thread");
 }
 
 // ---- Host floating-point flags never reach the guest's FPSCR (state.hpp, I2).
@@ -509,6 +568,7 @@ int main() {
   test_invalid_branch_is_failure();
   test_return_with_zero_link_register_is_clean();
   test_stop_request_is_clean();
+  test_posted_quit_stops_the_guest_from_the_host_thread();
   test_tail_branch_to_import_runs_once_and_returns_to_lr();
   test_export_float_math_does_not_reach_guest_fpscr();
   test_dispatch_brackets_host_flags_in();

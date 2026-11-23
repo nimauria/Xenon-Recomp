@@ -152,7 +152,7 @@ bool BackendCore<Derived, Api>::prepare_scanout(const PresentationFrame& frame,
 
 template <typename Derived, typename Api>
 PresentStatus BackendCore<Derived, Api>::present(
-    const PresentationFrame& frame) {
+    const PresentationFrame& frame, const OverlayFrame* overlay) {
   if (!presentation.ready()) return PresentStatus::NotConfigured;
   if (!ready || !memory) return PresentStatus::Error;
   if (!apply_pending_resize()) return PresentStatus::Error;
@@ -163,7 +163,7 @@ PresentStatus BackendCore<Derived, Api>::present(
                        self().presentation_srgb_target(), plan)) {
     return plan.valid ? PresentStatus::Error : PresentStatus::Unsupported;
   }
-  const auto status = self().present_scanout(plan.constants);
+  const auto status = self().present_scanout(plan.constants, overlay);
   if ((status == PresentStatus::Error || status == PresentStatus::SurfaceLost) &&
       error.empty())
     error = presentation.error();
@@ -174,15 +174,17 @@ template <typename Derived, typename Api>
 bool BackendCore<Derived, Api>::capture_scanout(const PresentationFrame& frame,
                                                 std::uint32_t width,
                                                 std::uint32_t height,
-                                                PreparedPresentationFrame& output) {
+                                                PreparedPresentationFrame& output,
+                                                const OverlayFrame* overlay,
+                                                bool srgb_target) {
   output = {};
   if (!ready || !memory) {
     error = named("backend is not ready");
     return false;
   }
   ScanoutPlan plan{};
-  if (!prepare_scanout(frame, width, height, false, plan)) return false;
-  return self().capture_scanout_image(plan.constants, output);
+  if (!prepare_scanout(frame, width, height, srgb_target, plan)) return false;
+  return self().capture_scanout_image(plan.constants, output, overlay, srgb_target);
 }
 
 template <typename Derived, typename Api>

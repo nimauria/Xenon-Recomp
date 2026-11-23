@@ -22,6 +22,7 @@
 #include "xenon/gpu/d3d12/pipeline.hpp"
 #include "xenon/gpu/d3d12/presentation.hpp"
 #include "xenon/gpu/d3d12/resource_layout.hpp"
+#include "xenon/gpu/d3d12/overlay.hpp"
 #include "xenon/gpu/d3d12/scanout.hpp"
 #include "xenon/gpu/d3d12/render_target.hpp"
 #include "xenon/gpu/d3d12/texture.hpp"
@@ -135,22 +136,60 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
     return false;
   }
   ScanoutRenderer scanout{};
+  OverlayRenderer overlay_renderer{};
 
   bool presentation_srgb_target() const { return false; }
-  PresentStatus present_scanout(const ScanoutConstants& constants) {
+  PresentStatus present_scanout(const ScanoutConstants& constants, const OverlayFrame* overlay) {
     constexpr auto format = PresentationSwapchain::format();
     if (!scanout.prepare(context.device(), format)) {
       error = named(scanout.error());
       return PresentStatus::Error;
     }
-    return presentation.present(
+    // The overlay is the last pass: its data is made current first (a
+    // revision change), and a failure to build it never costs the frame.
+    bool draw_overlay = false;
+    if (overlay != nullptr) {
+      if (overlay_renderer.prepare(context.device(), format) &&
+          overlay_renderer.update(context.device(), queue, overlay)) {
+        draw_overlay = overlay_renderer.has_content();
+      } else {
+        error = named(overlay_renderer.error());
+      }
+    } else if (overlay_renderer.has_content()) {
+      static_cast<void>(overlay_renderer.update(context.device(), queue, nullptr));
+    }
+    const auto status = presentation.present(
         [&](ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE target) {
           scanout.record(list, mirror, target, format, constants);
+          if (draw_overlay) {
+            overlay_renderer.record(list, target, format, constants.target_width,
+                                    constants.target_height, false);
+          }
         });
+    if (draw_overlay) overlay_renderer.note_submitted(queue.last_submitted_value());
+    return status;
   }
   bool capture_scanout_image(const ScanoutConstants& constants,
-                             PreparedPresentationFrame& output) {
-    if (scanout.capture(context.device(), queue, mirror, constants, output)) return true;
+                             PreparedPresentationFrame& output, const OverlayFrame* overlay,
+                             bool srgb_target) {
+    ScanoutRenderer::AfterScanout after;
+    OverlayRenderer capture_overlay;
+    if (overlay != nullptr) {
+      const auto format =
+          srgb_target ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+      if (!capture_overlay.prepare(context.device(), format) ||
+          !capture_overlay.update(context.device(), queue, overlay)) {
+        error = named(capture_overlay.error());
+        return false;
+      }
+      after = [&](ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE target,
+                  DXGI_FORMAT target_format) {
+        capture_overlay.record(list, target, target_format, constants.target_width,
+                               constants.target_height, srgb_target);
+      };
+    }
+    if (scanout.capture(context.device(), queue, mirror, constants, output, after, srgb_target))
+      return true;
     error = named(scanout.error());
     return false;
   }
@@ -816,7 +855,17 @@ bool Backend::capture_scanout(const PresentationFrame& frame, std::uint32_t widt
 }
 
 PresentStatus Backend::present(const PresentationFrame& frame) {
-  return impl_->present(frame);
+  const auto overlay_frame = overlay();
+  const auto status = impl_->present(frame, overlay_frame.get());
+  if (status == PresentStatus::Success || status == PresentStatus::Suboptimal)
+    note_overlay_presented(overlay_frame.get());
+  return status;
+}
+
+bool Backend::capture_scanout_overlay(const PresentationFrame& frame, std::uint32_t width,
+                                      std::uint32_t height, const OverlayFrame* overlay_frame,
+                                      bool srgb_target, PreparedPresentationFrame& output) {
+  return impl_->capture_scanout(frame, width, height, output, overlay_frame, srgb_target);
 }
 
 bool Backend::resize_presentation(std::uint32_t width, std::uint32_t height) {

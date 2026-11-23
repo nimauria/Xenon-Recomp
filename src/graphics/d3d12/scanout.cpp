@@ -98,8 +98,10 @@ void ScanoutRenderer::record(ID3D12GraphicsCommandList* list, GuestMemoryMirror&
 
 bool ScanoutRenderer::capture(ID3D12Device* device, CommandQueue& queue,
                               GuestMemoryMirror& mirror, const ScanoutConstants& constants,
-                              PreparedPresentationFrame& output) {
-  constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+                              PreparedPresentationFrame& output,
+                              const AfterScanout& after_scanout, bool srgb_target) {
+  const DXGI_FORMAT kFormat =
+      srgb_target ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
   output = {};
   if (!constants.target_width || !constants.target_height) {
     error_ = "D3D12 scan-out capture needs a non-zero extent";
@@ -115,7 +117,7 @@ bool ScanoutRenderer::capture(ID3D12Device* device, CommandQueue& queue,
   image_desc.Height = constants.target_height;
   image_desc.DepthOrArraySize = 1;
   image_desc.MipLevels = 1;
-  image_desc.Format = kFormat;
+  image_desc.Format = srgb_target ? DXGI_FORMAT_R8G8B8A8_TYPELESS : kFormat;
   image_desc.SampleDesc.Count = 1;
   image_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
   Microsoft::WRL::ComPtr<ID3D12Resource> image;
@@ -134,7 +136,10 @@ bool ScanoutRenderer::capture(ID3D12Device* device, CommandQueue& queue,
     return false;
   }
   const auto rtv = rtv_heap->GetCPUDescriptorHandleForHeapStart();
-  device->CreateRenderTargetView(image.Get(), nullptr, rtv);
+  D3D12_RENDER_TARGET_VIEW_DESC rtv_desc{};
+  rtv_desc.Format = kFormat;
+  rtv_desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+  device->CreateRenderTargetView(image.Get(), &rtv_desc, rtv);
 
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
   UINT64 readback_size = 0;
@@ -148,6 +153,7 @@ bool ScanoutRenderer::capture(ID3D12Device* device, CommandQueue& queue,
   }
   if (!queue.execute([&](ID3D12GraphicsCommandList* list) {
         record(list, mirror, rtv, kFormat, constants);
+        if (after_scanout) after_scanout(list, rtv, kFormat);
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition.pResource = image.Get();

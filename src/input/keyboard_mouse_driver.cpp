@@ -462,6 +462,12 @@ void KeyboardMouseInputDriver::clear_input() {
   keystrokes_.clear();
 }
 
+void KeyboardMouseInputDriver::resync_keystrokes(NativeDeviceId device) {
+  static_cast<void>(device);
+  std::scoped_lock lock(mutex_);
+  keystrokes_.clear();
+}
+
 void KeyboardMouseInputDriver::set_options(KeyboardMouseOptions options) {
   std::scoped_lock lock(mutex_);
   options_ = std::move(options);

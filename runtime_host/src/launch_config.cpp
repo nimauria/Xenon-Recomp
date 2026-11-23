@@ -1,13 +1,41 @@
 #include "launch_config.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
 
 #include "xenon/core/json.hpp"
+#include "xenon/input/keyboard_mouse_driver.hpp"
 
 namespace xenon::runtime_host {
+
+namespace {
+
+// Controller button names the chord accepts (case-insensitive). The Guide
+// button is reserved for the menu itself and cannot be part of a chord.
+std::optional<std::uint16_t> chord_button_from_name(std::string_view name) {
+  std::string lower(name);
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  using namespace xenon::input;
+  struct Entry { const char* name; std::uint16_t bit; };
+  static constexpr Entry kButtons[] = {
+      {"a", A}, {"b", B}, {"x", X}, {"y", Y}, {"back", Back}, {"start", Start},
+      {"lb", LeftShoulder}, {"leftshoulder", LeftShoulder}, {"rb", RightShoulder},
+      {"rightshoulder", RightShoulder}, {"ls", LeftThumb}, {"leftthumb", LeftThumb},
+      {"rs", RightThumb}, {"rightthumb", RightThumb}, {"dpadup", DpadUp}, {"dpaddown", DpadDown},
+      {"dpadleft", DpadLeft}, {"dpadright", DpadRight}};
+  for (const auto& entry : kButtons) {
+    if (lower == entry.name) return entry.bit;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
 
 bool LaunchConfig::load_from_file(const std::string& path, LaunchConfig& out,
                                   std::string& error) {
@@ -221,6 +249,60 @@ bool LaunchConfig::load_from_file(const std::string& path, LaunchConfig& out,
   out.screenshots_path = root.get_string("screenshotsPath");
   out.offline = root.get_bool("offline", true);
   out.headless_mode = root.get_bool("headlessMode", false);
+
+  // "runtimeMenu": the Xenon Guide overlay (see RuntimeMenuSettings).
+  if (const auto* menu = root.find("runtimeMenu")) {
+    if (!menu->is_object()) {
+      error = "Launch configuration field 'runtimeMenu' must be an object";
+      return false;
+    }
+    auto& settings = out.runtime_menu;
+    settings.enabled = menu->get_bool("enabled", true);
+    settings.guide_button = menu->get_bool("guideButton", true);
+    settings.guide_passthrough = menu->get_bool("guidePassthrough", false);
+    settings.confirm_quit = menu->get_bool("confirmQuit", true);
+    settings.language = menu->get_string("language", "auto");
+    settings.keyboard_hotkey = menu->get_string("keyboardHotkey", "F10");
+    settings.hotkey_code = 0;
+    if (!settings.keyboard_hotkey.empty()) {
+      const auto key = xenon::input::key_from_name(settings.keyboard_hotkey);
+      if (!key) {
+        error = "Launch configuration field 'runtimeMenu.keyboardHotkey' names an unknown key: " +
+                settings.keyboard_hotkey;
+        return false;
+      }
+      settings.hotkey_code = *key;
+    }
+    const auto hold = menu->get_number("chordHoldMs", 1500.0);
+    if (hold < 200.0 || hold > 10000.0) {
+      error = "Launch configuration field 'runtimeMenu.chordHoldMs' must be between 200 and 10000";
+      return false;
+    }
+    settings.chord_hold_ms = static_cast<std::uint32_t>(hold);
+    settings.controller_chord.clear();
+    settings.chord_mask = 0;
+    if (const auto* chord = menu->find("controllerChord")) {
+      const auto* names = chord->as_array();
+      if (!names) {
+        error = "Launch configuration field 'runtimeMenu.controllerChord' must be an array";
+        return false;
+      }
+      for (const auto& name_value : *names) {
+        const auto name = name_value.as_string();
+        const auto bit = chord_button_from_name(name);
+        if (!bit) {
+          error = "Launch configuration field 'runtimeMenu.controllerChord' names an unknown "
+                  "button: " + name;
+          return false;
+        }
+        settings.controller_chord.push_back(name);
+        settings.chord_mask = static_cast<std::uint16_t>(settings.chord_mask | *bit);
+      }
+    } else {
+      settings.controller_chord = {"Back", "Start"};
+      settings.chord_mask = static_cast<std::uint16_t>(xenon::input::Back | xenon::input::Start);
+    }
+  }
 
   return true;
 }
