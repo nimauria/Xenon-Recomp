@@ -45,6 +45,13 @@ struct ProbeFile {
 std::mutex g_mutex;
 std::unordered_map<std::string, ProbeFile> g_files;
 std::string g_directory;
+// Per-file caps that differ from kProbeLogByteLimit.
+std::unordered_map<std::string, std::uint64_t> g_limits;
+
+std::uint64_t limit_locked(const char* file_name) {
+  const auto found = g_limits.find(file_name);
+  return found == g_limits.end() ? kProbeLogByteLimit : found->second;
+}
 
 void close_all_locked() {
   for (auto& [name, probe] : g_files)
@@ -94,6 +101,39 @@ std::string probe_log_directory() {
   return g_directory;
 }
 
+void set_probe_log_limit(const char* file_name, std::uint64_t bytes) {
+  std::scoped_lock lock(g_mutex);
+  if (bytes == 0u)
+    g_limits.erase(file_name);
+  else
+    g_limits[file_name] = bytes;
+}
+
+std::uint64_t probe_log_limit(const char* file_name) {
+  std::scoped_lock lock(g_mutex);
+  return limit_locked(file_name);
+}
+
+std::uint64_t byte_limit_from_megabytes_text(const char* text,
+                                             std::uint64_t default_mib) noexcept {
+  constexpr std::uint64_t kMaxMib = 64u * 1024u;
+  std::uint64_t mib = default_mib;
+  if (text != nullptr && *text != '\0') {
+    std::uint64_t parsed = 0;
+    bool valid = true;
+    for (const char* p = text; *p != '\0'; ++p) {
+      if (*p < '0' || *p > '9') {
+        valid = false;
+        break;
+      }
+      parsed = (std::min)(parsed * 10u + static_cast<std::uint64_t>(*p - '0'), kMaxMib);
+    }
+    if (valid && parsed != 0u) mib = parsed;
+  }
+  if (mib == 0u) mib = 1u;
+  return (std::min)(mib, kMaxMib) << 20;
+}
+
 namespace {
 
 void append_record(const char* file_name, const char* format, va_list arguments) {
@@ -106,7 +146,8 @@ void append_record(const char* file_name, const char* format, va_list arguments)
   std::scoped_lock lock(g_mutex);
   const auto [entry, first] = g_files.try_emplace(file_name);
   auto& probe = entry->second;
-  if (probe.written >= kProbeLogByteLimit) return;
+  const auto limit = limit_locked(file_name);
+  if (probe.written >= limit) return;
   if (!probe.file) {
     // Binary mode keeps the file the size the cap counts; Windows text mode
     // would add a carriage return before every newline. The first record
@@ -121,9 +162,9 @@ void append_record(const char* file_name, const char* format, va_list arguments)
     if (first) g_files.erase(entry);
     return;
   }
-  if (probe.written + length > kProbeLogByteLimit) {
+  if (probe.written + length > limit) {
     std::fputs("[probe log truncated: per-run limit reached]\n", probe.file);
-    probe.written = kProbeLogByteLimit;
+    probe.written = limit;
     std::fclose(probe.file);
     probe.file = nullptr;
     return;

@@ -148,6 +148,16 @@ void test_frame_timeline_reports_each_frames_work() {
   assert(perf::lifetime(perf::Counter::Resolves) >= 3u);
 }
 
+// A timeline line carries the presented frame's mean luminance in place of its
+// newline; an unmeasured frame says so.
+void test_timeline_line_carries_luminance() {
+  const auto measured = perf::with_frame_luminance("frame 7 at 1.0 ms: interval 16.7 ms\n", 83.46);
+  assert(measured == "frame 7 at 1.0 ms: interval 16.7 ms | luma 83.5\n");
+  const auto unmeasured = perf::with_frame_luminance("frame 8 at 2.0 ms\r\n", -1.0);
+  assert(unmeasured == "frame 8 at 2.0 ms | luma n/a\n");
+  assert(perf::with_frame_luminance("x", 0.0) == "x | luma 0.0\n");
+}
+
 // Backend queue depth: the window's deepest queue and the mean depth at post.
 void test_queue_depth_columns() {
   (void)perf::take_line(1.0);
@@ -275,6 +285,36 @@ void test_flush_writes_once_a_second_without_probe_logs() {
 
 }  // namespace
 
+// last_window() carries the same headline figures take_line() printed.
+void test_last_window_matches_the_printed_line() {
+  (void)perf::take_line(1.0);
+  const auto before = perf::last_window().window_index;
+  const auto start = Clock::now();
+  for (int i = 0; i < 5; ++i) perf::note_presented_frame(start + i * 20000us);
+  perf::add(perf::Counter::Swaps, 30u);
+  perf::add(perf::Counter::Draws, 2000u);
+  perf::add(perf::Counter::Resolves, 20u);
+  perf::add(perf::Counter::GpuBusyNs, 21'000'000u);
+  perf::add(perf::Counter::GpuIdleNs, 640'000'000u);
+  const auto line = perf::take_line(2.0);
+  const auto window = perf::last_window();
+  assert(window.window_index == before + 1);
+  assert(window.seconds == 2.0);
+  assert(window.fps == 2.0);               // 4 intervals over 2 s
+  assert(window.frame_ms_p50 > 19.0 && window.frame_ms_p50 < 21.0);
+  assert(window.swaps_per_second == 15.0);
+  assert(window.draws_per_second == 1000.0 && window.resolves_per_second == 10.0);
+  assert(window.gpu_busy_ms == 21.0 && window.gpu_idle_ms == 640.0);
+  assert(contains(line, "frames 2.0/s"));
+  assert(contains(line, "swaps 15.0/s"));
+  assert(contains(line, "draws 1000/s resolves 10/s"));
+  assert(contains(line, "gpu busy 21 ms idle 640 ms"));
+  // The next window is a new one.
+  (void)perf::take_line(1.0);
+  assert(perf::last_window().window_index == before + 2);
+  assert(perf::last_window().fps == 0.0);
+}
+
 int main() {
   std::cerr << "line_reports_the_window_and_resets\n";
   test_line_reports_the_window_and_resets();
@@ -286,6 +326,8 @@ int main() {
   test_draw_runs_and_read_pointer_counts();
   std::cerr << "frame_timeline_reports_each_frames_work\n";
   test_frame_timeline_reports_each_frames_work();
+  std::cerr << "timeline_line_carries_luminance\n";
+  test_timeline_line_carries_luminance();
   std::cerr << "queue_depth_columns\n";
   test_queue_depth_columns();
   std::cerr << "scoped_time_counts_one_and_adds_its_duration\n";

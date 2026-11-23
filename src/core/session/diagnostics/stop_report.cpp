@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <iomanip>
 #include <iostream>
@@ -348,9 +349,52 @@ void XenonSession::report_stop_diagnostics() {
         // Whether the scanout source holds an image at all: a black window
         // with an all-zero front buffer is a rendering problem, not a
         // presentation one.
-        if (front.base_address && front.width && front.height && memory_) {
-          std::vector<std::byte> pixels(std::size_t(front.width) * front.height * 4u);
-          if (memory_->copy_physical_range(front.base_address & 0x1FFFFFFFu, pixels)) {
+        // This is what was actually on screen - the last frame presented - not
+        // the title's newest swap, which may not have reached the screen (a
+        // present that failed, or one still behind the backend) and which
+        // titles re-point at a buffer they are about to draw into.
+        gpu::PresentationFrame shown{};
+        FrameColorStats shown_stats{};
+        std::uint64_t shown_count = 0, shown_stats_frame = 0;
+        bool have_shown = false;
+        {
+          std::scoped_lock lock(last_presented_mutex_);
+          have_shown = have_last_presented_frame_;
+          shown = last_presented_frame_;
+          shown_stats = last_presented_stats_;
+          shown_count = last_presented_count_;
+          shown_stats_frame = last_presented_stats_frame_;
+        }
+        const std::uint32_t shown_address = have_shown ? shown.texture.base_address : front.base_address;
+        const std::uint32_t shown_width = have_shown ? shown.visible_width : front.width;
+        const std::uint32_t shown_height = have_shown ? shown.visible_height : front.height;
+        if (have_shown) {
+          std::cout << "[XenonSession] Last presented frame: #" << shown_count << " at 0x" << std::hex
+                    << shown_address << std::dec << " " << shown_width << "x" << shown_height;
+          if (shown_address != front.base_address)
+            std::cout << " (the title's newest swap is at 0x" << std::hex << front.base_address
+                      << std::dec << ", not yet shown)";
+          if (shown_stats.valid) {
+            char readback[160];
+            std::snprintf(readback, sizeof(readback),
+                          "; readback (frame #%llu): luminance %.1f, dark %.2f, bright %.2f, rgb "
+                          "%.0f/%.0f/%.0f",
+                          static_cast<unsigned long long>(shown_stats_frame), shown_stats.luminance,
+                          shown_stats.dark_fraction, shown_stats.bright_fraction, shown_stats.mean_r,
+                          shown_stats.mean_g, shown_stats.mean_b);
+            std::cout << readback;
+          } else {
+            std::cout << "; no readback (XENON_FRAME_ANOMALY / XENON_ANOMALY_CAPTURE / "
+                         "XENON_FRAME_TIMELINE give one)";
+          }
+          std::cout << std::endl;
+        } else {
+          std::cout << "[XenonSession] No frame has been presented; checking the title's front buffer"
+                    << std::endl;
+        }
+        if (shown_address && shown_width && shown_height && memory_) {
+          std::vector<std::byte> pixels(std::size_t(shown_width) * shown_height * 4u);
+          if (memory_->copy_physical_range(shown_address & 0x1FFFFFFFu, pixels)) {
             std::size_t nonzero = 0;
             std::set<std::uint32_t> distinct;
             for (std::size_t i = 0; i + 4u <= pixels.size(); i += 4u) {

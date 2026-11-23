@@ -71,8 +71,15 @@ void XenonSession::start_guest_profile() {
       kernel::set_wait_profile_enabled(true);
     }
     // The per-frame timeline (frame_timeline.log; gpu/perf_stats.hpp).
-    if (on(std::getenv("XENON_FRAME_TIMELINE")) || on(host_setting))
+    if (on(std::getenv("XENON_FRAME_TIMELINE")) || on(host_setting)) {
       gpu::perf::set_frame_timeline(true);
+      // About 400 bytes a frame: the 4 MiB default cap ended the log at frame
+      // ~15500 (under five minutes at 60 fps). XENON_FRAME_TIMELINE_LOG_MB
+      // sets the cap (default 512 MiB, about six hours at 60 fps).
+      logging::set_probe_log_limit(
+          "frame_timeline.log",
+          logging::byte_limit_from_megabytes_text(std::getenv("XENON_FRAME_TIMELINE_LOG_MB"), 512));
+    }
   }
   const char* setting = std::getenv("XENON_GUEST_PROFILE");
   if (!setting || !*setting || std::string_view(setting) == "0") return;

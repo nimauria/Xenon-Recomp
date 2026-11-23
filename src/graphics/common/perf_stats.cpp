@@ -36,6 +36,24 @@ Clock::time_point g_window_start{};
 std::mutex g_last_line_mutex;
 std::string g_last_line;
 
+// The newest presented frame's timeline line, held until the frame's mean
+// luminance is known (the frame is read back after it is presented) or the
+// next frame, or a quarter second, passes; then it is written.
+std::mutex g_pending_mutex;
+std::string g_pending_line;
+Clock::time_point g_pending_since{};
+
+void write_pending_locked(double luma) {
+  if (g_pending_line.empty()) return;
+  const auto line = with_frame_luminance(g_pending_line, luma);
+  logging::append_run_log("frame_timeline.log", "%s", line.c_str());
+  g_pending_line.clear();
+}
+
+std::mutex g_window_summary_mutex;
+WindowSummary g_window_summary{};
+std::uint64_t g_window_index{};
+
 // add() makes one atomic update (it runs a few dozen times per draw on the
 // backend thread); the lifetime total is kept by folding each window into
 // g_lifetime when it is taken, and lifetime() adds the window still open. Both
@@ -151,9 +169,38 @@ void note_presented_frame(Clock::time_point when) {
   // Every frame's line is kept (a hitch report quotes the slow frame's);
   // frame_timeline.log gets them all only when the timeline is on.
   auto line = take_frame_timeline_line(when);
-  if (frame_timeline_enabled()) logging::append_run_log("frame_timeline.log", "%s", line.c_str());
+  if (frame_timeline_enabled()) {
+    std::scoped_lock pending(g_pending_mutex);
+    write_pending_locked(-1.0);  // the previous frame never got its luminance
+    g_pending_line = line;
+    g_pending_since = when;
+  }
   std::scoped_lock lock(g_last_line_mutex);
   g_last_line = std::move(line);
+}
+
+std::string with_frame_luminance(std::string line, double luma) {
+  while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+  char tail[40];
+  if (luma >= 0.0)
+    std::snprintf(tail, sizeof(tail), " | luma %.1f\n", luma);
+  else
+    std::snprintf(tail, sizeof(tail), " | luma n/a\n");
+  line += tail;
+  return line;
+}
+
+void note_frame_luminance(double luma) {
+  if (!frame_timeline_enabled()) return;
+  std::scoped_lock lock(g_pending_mutex);
+  write_pending_locked(luma);
+}
+
+void flush_pending_frame_timeline(Clock::time_point now, bool force) {
+  std::scoped_lock lock(g_pending_mutex);
+  if (g_pending_line.empty()) return;
+  if (!force && now - g_pending_since < std::chrono::milliseconds(250)) return;
+  write_pending_locked(-1.0);
 }
 
 std::string last_frame_timeline_line() {
@@ -169,6 +216,25 @@ std::string take_line(double seconds) {
   }
   std::sort(frames.begin(), frames.end());
   const double per = seconds > 0.0 ? 1.0 / seconds : 0.0;
+  // The headline figures are taken first, once, so the line and last_window()
+  // report exactly the same numbers.
+  WindowSummary window{};
+  window.seconds = seconds;
+  window.fps = static_cast<double>(frames.size()) * per;
+  window.frame_ms_p50 = percentile(frames, 0.5);
+  window.frame_ms_p95 = percentile(frames, 0.95);
+  window.frame_ms_p99 = percentile(frames, 0.99);
+  window.frame_ms_max = frames.empty() ? 0.0 : frames.back();
+  window.swaps_per_second = static_cast<double>(take(Counter::Swaps)) * per;
+  window.draws_per_second = static_cast<double>(take(Counter::Draws)) * per;
+  window.resolves_per_second = static_cast<double>(take(Counter::Resolves)) * per;
+  window.gpu_busy_ms = ms(take(Counter::GpuBusyNs));
+  window.gpu_idle_ms = ms(take(Counter::GpuIdleNs));
+  {
+    std::scoped_lock lock(g_window_summary_mutex);
+    window.window_index = ++g_window_index;
+    g_window_summary = window;
+  }
   char line[2560];
   std::snprintf(line, sizeof(line),
                 "frames %.1f/s ms p50 %.1f p95 %.1f p99 %.1f max %.1f | swaps %.1f/s | ring %.0f ms "
@@ -187,9 +253,9 @@ std::string take_line(double seconds) {
                 "imload hit %llu miss %llu mirror batches %llu ranges %llu constfill skip %llu "
                 "blocks %llu texconsume journal %llu walk %llu | pipelines queued %llu failed "
                 "%llu wait %.0f ms (%llu) | waits on registers %llu (%.0f ms)\n",
-                static_cast<double>(frames.size()) * per, percentile(frames, 0.5),
-                percentile(frames, 0.95), percentile(frames, 0.99), frames.empty() ? 0.0 : frames.back(),
-                static_cast<double>(take(Counter::Swaps)) * per, ms(take(Counter::RingNs)),
+                window.fps, window.frame_ms_p50,
+                window.frame_ms_p95, window.frame_ms_p99, window.frame_ms_max,
+                window.swaps_per_second, ms(take(Counter::RingNs)),
                 ms(take(Counter::IrNs)), ms(take(Counter::PresentNs)),
                 ms(take(Counter::FenceWaitNs)),
                 static_cast<unsigned long long>(take(Counter::FenceWaits)),
@@ -197,8 +263,8 @@ std::string take_line(double seconds) {
                 ms(take(Counter::ShaderCompileNs)),
                 static_cast<unsigned long long>(take(Counter::PipelineCreates)),
                 ms(take(Counter::PipelineCreateNs)),
-                static_cast<double>(take(Counter::Draws)) * per,
-                static_cast<double>(take(Counter::Resolves)) * per,
+                window.draws_per_second,
+                window.resolves_per_second,
                 static_cast<double>(take(Counter::ReadbackBytes)) / (1024.0 * 1024.0),
                 ms(take(Counter::ReadbackWaitNs)),
                 static_cast<unsigned long long>(take(Counter::ReadbackWaits)),
@@ -215,7 +281,7 @@ std::string take_line(double seconds) {
                 static_cast<unsigned long long>(take(Counter::BindingsWritten)),
                 ms(take(Counter::ShaderWaitNs)),
                 static_cast<unsigned long long>(take(Counter::ShaderWaits)),
-                ms(take(Counter::GpuBusyNs)), ms(take(Counter::GpuIdleNs)),
+                window.gpu_busy_ms, window.gpu_idle_ms,
                 static_cast<unsigned long long>(take(Counter::GpuBatches)),
                 static_cast<unsigned long long>(take(Counter::IndexCacheHits)),
                 static_cast<unsigned long long>(take(Counter::IndexCacheMisses)),
@@ -279,7 +345,13 @@ std::string take_line(double seconds) {
   return line;
 }
 
+WindowSummary last_window() {
+  std::scoped_lock lock(g_window_summary_mutex);
+  return g_window_summary;
+}
+
 void flush_if_due(Clock::time_point now) {
+  flush_pending_frame_timeline(now, false);
   if (g_window_start == Clock::time_point{}) {
     g_window_start = now;
     return;

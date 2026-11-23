@@ -1,6 +1,8 @@
 #include "xenon/core/frame_anomaly.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace xenon::core {
@@ -51,6 +53,97 @@ std::string_view classify_frame_change(const FrameColorStats& previous,
   return {};
 }
 
+DarkRunDetector::Event DarkRunDetector::observe(const FrameColorStats& stats) noexcept {
+  Event event{};
+  if (!stats.valid) return event;
+  if (is_dark(stats)) {
+    ++run_;
+    event.length = run_;
+    if (run_ == threshold_)
+      event.started = true;
+    else if (run_ > threshold_ && (run_ - threshold_) % repeat_ == 0u)
+      event.continuing = true;
+    return event;
+  }
+  if (run_ >= threshold_) {
+    event.ended_length = run_;
+    event.length = run_;
+  }
+  run_ = 0;
+  return event;
+}
+
+AvSyncTracker::Step AvSyncTracker::observe(const AvSyncSample& sample) noexcept {
+  Step step{};
+  if (!have_first_) {
+    have_first_ = true;
+    first_ = previous_ = sample;
+    last_audio_progress_ms_ = sample.host_ms;
+    return step;
+  }
+  const auto delta = [](std::uint64_t now, std::uint64_t before) {
+    return now >= before ? now - before : std::uint64_t{0};
+  };
+  const double render_ms =
+      1000.0 * kAvSyncRenderFrameSamples / static_cast<double>(kAvSyncSampleRate);
+  const double device_ms_per_frame = 1000.0 / static_cast<double>(kAvSyncSampleRate);
+  step.valid = true;
+  step.host_ms = delta(sample.host_ms, first_.host_ms);
+  step.interval_ms = delta(sample.host_ms, previous_.host_ms);
+  step.video_frames = delta(sample.presented_frames, previous_.presented_frames);
+  step.callbacks = delta(sample.callbacks_issued, previous_.callbacks_issued);
+  step.submitted_ms = static_cast<double>(delta(sample.frames_submitted, previous_.frames_submitted)) * render_ms;
+  step.consumed_ms = static_cast<double>(delta(sample.frames_consumed, previous_.frames_consumed)) * render_ms;
+  step.device_ms = static_cast<double>(delta(sample.device_frames, previous_.device_frames)) * device_ms_per_frame;
+  step.device_drift_ms = static_cast<double>(delta(sample.device_frames, first_.device_frames)) *
+                             device_ms_per_frame -
+                         static_cast<double>(step.host_ms);
+  step.submit_drift_ms = static_cast<double>(delta(sample.frames_submitted, first_.frames_submitted)) *
+                             render_ms -
+                         static_cast<double>(step.host_ms);
+  step.underruns = sample.underruns >= previous_.underruns ? sample.underruns - previous_.underruns : 0u;
+  if (sample.frames_submitted != previous_.frames_submitted ||
+      sample.frames_consumed != previous_.frames_consumed ||
+      sample.device_frames != previous_.device_frames)
+    last_audio_progress_ms_ = sample.host_ms;
+  step.audio_stalled = delta(sample.host_ms, last_audio_progress_ms_) >= 100u;
+  previous_ = sample;
+  return step;
+}
+
+std::string AvSyncTracker::format(const Step& step, std::uint64_t presented_frames) {
+  char line[384];
+  std::snprintf(line, sizeof(line),
+                "t=%llu ms frame %llu +%llu ms: video %llu fr | audio callbacks %llu submitted "
+                "%.1f ms consumed %.1f ms device %.1f ms | drift device %+.1f ms submit %+.1f ms | "
+                "underruns %u%s\n",
+                static_cast<unsigned long long>(step.host_ms),
+                static_cast<unsigned long long>(presented_frames),
+                static_cast<unsigned long long>(step.interval_ms),
+                static_cast<unsigned long long>(step.video_frames),
+                static_cast<unsigned long long>(step.callbacks), step.submitted_ms, step.consumed_ms,
+                step.device_ms, step.device_drift_ms, step.submit_drift_ms, step.underruns,
+                step.audio_stalled ? " | AUDIO STALLED" : "");
+  return line;
+}
+
+bool AnomalyCaptureGate::try_charge_bytes(std::uint64_t bytes) {
+  std::scoped_lock lock(mutex_);
+  if (bytes > options_.max_bytes || charged_ > options_.max_bytes - bytes) return false;
+  charged_ += bytes;
+  return true;
+}
+
+void AnomalyCaptureGate::charge_bytes(std::uint64_t bytes) {
+  std::scoped_lock lock(mutex_);
+  charged_ = charged_ > ~std::uint64_t{0} - bytes ? ~std::uint64_t{0} : charged_ + bytes;
+}
+
+std::uint64_t AnomalyCaptureGate::charged_bytes() const {
+  std::scoped_lock lock(mutex_);
+  return charged_;
+}
+
 AnomalyCaptureGate::Options AnomalyCaptureGate::options_from_environment() {
   Options options{};
   const auto number = [](const char* name, std::uint64_t fallback) {
@@ -79,6 +172,8 @@ AnomalyCaptureGate::Options AnomalyCaptureGate::options_from_environment() {
   options.max_count = static_cast<std::uint32_t>((std::min<std::uint64_t>)(
       number("XENON_ANOMALY_CAPTURE_COUNT", options.max_count), 1000u));
   options.cooldown_ms = number("XENON_ANOMALY_CAPTURE_COOLDOWN_MS", options.cooldown_ms);
+  const auto megabytes = number("XENON_ANOMALY_CAPTURE_MAX_MB", options.max_bytes >> 20);
+  options.max_bytes = (std::min<std::uint64_t>)(megabytes, std::uint64_t{1} << 24) << 20;
   return options;
 }
 
@@ -86,6 +181,7 @@ bool AnomalyCaptureGate::should_arm(std::uint64_t now_ms) {
   if (!options_.enabled) return false;
   std::scoped_lock lock(mutex_);
   if (armed_ >= options_.max_count) return false;
+  if (charged_ >= options_.max_bytes) return false;
   if (have_last_ && now_ms < last_ms_ + options_.cooldown_ms) return false;
   ++armed_;
   have_last_ = true;

@@ -26,7 +26,22 @@
 
 namespace xenon::logging {
 
+// The default per-file cap. A file whose volume is high by design (the
+// per-frame timeline: ~400 bytes a frame is 4 MiB in under three minutes at
+// 60 fps) raises its own with set_probe_log_limit().
 inline constexpr std::uint64_t kProbeLogByteLimit = std::uint64_t{4} << 20;
+
+// Sets the byte cap of one file (instead of kProbeLogByteLimit), before or
+// after its first record; a file already truncated stays truncated. Zero
+// restores the default.
+void set_probe_log_limit(const char* file_name, std::uint64_t bytes);
+[[nodiscard]] std::uint64_t probe_log_limit(const char* file_name);
+
+// A cap in MiB from an environment value ("256"): `default_mib` when the text
+// is absent, not a plain number or zero; larger values are held to 64 GiB.
+// Returns bytes.
+[[nodiscard]] std::uint64_t byte_limit_from_megabytes_text(const char* text,
+                                                           std::uint64_t default_mib) noexcept;
 
 [[nodiscard]] bool probe_logs_enabled() noexcept;
 void set_probe_logs_enabled(bool enabled) noexcept;

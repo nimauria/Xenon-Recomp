@@ -194,6 +194,18 @@ void set_frame_timeline(bool enabled) noexcept;
 // note_presented_frame() writes it to frame_timeline.log when enabled.
 [[nodiscard]] std::string take_frame_timeline_line(std::chrono::steady_clock::time_point when);
 
+// `line` (a timeline line) with " | luma <mean luma 0..255>" in place of its
+// newline; a negative `luma` (not measured) prints "luma n/a".
+[[nodiscard]] std::string with_frame_luminance(std::string line, double luma);
+// The mean luminance (0..255) of the frame just presented, read back where the
+// frame anomaly detector reads it: completes that frame's frame_timeline.log
+// line, which is held until this call, the next presented frame, or a quarter
+// second has passed (flush_if_due()). No-op while the timeline is off.
+void note_frame_luminance(double luma);
+// Writes a held timeline line without a luminance now (`force`), or if it has
+// waited a quarter second; for shutdown and the GPU worker's tick.
+void flush_pending_frame_timeline(std::chrono::steady_clock::time_point now, bool force);
+
 // Adds the scope's duration in nanoseconds to `counter` (and one to `count`,
 // when given) on destruction.
 class ScopedTime {
@@ -228,6 +240,26 @@ void note_presented_frame(std::chrono::steady_clock::time_point when);
 // Formats the line for the window since the last flush and resets it;
 // exposed for tests. `seconds` is the window's length.
 [[nodiscard]] std::string take_line(double seconds);
+
+// The headline figures of the most recently taken window, as take_line()
+// printed them (a HUD reads this; it cannot parse the log line). Zero until
+// the first window has been taken. `window_index` counts windows, so a reader
+// can tell a new window from the one it already showed.
+struct WindowSummary {
+  std::uint64_t window_index{};
+  double seconds{};
+  double fps{};
+  double frame_ms_p50{};
+  double frame_ms_p95{};
+  double frame_ms_p99{};
+  double frame_ms_max{};
+  double swaps_per_second{};
+  double draws_per_second{};
+  double resolves_per_second{};
+  double gpu_busy_ms{};
+  double gpu_idle_ms{};
+};
+[[nodiscard]] WindowSummary last_window();
 
 // Writes take_line() to perf_frame.log once a second has passed since the
 // last write (called by the GPU worker each tick).

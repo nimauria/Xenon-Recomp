@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "xenon/core/frame_anomaly.hpp"
@@ -93,9 +94,133 @@ void test_capture_gate() {
   assert(!early.should_arm(50));
 }
 
+void test_capture_gate_budget() {
+  using xenon::core::AnomalyCaptureGate;
+  // Defaults are generous enough for a multi-second glitch to yield several
+  // captures.
+  const AnomalyCaptureGate::Options defaults{};
+  assert(defaults.max_count >= 8u && defaults.cooldown_ms <= 3000u);
+  assert(defaults.max_bytes >= (std::uint64_t{1} << 30));
+  // The byte budget refuses what does not fit and charges nothing for it.
+  AnomalyCaptureGate gate(AnomalyCaptureGate::Options{true, 100, 0, 1000});
+  assert(gate.try_charge_bytes(600));
+  assert(!gate.try_charge_bytes(500));
+  assert(gate.charged_bytes() == 600u);
+  assert(gate.try_charge_bytes(400));
+  assert(!gate.try_charge_bytes(1));
+  // A finished capture is charged without refusal; an exhausted budget stops
+  // arming even with count left.
+  AnomalyCaptureGate full(AnomalyCaptureGate::Options{true, 100, 0, 1000});
+  assert(full.should_arm(1));
+  full.charge_bytes(1000);
+  assert(!full.should_arm(2));
+  assert(full.armed_count() == 1u);
+  // Saved images are charged whether or not captures are enabled.
+  AnomalyCaptureGate images(AnomalyCaptureGate::Options{false, 3, 0, 10});
+  assert(images.try_charge_bytes(10) && !images.try_charge_bytes(1));
+  // A huge request cannot overflow the comparison.
+  assert(!images.try_charge_bytes(~std::uint64_t{0}));
+}
+
+void test_dark_runs() {
+  using xenon::core::DarkRunDetector;
+  using xenon::core::FrameColorStats;
+  const auto dark = solid(2, 2, 2);
+  const auto lit = solid(100, 110, 120);
+  // A fade (previous frame already dark) never trips classify_frame_change,
+  // but a sustained run is reported once at the threshold, again every
+  // `repeat` frames, and its length when a lit frame ends it.
+  DarkRunDetector detector(3, 2);
+  assert(!detector.observe(lit).any());
+  assert(!detector.observe(dark).any());
+  assert(!detector.observe(dark).any());
+  const auto started = detector.observe(dark);
+  assert(started.started && !started.continuing && started.length == 3u);
+  assert(!detector.observe(dark).any());
+  const auto again = detector.observe(dark);
+  assert(again.continuing && !again.started && again.length == 5u);
+  assert(!detector.observe(dark).any());
+  assert(detector.observe(dark).continuing);  // 7
+  const auto ended = detector.observe(lit);
+  assert(ended.ended_length == 7u && !ended.started && !ended.continuing);
+  assert(detector.run_length() == 0u);
+  // A short dark spell (a single black frame) is not a sustained run.
+  assert(!detector.observe(dark).any());
+  assert(!detector.observe(lit).any());
+  // Invalid stats neither extend nor break a run.
+  detector.observe(dark);
+  detector.observe(dark);
+  assert(!detector.observe(FrameColorStats{}).any());
+  assert(detector.observe(dark).started);
+  // Mostly dark but not wholly (a letterboxed black-and-white picture) is lit.
+  assert(!DarkRunDetector::is_dark(solid(2, 2, 2, 20)));
+  assert(DarkRunDetector::is_dark(solid(2, 2, 2, 2)));
+  // A zero threshold or repeat is clamped, not divided by.
+  DarkRunDetector degenerate(0, 0);
+  assert(degenerate.observe(dark).started);
+  assert(degenerate.observe(dark).continuing);
+}
+
+void test_av_sync() {
+  using xenon::core::AvSyncSample;
+  using xenon::core::AvSyncTracker;
+  AvSyncTracker tracker;
+  AvSyncSample s{};
+  s.host_ms = 1000;
+  assert(!tracker.observe(s).valid);  // the first sample anchors the clock
+  // 100 ms later: 100 ms of audio at 48 kHz is 4800 device frames, and 18.75
+  // render frames of 256 samples; submit 19.
+  s.host_ms = 1100;
+  s.presented_frames = 6;
+  s.callbacks_issued = 19;
+  s.frames_submitted = 19;
+  s.frames_consumed = 18;
+  s.device_frames = 4800;
+  auto step = tracker.observe(s);
+  assert(step.valid && step.host_ms == 100u && step.interval_ms == 100u);
+  assert(step.video_frames == 6u && step.callbacks == 19u);
+  assert(step.device_ms > 99.99 && step.device_ms < 100.01);
+  assert(step.device_drift_ms > -0.01 && step.device_drift_ms < 0.01);
+  assert(step.submitted_ms > 101.3 && step.submitted_ms < 101.4);  // 19 * 5.333
+  assert(step.consumed_ms > 95.9 && step.consumed_ms < 96.1);
+  assert(!step.audio_stalled);
+  // The soundtrack halts while the picture continues: the drift goes negative
+  // and, after 100 ms with no audio progress, the line says so.
+  s.host_ms = 1150;
+  s.presented_frames = 9;
+  step = tracker.observe(s);
+  assert(step.device_drift_ms < -49.9 && step.device_drift_ms > -50.1);
+  assert(!step.audio_stalled);
+  s.host_ms = 1200;
+  s.presented_frames = 12;
+  step = tracker.observe(s);
+  assert(step.audio_stalled);
+  assert(AvSyncTracker::format(step, 12).find("AUDIO STALLED") != std::string::npos);
+  assert(AvSyncTracker::format(step, 12).find("frame 12") != std::string::npos);
+  // It resumes: no longer stalled. Counters that go backwards (a restarted
+  // audio system) count as no progress rather than wrapping.
+  s.host_ms = 1210;
+  s.device_frames = 5280;
+  step = tracker.observe(s);
+  assert(!step.audio_stalled);
+  s.host_ms = 1220;
+  s.device_frames = 100;
+  step = tracker.observe(s);
+  assert(step.device_ms == 0.0);
+  // Underruns are per interval.
+  s.underruns = 4;
+  s.host_ms = 1230;
+  assert(tracker.observe(s).underruns == 4u);
+  s.host_ms = 1240;
+  assert(tracker.observe(s).underruns == 0u);
+}
+
 int main() {
   test_stats();
   test_classification();
   test_capture_gate();
+  test_capture_gate_budget();
+  test_dark_runs();
+  test_av_sync();
   return 0;
 }

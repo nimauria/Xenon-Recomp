@@ -44,6 +44,48 @@ void test_each_file_is_capped(const std::filesystem::path& file) {
   assert(text.ends_with("[probe log truncated: per-run limit reached]\n"));
 }
 
+// A file can carry its own cap: a small one truncates early, and a raised one
+// (frame_timeline.log) keeps writing past the default instead of stopping at
+// frame ~15500 of a long run. Zero restores the default.
+void test_per_file_limit(const std::filesystem::path& directory) {
+  xenon::logging::set_probe_logs_enabled(true);
+  const auto small = (directory / "small_limit.log").string();
+  xenon::logging::set_probe_log_limit(small.c_str(), 2000);
+  assert(xenon::logging::probe_log_limit(small.c_str()) == 2000u);
+  // 99 bytes a record does not divide the 2000-byte cap, so a record crosses
+  // it and the truncation marker is written (an exact fit would stop silently).
+  const std::string line(98, 'y');
+  for (int i = 0; i < 100; ++i) xenon::logging::append_probe_log(small.c_str(), "%s\n", line.c_str());
+  assert(std::filesystem::file_size(small) <= 2000u + 64u);
+  assert(read_file(small).ends_with("[probe log truncated: per-run limit reached]\n"));
+
+  const auto big = (directory / "raised_limit.log").string();
+  const auto limit = xenon::logging::kProbeLogByteLimit + (std::uint64_t{1} << 20);
+  xenon::logging::set_probe_log_limit(big.c_str(), limit);
+  const std::string wide(1000, 'z');
+  const auto records = xenon::logging::kProbeLogByteLimit / (wide.size() + 1) + 500;
+  for (std::uint64_t i = 0; i < records; ++i)
+    xenon::logging::append_probe_log(big.c_str(), "%s\n", wide.c_str());
+  assert(std::filesystem::file_size(big) == records * (wide.size() + 1));
+  assert(std::filesystem::file_size(big) > xenon::logging::kProbeLogByteLimit);
+  assert(!read_file(big).ends_with("truncated: per-run limit reached]\n"));
+
+  xenon::logging::set_probe_log_limit(big.c_str(), 0);
+  assert(xenon::logging::probe_log_limit(big.c_str()) == xenon::logging::kProbeLogByteLimit);
+}
+
+void test_limit_from_megabytes_text() {
+  using xenon::logging::byte_limit_from_megabytes_text;
+  constexpr std::uint64_t kMiB = std::uint64_t{1} << 20;
+  assert(byte_limit_from_megabytes_text(nullptr, 64) == 64 * kMiB);
+  assert(byte_limit_from_megabytes_text("", 64) == 64 * kMiB);
+  assert(byte_limit_from_megabytes_text("256", 64) == 256 * kMiB);
+  assert(byte_limit_from_megabytes_text("0", 64) == 64 * kMiB);
+  assert(byte_limit_from_megabytes_text("12x", 64) == 64 * kMiB);
+  assert(byte_limit_from_megabytes_text("-5", 64) == 64 * kMiB);
+  assert(byte_limit_from_megabytes_text("99999999999999999999", 64) == 65536 * kMiB);
+}
+
 // The runtime host sends a run's probes to its run folder: a bare file name
 // then lands there (created if missing), and a new run starts every file
 // afresh.
@@ -129,6 +171,8 @@ int main() {
   test_disabled_probes_write_nothing(directory / "disabled_diag.log");
   test_first_record_of_a_run_replaces_an_earlier_file(directory / "fresh_diag.log");
   test_each_file_is_capped(directory / "capped_diag.log");
+  test_per_file_limit(directory);
+  test_limit_from_megabytes_text();
   test_probes_follow_the_directory(directory);
   test_open_probe_files_keep_every_record_and_release_on_a_new_run(directory);
   test_disabling_probes_releases_files_and_keeps_records(directory);
