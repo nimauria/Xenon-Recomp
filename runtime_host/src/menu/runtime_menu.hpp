@@ -78,7 +78,10 @@ class RuntimeMenu {
   void handle_pad(const input::GamepadState& pad, Clock::time_point now);
   void handle_mouse_move(float x, float y);
   void handle_mouse_button(float x, float y, bool pressed);
-  // Timers: chord hold, direction repeat, the save wait, toasts.
+  // Mouse wheel in notches (positive = away from the player = up). Fractions
+  // from smooth-scrolling devices accumulate until a whole notch.
+  void handle_mouse_wheel(float notches, Clock::time_point now);
+  // Timers: chord hold, stick and arrow-key repeat, the save wait, toasts.
   void tick(Clock::time_point now);
 
   void open(Clock::time_point now);
@@ -142,6 +145,12 @@ class RuntimeMenu {
   bool chord_fired_{false};
   int held_direction_{0};
   Clock::time_point next_repeat_{};
+  // The arrow key held down (0: none). The host drops the OS key repeat (a
+  // repeat is not a new press for the guest), so the menu repeats it itself
+  // with the stick's delay and rate.
+  std::uint16_t held_key_{0};
+  Clock::time_point key_next_repeat_{};
+  float wheel_notches_{0.0f};
 
   struct Toast {
     std::string text{};

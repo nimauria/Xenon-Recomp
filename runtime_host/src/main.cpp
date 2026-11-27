@@ -553,6 +553,10 @@ int main(int argc, char** argv) {
               session.input_mouse_motion(input.dx, input.dy);
             }
             break;
+          case Kind::MouseWheel:
+            // Scrolls the menu; the guest has no mouse wheel input.
+            if (runtime_menu.is_open()) runtime_menu.handle_mouse_wheel(input.dy, now);
+            break;
         }
       }
       if (events.resized) {

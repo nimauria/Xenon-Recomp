@@ -22,12 +22,12 @@ namespace xenon::runtime_host {
 // A keyboard or mouse event from the window, in the session's terms
 // (XenonSession::input_key()/input_mouse_button()/input_mouse_motion()).
 struct PresentationInput {
-  enum class Kind : std::uint8_t { Key, MouseButton, MouseMotion };
+  enum class Kind : std::uint8_t { Key, MouseButton, MouseMotion, MouseWheel };
   Kind kind{Kind::Key};
   std::uint16_t code{};  // USB HID usage for Key; 1 left, 2 right, 3 middle, 4/5 extra
   bool pressed{};
   float dx{};
-  float dy{};
+  float dy{};  // MouseWheel: notches, positive = away from the player
   // Pointer position in window pixels (mouse buttons and motion).
   float x{};
   float y{};

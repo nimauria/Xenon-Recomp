@@ -1,5 +1,6 @@
 #include <cassert>
 #include <chrono>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -359,6 +360,60 @@ void test_stick_navigation_repeats() {
   assert(r.menu->focus() == 3);  // then every 80 ms
 }
 
+// The host drops the OS key repeat, so a held arrow key repeats in the menu
+// with the stick's timing, stops on release, and does not survive closing.
+void test_held_arrow_key_repeats() {
+  Rig r;
+  r.menu->open(r.at(0ms));
+  assert(r.menu->handle_key(kKeyDown, true, r.at(10ms)));  // first step at once
+  assert(r.menu->focus() == 1);
+  r.menu->tick(r.at(300ms));
+  assert(r.menu->focus() == 1);  // inside the 400 ms delay
+  r.menu->tick(r.at(411ms));
+  assert(r.menu->focus() == 2);
+  r.menu->tick(r.at(500ms));
+  assert(r.menu->focus() == 3);  // then every 80 ms
+  assert(r.menu->handle_key(kKeyDown, false, r.at(520ms)));
+  r.menu->tick(r.at(2000ms));
+  assert(r.menu->focus() == 3);  // released: no more steps
+  // Tab steps once and never repeats.
+  const auto after_tab = (3u + 1u) % r.menu->model().rows.size();
+  r.menu->handle_key(kKeyTab, true, r.at(2010ms));
+  assert(r.menu->focus() == after_tab);
+  r.menu->tick(r.at(3000ms));
+  assert(r.menu->focus() == after_tab);
+  // Held through a close: the release reaches a closed menu, and reopening
+  // does not resume the repeat.
+  r.menu->handle_key(kKeyUp, true, r.at(3010ms));
+  r.menu->close(r.at(3020ms));
+  assert(!r.menu->handle_key(kKeyUp, false, r.at(3030ms)));
+  r.menu->open(r.at(3400ms));
+  r.menu->tick(r.at(5000ms));
+  assert(r.menu->focus() == 0);
+}
+
+void test_mouse_wheel_scrolls_the_list() {
+  Rig r;
+  r.menu->handle_mouse_wheel(-1.0f, r.at(0ms));  // closed: nothing
+  r.menu->open(r.at(10ms));
+  r.menu->handle_mouse_wheel(-1.0f, r.at(20ms));
+  assert(r.menu->focus() == 1);
+  r.menu->handle_mouse_wheel(-2.0f, r.at(30ms));
+  assert(r.menu->focus() == 3);
+  r.menu->handle_mouse_wheel(1.0f, r.at(40ms));
+  assert(r.menu->focus() == 2);
+  // Smooth scrolling: fractions add up to whole notches.
+  r.menu->handle_mouse_wheel(0.4f, r.at(50ms));
+  r.menu->handle_mouse_wheel(0.4f, r.at(60ms));
+  assert(r.menu->focus() == 2);
+  r.menu->handle_mouse_wheel(0.4f, r.at(70ms));
+  assert(r.menu->focus() == 1);
+  // A huge or invalid value is bounded and harmless.
+  r.menu->handle_mouse_wheel(1e30f, r.at(80ms));
+  r.menu->handle_mouse_wheel(std::numeric_limits<float>::quiet_NaN(), r.at(90ms));
+  assert(r.menu->is_open() && r.menu->focus() < r.menu->model().rows.size());
+}
+
 void test_overlay_page_request() {
   Rig r;
   assert(r.actions.request_overlay_page("graphics") == core::InvokeResult::Ok);
@@ -395,6 +450,8 @@ int main() {
   test_module_items_on_game_page_sorted_by_order();
   test_builtin_items_and_not_available_entries();
   test_stick_navigation_repeats();
+  test_held_arrow_key_repeats();
+  test_mouse_wheel_scrolls_the_list();
   test_overlay_page_request();
   test_toasts_expire_and_hud_lines();
   return 0;

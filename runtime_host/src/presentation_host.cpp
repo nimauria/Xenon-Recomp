@@ -259,6 +259,16 @@ void PresentationHost::pump_events(PresentationEvents& out_events) {
                                     event.motion.x * SDL_GetWindowPixelDensity(window_),
                                     event.motion.y * SDL_GetWindowPixelDensity(window_)});
         break;
+      case SDL_EVENT_MOUSE_WHEEL: {
+        if (event.wheel.windowID != window_id) break;
+        float notches = event.wheel.y;
+        if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) notches = -notches;
+        if (notches != 0.0f) {
+          out_events.input.push_back({PresentationInput::Kind::MouseWheel, 0, false, 0.0f,
+                                      notches, event.wheel.mouse_x, event.wheel.mouse_y});
+        }
+        break;
+      }
       default:
         break;
     }

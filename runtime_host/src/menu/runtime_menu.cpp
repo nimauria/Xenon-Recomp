@@ -1,6 +1,7 @@
 #include "menu/runtime_menu.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace xenon::runtime_host::menu {
@@ -37,6 +38,8 @@ void RuntimeMenu::open(Clock::time_point now) {
   toggled_once_ = true;
   // A direction already held when the menu opens must be released first.
   held_direction_ = direction_of(pad_) != 0 ? -1 : 0;
+  held_key_ = 0;
+  wheel_notches_ = 0.0f;
   host_.menu_opened();
 }
 
@@ -46,6 +49,8 @@ void RuntimeMenu::close(Clock::time_point now) {
   state_ = MenuState::Closed;
   last_toggle_ = now;
   toggled_once_ = true;
+  held_key_ = 0;
+  wheel_notches_ = 0.0f;
   host_.menu_closed();
 }
 
@@ -281,14 +286,19 @@ bool RuntimeMenu::handle_key(std::uint16_t hid, bool pressed, Clock::time_point 
     if (pressed) toggle(now);
     return true;
   }
+  if (!pressed && hid == held_key_) held_key_ = 0;
   if (state_ == MenuState::Closed) return false;
   if (!pressed) return true;
+  const auto hold = [&](std::uint16_t key) {
+    held_key_ = key;
+    key_next_repeat_ = now + kRepeatDelay;
+  };
   switch (hid) {
-    case kKeyUp: navigate(Nav::Up, now); break;
-    case kKeyDown:
+    case kKeyUp: navigate(Nav::Up, now); hold(hid); break;
+    case kKeyDown: navigate(Nav::Down, now); hold(hid); break;
     case kKeyTab: navigate(Nav::Down, now); break;
-    case kKeyLeft: navigate(Nav::Left, now); break;
-    case kKeyRight: navigate(Nav::Right, now); break;
+    case kKeyLeft: navigate(Nav::Left, now); hold(hid); break;
+    case kKeyRight: navigate(Nav::Right, now); hold(hid); break;
     case kKeyEnter:
     case kKeyKeypadEnter:
     case kKeySpace: navigate(Nav::Accept, now); break;
@@ -389,6 +399,24 @@ void RuntimeMenu::handle_mouse_button(float x, float y, bool pressed) {
   if (hit_row || hit_button) navigate(Nav::Accept, last_now_);
 }
 
+void RuntimeMenu::handle_mouse_wheel(float notches, Clock::time_point now) {
+  last_now_ = now;
+  if (state_ != MenuState::Open || std::isnan(notches)) {  // closed or a dialog
+    wheel_notches_ = 0.0f;
+    return;
+  }
+  // Bounded: one event never steps more than a list's worth.
+  wheel_notches_ = std::clamp(wheel_notches_ + notches, -32.0f, 32.0f);
+  while (wheel_notches_ >= 1.0f) {
+    navigate(Nav::Up, now);
+    wheel_notches_ -= 1.0f;
+  }
+  while (wheel_notches_ <= -1.0f) {
+    navigate(Nav::Down, now);
+    wheel_notches_ += 1.0f;
+  }
+}
+
 void RuntimeMenu::tick(Clock::time_point now) {
   last_now_ = now;
   std::erase_if(toasts_, [now](const Toast& t) { return now >= t.expires; });
@@ -400,6 +428,15 @@ void RuntimeMenu::tick(Clock::time_point now) {
   if (state_ == MenuState::Open || state_ == MenuState::ConfirmQuit ||
       state_ == MenuState::SavingWait) {
     update_direction(direction_of(pad_), now);
+  }
+  if (held_key_ != 0 && state_ != MenuState::Closed && state_ != MenuState::Quitting &&
+      now >= key_next_repeat_) {
+    navigate(held_key_ == kKeyUp     ? Nav::Up
+             : held_key_ == kKeyDown ? Nav::Down
+             : held_key_ == kKeyLeft ? Nav::Left
+                                     : Nav::Right,
+             now);
+    key_next_repeat_ = now + kRepeatRate;
   }
 }
 
