@@ -242,7 +242,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       const auto decoded = decoded_shaders.find(shader.hash);
       return decoded == decoded_shaders.end() || decoded->second.reflection.memory_exports != 0;
     };
-    if (!may_export(draw->vertex_shader) && !may_export(draw->pixel_shader)) return;
+    if (!may_export(draw->vertex_shader) &&
+        !(pixel_shader_runs(state) && may_export(draw->pixel_shader)))
+      return;
   }
 #endif
   // Phase 15: the guest-memory mirror is populated lazily. Vertex fetches
@@ -327,7 +329,8 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       for (const auto slot : found->second) if (slot < used.size()) used[slot] = true;
   };
   mark_used(draw->vertex_shader);
-  mark_used(draw->pixel_shader);
+  // A DepthOnly draw's pixel shader does not run: its textures are not read.
+  if (pixel_shader_runs(state)) mark_used(draw->pixel_shader);
   // The filters each slot's fetches ask for, over both shaders.
   const auto slot_filters = [&](const ir::ShaderReference& shader, std::uint32_t slot) {
     std::optional<TextureFilterOverride> result;
@@ -524,10 +527,13 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       error = named("draw lacks decoded shader reflection");
       return;
     }
+    // Outside ColorDepth the pixel shader does not run (pixel_shader_runs):
+    // the depth-only pass replaces it, and it exports nothing to memory.
+    const bool pixel_runs = pixel_shader_runs(state);
     const bool vertex_memexport =
         decoded_vertex->second.reflection.memory_exports != 0;
     const bool pixel_memexport =
-        decoded_pixel->second.reflection.memory_exports != 0;
+        pixel_runs && decoded_pixel->second.reflection.memory_exports != 0;
     const bool memexport_writable = vertex_memexport || pixel_memexport;
     std::vector<MemExportRange> memexport_ranges;
     bool dynamic_memexport_range = false;
@@ -539,7 +545,7 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
                               plan.ranges.end());
     };
     gather_memexport_ranges(decoded_vertex->second);
-    gather_memexport_ranges(decoded_pixel->second);
+    if (pixel_runs) gather_memexport_ranges(decoded_pixel->second);
     if (!color_count && !active_depth && !memexport_writable) return;
 
     phases.at("shader lookup");
@@ -623,8 +629,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     };
     vertex_shader = writable_variant(draw->vertex_shader.hash,
                                      decoded_vertex->second, vertex_shader);
-    pixel_shader = writable_variant(draw->pixel_shader.hash,
-                                    decoded_pixel->second, pixel_shader);
+    if (pixel_runs)
+      pixel_shader = writable_variant(draw->pixel_shader.hash,
+                                      decoded_pixel->second, pixel_shader);
     if (!vertex_shader || !pixel_shader) return;
     // The pixel shader variant the draw runs, by key; part of the pipeline key.
     std::optional<std::uint64_t> pixel_variant_key;
@@ -637,7 +644,8 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     const auto param_gen = state.program.param_gen_interpolator();
     const bool point_primitive = draw->primitive_type == PrimitiveType::PointList;
     if (const auto request = pixel_variant(draw->pixel_shader.hash, float20_depth, samples,
-                                           memexport_writable, param_gen, point_primitive)) {
+                                           memexport_writable, param_gen, point_primitive,
+                                           !pixel_runs)) {
       const std::uint64_t variant_key = request->key;
       auto variant = float20_depth_shaders.find(variant_key);
       if (variant == float20_depth_shaders.end()) {
@@ -867,7 +875,8 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     // Words 16 and 17 (XenonDrawState[4].xy): the Z part of the host depth
     // transform, whose depth range the backend gives its viewport.
     const auto depth_transform =
-        host_depth_transform(state.raster, decoded_pixel->second.reflection.writes_depth);
+        host_depth_transform(state.raster,
+                             pixel_runs && decoded_pixel->second.reflection.writes_depth);
     const std::array<float, 2> z_transform{depth_transform.ndc_scale, depth_transform.ndc_offset};
     std::memcpy(constants.data() + kDrawStateOffset + 16 * 4, z_transform.data(),
                 sizeof(z_transform));

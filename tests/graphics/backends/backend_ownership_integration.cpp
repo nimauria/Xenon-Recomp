@@ -1249,6 +1249,148 @@ void run_unclipped_clear_is_sized_to_its_vertices(Backend& backend, std::string_
   std::cout << name << " unclipped clear sized to its rectangle (" << rows << " rows): ok\n";
 }
 
+// Regression (AC6 radio/kill-cam inset, "COMM DISPLAY" / "GUN CAMERA": sky
+// and terrain missing, stale EDRAM color in tile-shaped blocks, only the near
+// aircraft drawn): in the DepthOnly EDRAM mode the pixel shader does not run.
+// Direct3D's depth/stencil Clear draws its rectangle in DepthOnly and leaves
+// RB_COLORCONTROL as the title had it; AC6's inset clears ran under the
+// scene's alpha test GREATER (0x8700000C) with a clear color alpha of 0. The
+// translated pixel shader applied the alpha test and discarded the clear, so
+// the inset's depth kept stale words and its sky (GEQUAL, no depth write)
+// failed against them. The sequence replays the inset pass: pitch 240, 4x
+// MSAA, color at tile 0, D24FS8 depth at tile 108 holding a far value; the
+// clear to 0 under the alpha test; the sky at 0.5 in ColorDepth; and, as a
+// control, a ColorDepth draw whose alpha test fails, which must still discard.
+template <typename Backend>
+void run_depth_only_clear_ignores_pixel_shader(Backend& backend, std::string_view name) {
+  constexpr std::uint32_t kPitch = 240, kWidth = 208, kHeight = 144, kDepthBase = 108;
+  constexpr std::uint32_t kVertices = 0x80000, kDestination = 0x00500000u;
+  constexpr std::uint32_t kDestinationRowPitch = 224;
+  xenon::memory::AddressSpace memory;
+  assert(memory.initialize());
+  // One Direct3D-style rectangle (corners offset by -0.5) per depth.
+  const auto write_rectangle = [&](std::uint32_t address, float z) {
+    const std::array<float, 12> corners{-0.5f, -0.5f, z, 1.0f, float(kWidth) - 0.5f, -0.5f, z,
+                                        1.0f, -0.5f, float(kHeight) - 0.5f, z, 1.0f};
+    write_guest_bytes(memory, address, corners.data(), sizeof(corners));
+  };
+  constexpr std::uint32_t kFar = kVertices, kZero = kVertices + 0x100, kHalf = kVertices + 0x200;
+  write_rectangle(kFar, 0.75f);
+  write_rectangle(kZero, 0.0f);
+  write_rectangle(kHalf, 0.5f);
+  const std::array<float, 6> resolve_rectangle{-0.5f, -0.5f, float(kWidth) - 0.5f,
+                                               -0.5f, -0.5f, float(kHeight) - 0.5f};
+  write_guest_bytes(memory, kResolveVertices, resolve_rectangle.data(), sizeof(resolve_rectangle));
+  Edram edram;
+  edram.reset();
+  const auto vertex_load =
+      decoded_shader_load(ShaderStage::Vertex, 61, fetch_position_vertex_shader());
+  const auto pixel_load =
+      decoded_shader_load(ShaderStage::Pixel, 62, constant_color_pixel_shader());
+
+  backend.begin_submission(memory, edram);
+  assert_backend_ok(backend, "begin_submission");
+  backend.consume(ir::Command{vertex_load});
+  backend.consume(ir::Command{pixel_load});
+  // The inset surface under Direct3D's open scissor, clipping and the
+  // viewport transform off.
+  write_register(backend, 0x2000, kPitch | (2u << 16u));
+  write_register(backend, 0x200E, 0u);
+  write_register(backend, 0x200F, kPitch | (8192u << 16u));
+  write_register(backend, 0x2081, 1u << 31u);
+  write_register(backend, 0x2082, kPitch | (8192u << 16u));
+  write_register(backend, 0x2001,
+                 0u | (static_cast<std::uint32_t>(ColorRenderTargetFormat::R8G8B8A8) << 16u));
+  write_register(backend, 0x2002,
+                 kDepthBase | (static_cast<std::uint32_t>(DepthRenderTargetFormat::D24FS8) << 16u));
+  write_register(backend, 0x2104, 0xFu);
+  write_register(backend, 0x2201, 0x00010001u);
+  write_register(backend, 0x2204, 1u << 16u);
+  write_register(backend, 0x2206, 1u << 10u);
+  write_register(backend, 0x2100, 0xFFFFFFu);
+  write_register(backend, 0x210E, 0u);  // RB_ALPHA_REF 0.0
+  const auto fetch_constant = ResourceStateTracker::kFetchConstantBase;
+  const auto draw_rectangle = [&](std::uint32_t vertices, std::array<float, 4> color,
+                                  std::string_view phase) {
+    write_register(backend, fetch_constant, 3u | vertices);
+    write_register(backend, fetch_constant + 1u,
+                   static_cast<std::uint32_t>(Endian::None) | (12u << 2u));
+    for (std::uint32_t i = 0; i < 4; ++i)
+      write_register(backend, 0x4400u + i, std::bit_cast<std::uint32_t>(color[i]));
+    ir::DrawPacket draw{};
+    draw.opcode = Type3Opcode::DrawIndx2;
+    draw.primitive_type = PrimitiveType::RectangleList;
+    draw.source = DrawSource::AutoIndex;
+    draw.index_count = 3;
+    draw.vertex_shader = {true, vertex_load.program.hash(), 0};
+    draw.pixel_shader = {true, pixel_load.program.hash(), 0};
+    backend.consume(ir::Command{std::move(draw)});
+    assert_backend_ok(backend, phase);
+  };
+  constexpr std::uint32_t kZEnable = 1u << 1u, kZWrite = 1u << 2u;
+  constexpr std::uint32_t kAlways = 7u << 4u, kGequal = 6u << 4u;
+  constexpr std::uint32_t kAlphaTestGreater = 0x8700000Cu, kAlphaTestOff = 0x87000004u;
+  // The depth the inset finds: far, everywhere.
+  write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::DepthOnly));
+  write_register(backend, 0x2202, 0u);
+  write_register(backend, 0x2200, kZEnable | kZWrite | kAlways);
+  draw_rectangle(kFar, {0.0f, 0.0f, 0.0f, 0.0f}, "far depth");
+  // Direct3D's depth clear: DepthOnly under the title's alpha test, color
+  // alpha 0. The pixel shader does not run, so the alpha test cannot drop it.
+  write_register(backend, 0x2202, kAlphaTestGreater);
+  draw_rectangle(kZero, {0.0f, 0.0f, 0.0f, 0.0f}, "DepthOnly clear under alpha test");
+  // The sky: ColorDepth, depth GEQUAL without writing, green.
+  write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::ColorDepth));
+  write_register(backend, 0x2202, kAlphaTestOff);
+  write_register(backend, 0x2200, kZEnable | kGequal);
+  draw_rectangle(kHalf, {0.0f, 1.0f, 0.0f, 1.0f}, "sky");
+  // Control: in ColorDepth the alpha test applies. Red with alpha 0 fails
+  // GREATER 0 everywhere and leaves the sky.
+  write_register(backend, 0x2202, kAlphaTestGreater);
+  write_register(backend, 0x2200, kZEnable | kAlways);
+  draw_rectangle(kHalf, {1.0f, 0.0f, 0.0f, 0.0f}, "ColorDepth draw failing the alpha test");
+
+  set_resolve_fetch(backend);
+  write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::Copy));
+  write_register(backend, 0x2318, static_cast<std::uint32_t>(CopyCommand::Raw) << 20u);
+  write_register(backend, 0x2319, kDestination);
+  write_register(backend, 0x231A, kDestinationRowPitch | (kHeight << 16u));
+  write_register(backend, 0x231B, static_cast<std::uint32_t>(Endian128::None) | (6u << 7u));
+  issue_dummy_draw(backend);
+  guest_observes_resolve(backend);
+  assert_backend_ok(backend, "inset resolve");
+  const auto word_at = [&](std::uint32_t x, std::uint32_t y) {
+    return read_guest_word(memory, kDestination + static_cast<std::uint32_t>(
+                                                      tiled_offset_2d(x, y, kDestinationRowPitch, 4)));
+  };
+  // Green with alpha 1: green and alpha bytes full, red and blue zero. Zero
+  // (EDRAM untouched: the sky failed the stale depth) and red with alpha 0
+  // (the control draw passed) both differ.
+  const auto green = word_at(0, 0);
+  std::uint32_t full_bytes = 0, zero_bytes = 0;
+  for (unsigned b = 0; b < 4; ++b) {
+    const auto lane = (green >> (b * 8u)) & 0xFFu;
+    full_bytes += lane == 0xFFu;
+    zero_bytes += lane == 0u;
+  }
+  std::uint32_t wrong = 0;
+  for (std::uint32_t y = 0; y < kHeight; ++y)
+    for (std::uint32_t x = 0; x < kWidth; ++x) wrong += word_at(x, y) != green;
+  const bool green_lanes = full_bytes == 2u && zero_bytes == 2u;
+  if (!green_lanes || wrong) {
+    std::cerr << name << ": the inset resolved 0x" << std::hex << green << std::dec
+              << " at (0,0), not the sky's green, and " << wrong
+              << " pixels differ from it (the DepthOnly clear was dropped by the alpha test, "
+                 "or the ColorDepth alpha test did not discard)\n";
+    for (const auto& reason : backend.failure_reasons())
+      std::cerr << "  failure: " << reason.message << " x" << reason.count << '\n';
+    assert(false);
+  }
+  backend.end_submission();
+  assert_backend_ok(backend, "end_submission");
+  std::cout << name << " DepthOnly clear ignores the pixel shader's alpha test: ok\n";
+}
+
 // Regression (AC6 blocky smoke and missile trails, white blocks, the picture
 // turning near-black for seconds): Xenos dot products are sums of Xenos
 // multiplications, where 0 * anything is 0 - infinity and NaN included. The
@@ -2013,6 +2155,11 @@ int main() {
       run_unclipped_clear_is_sized_to_its_vertices(unclipped, "Vulkan");
     }
     {
+      xenon::gpu::vulkan::Backend depth_only;
+      assert(depth_only.initialize({.enable_validation = false}));
+      run_depth_only_clear_ignores_pixel_shader(depth_only, "Vulkan");
+    }
+    {
       xenon::gpu::vulkan::Backend layouts;
       assert(layouts.initialize({.enable_validation = false}));
       run_tiles_round_trip_between_layouts(layouts, "Vulkan");
@@ -2130,6 +2277,11 @@ int main() {
       xenon::gpu::d3d12::Backend unclipped;
       assert(unclipped.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
       run_unclipped_clear_is_sized_to_its_vertices(unclipped, "D3D12");
+    }
+    {
+      xenon::gpu::d3d12::Backend depth_only;
+      assert(depth_only.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
+      run_depth_only_clear_ignores_pixel_shader(depth_only, "D3D12");
     }
     {
       xenon::gpu::d3d12::Backend layouts;

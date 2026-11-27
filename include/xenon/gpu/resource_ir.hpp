@@ -389,6 +389,19 @@ struct ColorTargetPlan {
 [[nodiscard]] bool depth_target_bound(const DrawResourceState& state,
                                       const ColorTargetPlan& color_plan) noexcept;
 
+// Whether a draw runs its guest pixel shader: only in the ColorDepth EDRAM
+// mode (RB_MODECONTROL). In DepthOnly the render backend takes the rasterized
+// depth and the pixel shader is not executed - no color export, alpha test,
+// alpha to mask, kill, oDepth or memory export - as Xenia and rexglue model
+// it (xenos::EdramMode). Direct3D relies on it: its depth/stencil-only Clear
+// sets DepthOnly and leaves RB_COLORCONTROL as the title had it, alpha test
+// included, while every ColorDepth clear writes RB_COLORCONTROL itself (AC6's
+// 208x144 radio/kill-cam inset clears its depth under the scene's alpha test
+// GREATER with a clear color alpha of 0).
+[[nodiscard]] constexpr bool pixel_shader_runs(const DrawResourceState& state) noexcept {
+  return state.edram_mode == EdramMode::ColorDepth;
+}
+
 // What a draw's host pipeline depends on beyond its register state
 // (DrawResourceState::native_pipeline_key): the host topology and the
 // geometry expansion it needs, the native formats of the bound color targets,

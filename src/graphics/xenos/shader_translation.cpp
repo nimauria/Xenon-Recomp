@@ -1110,6 +1110,65 @@ void xenon_memexport_flush(float4 address_value, float4 m0, float4 m1,
   }
 }
 
+// The pixel shader's depth output, into output.depth: the guest's exported
+// depth (e[61].x) or the rasterized one.
+void emit_pixel_depth_output(std::ostringstream& out, const ShaderLoweringOptions& options,
+                             bool exported_depth) {
+  out << "  float xenon_depth = " << (exported_depth ? "e[61].x" : "input.position.z") << ";\n";
+  if (options.force_sample_frequency) {
+    // A static SV_SampleIndex use makes MSAA depth conversion run at sample
+    // frequency on D3D12 and Vulkan. The branch is unreachable for a valid
+    // sample index, but intentionally prevents the input from being DCE'd.
+    out << "  if (input.sample_index == 0xFFFFFFFFu) xenon_depth = 0.0;\n";
+  }
+  if (options.pixel_depth_output != PixelDepthOutputMode::Native) {
+    // A D24FS8 target holds half the guest depth on the host, as its
+    // clears, loads and readbacks do, and its viewport range is halved to
+    // match (host_viewport_depth). Interpolated Z is doubled back to guest
+    // depth, an exported depth is guest depth clamped as the viewport
+    // would, and either is rounded to 20e4 before being halved again.
+    out << (exported_depth ? "  xenon_depth = saturate(xenon_depth);\n"
+                           : "  xenon_depth *= 2.0;\n");
+    out << "  xenon_depth = xenon_quantize_float20e4(xenon_depth, "
+        << (options.pixel_depth_output == PixelDepthOutputMode::Float20e4NearestEven ? "true"
+                                                                                     : "false")
+        << ") * 0.5;\n";
+  }
+  out << "  output.depth=xenon_depth;\n";
+}
+
+// A DepthOnly-mode draw's pixel stage (ShaderLoweringOptions::depth_only_pass):
+// the guest program does not run, so nothing of it is translated - no color,
+// alpha test, alpha to mask, kill, oDepth, texture or memory access. Only the
+// rasterized depth is written when the target needs it converted (D24FS8);
+// the inputs are declared as the guest pixel shaders declare them so the
+// stage links against the same vertex (or geometry) stage outputs.
+void lower_depth_only_pixel_shader(const ShaderLoweringOptions& options,
+                                   LoweredShader& result) {
+  const bool emits_depth = options.pixel_depth_output != PixelDepthOutputMode::Native;
+  std::ostringstream out;
+  out << "// Project Xenon generated HLSL; DepthOnly EDRAM mode pixel stage (the guest "
+         "pixel shader does not run)\n"
+      << "#define XENON_PIXEL_SHADER 1\n";
+  emit_prelude(out, false, false);
+  out << "struct XenonInput { float4 position : SV_Position;";
+  for (unsigned i = 0; i < 16; ++i) out << " float4 i" << i << " : TEXCOORD" << i << ";";
+  if (options.force_sample_frequency) out << " uint sample_index : SV_SampleIndex;";
+  out << " };\nstruct XenonOutput {";
+  if (emits_depth) out << " float depth : SV_Depth;";
+  out << " uint coverage : SV_Coverage; };\n"
+      << "XenonOutput " << options.entry_point << "(XenonInput input) {\n"
+      << "  XenonOutput output;\n"
+      << "  output.coverage = 0xFFFFFFFFu;\n";
+  if (emits_depth) emit_pixel_depth_output(out, options, false);
+  out << "  return output;\n}\n";
+  result.hlsl = out.str();
+  // The reflection is the host stage's: it reads and exports nothing of the
+  // guest program.
+  result.reflection = ShaderReflection{};
+  result.reflection.writes_depth = emits_depth;
+}
+
 }  // namespace
 
 LoweredShader HlslShaderLowerer::lower(const DecodedShader& shader,
@@ -1120,6 +1179,20 @@ LoweredShader HlslShaderLowerer::lower(const DecodedShader& shader,
   result.entry_point = options.entry_point;
   result.profile = shader.stage == ShaderStage::Vertex ? "vs_6_0" : "ps_6_0";
   result.reflection = shader.reflection;
+  if (shader.stage == ShaderStage::Pixel && options.depth_only_pass) {
+    // Independent of the guest program, which is not executed: an
+    // untranslatable or incomplete one does not stop the depth pass.
+    lower_depth_only_pixel_shader(options, result);
+    // The prelude's guest-memory declaration takes the backend's binding
+    // form, as every other stage's does.
+    if (options.guest_memory_segment_count > 1u &&
+        !segment_guest_memory(result.hlsl, options.guest_memory_segment_shift,
+                              options.guest_memory_segment_count, false, result.diagnostics))
+      ++result.unsupported_features;
+    result.translation_hash = hash_text(result.hlsl);
+    result.complete = result.diagnostics.empty();
+    return result;
+  }
   if (!shader.complete) {
     result.diagnostics.emplace_back("cannot lower an incomplete decoded shader");
     result.diagnostics.insert(result.diagnostics.end(), shader.diagnostics.begin(),
@@ -1420,32 +1493,8 @@ LoweredShader HlslShaderLowerer::lower(const DecodedShader& shader,
     } else {
       out << "  output.coverage = 0xFFFFFFFFu;\n";
     }
-    if (emits_pixel_depth) {
-      out << "  float xenon_depth = "
-          << (shader.reflection.writes_depth ? "e[61].x" : "input.position.z")
-          << ";\n";
-      if (options.force_sample_frequency) {
-        // A static SV_SampleIndex use makes MSAA depth conversion run at sample
-        // frequency on D3D12 and Vulkan. The branch is unreachable for a valid
-        // sample index, but intentionally prevents the input from being DCE'd.
-        out << "  if (input.sample_index == 0xFFFFFFFFu) xenon_depth = 0.0;\n";
-      }
-      if (options.pixel_depth_output != PixelDepthOutputMode::Native) {
-        // A D24FS8 target holds half the guest depth on the host, as its
-        // clears, loads and readbacks do, and its viewport range is halved to
-        // match (host_viewport_depth). Interpolated Z is doubled back to guest
-        // depth, an exported depth is guest depth clamped as the viewport
-        // would, and either is rounded to 20e4 before being halved again.
-        out << (shader.reflection.writes_depth ? "  xenon_depth = saturate(xenon_depth);\n"
-                                               : "  xenon_depth *= 2.0;\n");
-        out << "  xenon_depth = xenon_quantize_float20e4(xenon_depth, "
-            << (options.pixel_depth_output == PixelDepthOutputMode::Float20e4NearestEven
-                    ? "true"
-                    : "false")
-            << ") * 0.5;\n";
-      }
-      out << "  output.depth=xenon_depth;\n";
-    }
+    if (emits_pixel_depth)
+      emit_pixel_depth_output(out, options, shader.reflection.writes_depth);
   }
   out << "  return output;\n}\n";
   result.hlsl = out.str();

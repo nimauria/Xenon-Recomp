@@ -26,6 +26,11 @@ struct ShaderLoweringOptions {
   bool emit_debug_comments{};
   PixelDepthOutputMode pixel_depth_output{PixelDepthOutputMode::Native};
   bool force_sample_frequency{};
+  // Pixel shader of a DepthOnly-mode draw (pixel_shader_runs() false): the
+  // guest program is not executed. The host shader exports no color and
+  // applies no alpha test, alpha to mask or kill; it writes the rasterized
+  // depth (rounded per pixel_depth_output) and touches no guest memory.
+  bool depth_only_pass{};
   // Use the guest-memory UAV/storage-buffer ABI even when this shader does not
   // itself memexport. Required when another stage in the same draw writes the
   // shared mirror while this stage may read it.

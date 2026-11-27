@@ -435,13 +435,25 @@ class BackendCore {
   };
   // D24FS8 depth output (float20e4 rounding, per sample under MSAA) and
   // PsParamGen (SQ_PROGRAM_CNTL.PARAM_GEN); nullopt when the draw needs
-  // neither and samples the pixel shader as loaded.
+  // neither and samples the pixel shader as loaded. A DepthOnly-mode draw
+  // (pixel_shader_runs() false) always takes the depth-only pass, which does
+  // not depend on the guest shader and is shared by every such draw.
   static std::optional<PixelVariant> pixel_variant(std::uint64_t pixel_hash, bool float20_depth,
                                                    MsaaSamples samples, bool memexport_writable,
-                                                   std::uint8_t param_gen,
-                                                   bool point_primitive) noexcept {
-    if (!float20_depth && param_gen == ShaderProgramState::kNoParamGen) return std::nullopt;
+                                                   std::uint8_t param_gen, bool point_primitive,
+                                                   bool depth_only) noexcept {
     const bool per_sample = float20_depth && samples != MsaaSamples::X1;
+    if (depth_only) {
+      PixelVariant variant{};
+      variant.key = 0x4445505448504153ull ^ (float20_depth ? 0xD24F20E4D24F20E4ull : 0ull) ^
+                    (per_sample ? 0x8000000000000000ull : 0ull);
+      variant.options.depth_only_pass = true;
+      if (float20_depth)
+        variant.options.pixel_depth_output = PixelDepthOutputMode::Float20e4NearestEven;
+      variant.options.force_sample_frequency = per_sample;
+      return variant;
+    }
+    if (!float20_depth && param_gen == ShaderProgramState::kNoParamGen) return std::nullopt;
     PixelVariant variant{};
     variant.key =
         pixel_hash ^ (float20_depth ? 0xD24F20E4D24F20E4ull : 0ull) ^
@@ -563,6 +575,8 @@ class BackendCore {
     combination = mix(combination, prefetch_registers.register_value(0x2180u));
     combination = mix(combination, prefetch_registers.register_value(0x2181u));
     combination = mix(combination, draw.primitive_type == PrimitiveType::PointList);
+    // RB_MODECONTROL: whether the pixel shader runs at all (pixel_shader_runs).
+    combination = mix(combination, prefetch_registers.register_value(0x2208u) & 7u);
     if (prefetch_variants_seen.size() >= 65536u) prefetch_variants_seen.clear();
     if (!prefetch_variants_seen.insert(combination).second) return;
 
@@ -578,18 +592,23 @@ class BackendCore {
           },
           options);
     };
+    const auto state = prefetch_registers.snapshot_targets();
+    // A DepthOnly draw does not run its pixel shader, so it has no pixel
+    // memory export and takes the depth-only pass (pixel_variant()).
+    const bool pixel_runs = pixel_shader_runs(state);
+    const bool depth_only = state.edram_mode == EdramMode::DepthOnly;
     const bool vertex_memexport = vertex->second->reflection.memory_exports != 0;
-    const bool pixel_memexport = pixel->second->reflection.memory_exports != 0;
+    const bool pixel_memexport = pixel_runs && pixel->second->reflection.memory_exports != 0;
     const bool memexport_writable = vertex_memexport || pixel_memexport;
     if (memexport_writable) {
       if (!vertex_memexport)
         start(writable_variant_key(draw.vertex_shader.hash), vertex->second,
               writable_variant_options());
-      if (!pixel_memexport)
+      if (pixel_runs && !pixel_memexport)
         start(writable_variant_key(draw.pixel_shader.hash), pixel->second,
               writable_variant_options());
     }
-    const auto state = prefetch_registers.snapshot_targets();
+    if (!pixel_runs && !depth_only) return;
     // As the draw decides it: depth that is not bound (it shares a color
     // target's EDRAM base, or the draw is multipass) gets no float20 variant.
     const auto color_plan =
@@ -602,7 +621,7 @@ class BackendCore {
             draw.pixel_shader.hash, float20_depth,
             static_cast<MsaaSamples>(state.raster.msaa_samples_log2), memexport_writable,
             state.program.param_gen_interpolator(),
-            draw.primitive_type == PrimitiveType::PointList))
+            draw.primitive_type == PrimitiveType::PointList, depth_only))
       start(variant->key, pixel->second, variant->options);
   }
   std::unordered_map<std::uint64_t, std::shared_ptr<const CompiledShader>> shaders{};

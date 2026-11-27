@@ -161,6 +161,57 @@ void test_float20_truncation_variant() {
 }
 
 
+// The DepthOnly EDRAM mode does not run the guest pixel shader
+// (ShaderLoweringOptions::depth_only_pass): no guest program, color export,
+// alpha test, alpha to mask, kill or oDepth reaches the host stage, which
+// writes the rasterized depth (rounded for D24FS8) or nothing at all. AC6's
+// inset depth clears ran in DepthOnly under alpha test GREATER with alpha 0;
+// applying the alpha test dropped them.
+void test_depth_only_pass_skips_the_guest_program() {
+  using namespace xenon::gpu;
+  ShaderLoweringOptions options{};
+  options.depth_only_pass = true;
+  options.pixel_depth_output = PixelDepthOutputMode::Float20e4NearestEven;
+  options.force_sample_frequency = true;
+  // A shader exporting oDepth: its export is ignored for the rasterized depth.
+  const auto lowered = HlslShaderLowerer::lower(make_pixel_shader(true), options);
+  assert(lowered.complete);
+  assert(lowered.hlsl.find("discard") == std::string::npos);
+  assert(lowered.hlsl.find("xenon_alpha_to_mask(e[0]") == std::string::npos);
+  assert(lowered.hlsl.find("e[61]") == std::string::npos);
+  assert(lowered.hlsl.find("SV_Target") == std::string::npos);
+  assert(lowered.hlsl.find("output.coverage = 0xFFFFFFFFu;") != std::string::npos);
+  assert(lowered.hlsl.find("float xenon_depth = input.position.z") != std::string::npos);
+  assert(lowered.hlsl.find("xenon_depth *= 2.0;") != std::string::npos);
+  assert(lowered.hlsl.find("xenon_quantize_float20e4(xenon_depth, true) * 0.5;") !=
+         std::string::npos);
+  assert(lowered.hlsl.find("input.sample_index == 0xFFFFFFFFu") != std::string::npos);
+  assert(lowered.hlsl.find("#define XENON_MEMORY_RW") == std::string::npos);
+  // The inputs link as a guest pixel shader's do.
+  assert(lowered.hlsl.find("float4 i15 : TEXCOORD15;") != std::string::npos);
+  assert(lowered.hlsl.find("float depth : SV_Depth;") != std::string::npos);
+
+  // Native depth: the rasterized depth needs no export.
+  ShaderLoweringOptions native{};
+  native.depth_only_pass = true;
+  const auto plain = HlslShaderLowerer::lower(make_pixel_shader(false), native);
+  assert(plain.complete);
+  assert(plain.hlsl.find("SV_Depth") == std::string::npos);
+  assert(plain.hlsl.find("discard") == std::string::npos);
+
+  // The guest program is not executed, so one that cannot be lowered does
+  // not stop the pass.
+  auto incomplete = make_pixel_shader(false);
+  incomplete.complete = false;
+  assert(HlslShaderLowerer::lower(incomplete, native).complete);
+  assert(!HlslShaderLowerer::lower(incomplete).complete);
+
+  // Without the option the alpha test stays in the translated shader.
+  auto color = make_pixel_shader(false);
+  color.reflection.exports = {0};
+  assert(HlslShaderLowerer::lower(color).hlsl.find("discard") != std::string::npos);
+}
+
 void test_memexport_gpu_write_lowering() {
   using namespace xenon::gpu;
   const auto lowered = HlslShaderLowerer::lower(make_memexport_vertex_shader());
@@ -400,6 +451,7 @@ int main() {
   test_implicit_float20_depth_variant();
   test_float20_truncation_variant();
   test_exported_depth_float20_variant();
+  test_depth_only_pass_skips_the_guest_program();
   test_memexport_gpu_write_lowering();
   test_non_memexport_guest_memory_stays_read_only();
   test_forced_writable_guest_memory_variant();
