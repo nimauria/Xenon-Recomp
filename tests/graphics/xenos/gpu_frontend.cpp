@@ -99,6 +99,15 @@ void write_words(AddressSpace& memory, std::uint32_t base,
   }
 }
 
+void write_words(AddressSpace& memory, std::uint32_t base,
+                 const std::vector<std::uint32_t>& words) {
+  std::uint32_t address = base;
+  for (auto word : words) {
+    store_be32(memory, address, word);
+    address += 4;
+  }
+}
+
 constexpr std::uint32_t make_draw_initiator(
     PrimitiveType primitive, DrawSource source, std::uint32_t index_count,
     IndexFormat format = IndexFormat::UInt16,
@@ -1239,6 +1248,189 @@ class EventRecordingBackend final : public xenon::gpu::Backend {
   std::uint32_t fence_;
 };
 
+// GPU publication fault injection. Each draw "queues a resolve" whose bytes
+// land in guest memory only when publish_gpu_writes() succeeds; the injected
+// fault makes that fail the way a real backend can: a readback that fails, a
+// queue submission that fails (the device is lost with readbacks queued), a
+// publication that throws on the backend thread, or a non-waiting publication
+// at the end of a drain that fails.
+enum class PublicationFault { None, ReadbackWait, ReadbackNoWait, QueueSubmission, PublishThrows };
+
+class FaultInjectingBackend final : public xenon::gpu::Backend {
+ public:
+  FaultInjectingBackend(AddressSpace& memory, std::uint32_t resolve_target, PublicationFault fault)
+      : memory_(memory), resolve_target_(resolve_target), fault_(fault) {}
+  void begin_submission(AddressSpace&, xenon::gpu::Edram&) override {}
+  void consume(const xenon::gpu::ir::Command& command) override {
+    if (!std::holds_alternative<xenon::gpu::ir::DrawPacket>(command)) return;
+    ++draws;
+    pending_resolve_ = draws;
+  }
+  void end_submission() override { flush(); }
+  void end_submission_deferred() override { flush(); }
+  bool publish_gpu_writes(bool wait) override {
+    if (pending_resolve_ == 0u) return true;  // nothing queued: a valid no-op
+    switch (fault_) {
+      case PublicationFault::None: break;
+      case PublicationFault::ReadbackWait:
+        if (wait) return fail("injected resolve readback failure");
+        return true;  // still in flight; nothing finished to write out
+      case PublicationFault::ReadbackNoWait:
+        return fail("injected readback map failure");
+      case PublicationFault::QueueSubmission:
+        if (lost_) return fail("injected queue submission failure (device lost)");
+        break;
+      case PublicationFault::PublishThrows:
+        throw std::runtime_error("injected exception while publishing");
+    }
+    store_be32(memory_, resolve_target_, pending_resolve_);
+    pending_resolve_ = 0u;
+    return true;
+  }
+  bool make_guest_memory_cpu_visible(std::uint32_t, std::uint32_t) override { return true; }
+  bool make_edram_canonical() override { return true; }
+  bool invalidate_edram_native_state() override { return true; }
+  xenon::gpu::PresentStatus present(const xenon::gpu::PresentationFrame&) override {
+    return xenon::gpu::PresentStatus::NotConfigured;
+  }
+  bool resize_presentation(std::uint32_t, std::uint32_t) override { return false; }
+  bool presentation_ready() const noexcept override { return false; }
+  std::string last_error() const override { return error_; }
+
+  std::atomic<std::uint32_t> draws{0};
+
+ private:
+  void flush() {
+    if (fault_ == PublicationFault::QueueSubmission && pending_resolve_ != 0u) lost_ = true;
+  }
+  bool fail(const char* message) {
+    error_ = message;
+    return false;
+  }
+  AddressSpace& memory_;
+  std::uint32_t resolve_target_;
+  PublicationFault fault_;
+  std::uint32_t pending_resolve_{0};
+  bool lost_{false};
+  std::string error_{};
+};
+
+// Acceptance: no guest-visible completion may imply GPU memory publication
+// that did not happen. Draws (each queuing a resolve) are followed by a fence
+// write, an interrupt, more draws and a second fence. When publication fails,
+// the fence that follows must never become visible, the interrupt must not be
+// raised, the read pointer must not advance past the fault, the fault must be
+// reported, and later drains must consume nothing.
+void test_gpu_publication_fault(bool backend_thread, PublicationFault fault,
+                                std::uint32_t draws_before_fence) {
+  AddressSpace memory;
+  assert(memory.initialize());
+  xenon::gpu::GraphicsSystem graphics(memory);
+  constexpr std::uint32_t ring = 0x0100C000;
+  constexpr std::uint32_t fence = 0x0121C000;
+  constexpr std::uint32_t resolved = 0x0121C010;
+  store_be32(memory, fence, 0u);
+  store_be32(memory, resolved, 0u);
+  FaultInjectingBackend backend(memory, resolved, fault);
+  int interrupts = 0;
+  bool fence_without_resolve = false;
+  graphics.set_interrupt_callback([&](std::uint32_t) {
+    ++interrupts;
+    if (load_physical_be32(memory, fence) != 0u && load_physical_be32(memory, resolved) == 0u)
+      fence_without_resolve = true;
+  });
+  if (backend_thread) graphics.start_backend_thread();
+
+  const auto swap = static_cast<std::uint32_t>(Endian::Swap8In32);
+  std::vector<std::uint32_t> words;
+  const auto draw = [&] {
+    words.insert(words.end(), {make_packet_type3(Type3Opcode::DrawIndx2, 1),
+                               make_draw_initiator(PrimitiveType::TriangleList,
+                                                   DrawSource::AutoIndex, 3)});
+  };
+  const auto fence_write = [&](std::uint32_t value) {
+    words.insert(words.end(), {make_packet_type3(Type3Opcode::EventWriteShaderDone, 3),
+                               0x00000006u, fence | swap, value});
+  };
+  for (std::uint32_t i = 0; i < draws_before_fence; ++i) draw();
+  if (fault != PublicationFault::ReadbackNoWait) {
+    fence_write(1u);
+    words.insert(words.end(), {make_packet_type3(Type3Opcode::Interrupt, 1), 1u << 2u});
+    draw();
+    fence_write(2u);
+  }
+  write_words(memory, ring, words);
+  const auto count = static_cast<std::uint32_t>(words.size());
+  const auto next = graphics.submit_ring(backend, ring, 1024, 0, count);
+  // Whatever was left running has finished (and published, or faulted).
+  graphics.run_backend_task([] {});
+
+  if (fault == PublicationFault::None) {
+    assert(next == count);
+    assert(!graphics.gpu_faulted() && graphics.gpu_fault().empty());
+    assert(load_physical_be32(memory, fence) == 2u);
+    assert(load_physical_be32(memory, resolved) == draws_before_fence + 1u);
+    assert(interrupts == 1 && !fence_without_resolve);
+    graphics.stop_backend_thread();
+    return;
+  }
+
+  assert(graphics.gpu_faulted() && "the publication failure is reported");
+  assert(!graphics.gpu_fault().empty());
+  assert(!fence_without_resolve);
+  if (fault == PublicationFault::ReadbackNoWait) {
+    // The drain itself had no effect to withhold; the fault surfaces at its
+    // end and the next drain - a fence behind further work - consumes nothing.
+    assert(next == count);
+    std::vector<std::uint32_t> more;
+    more.insert(more.end(), {make_packet_type3(Type3Opcode::DrawIndx2, 1),
+                             make_draw_initiator(PrimitiveType::TriangleList,
+                                                 DrawSource::AutoIndex, 3),
+                             make_packet_type3(Type3Opcode::EventWriteShaderDone, 3),
+                             0x00000006u, fence | swap, 9u});
+    write_words(memory, ring + count * 4u, more);
+    const auto draws_before = backend.draws.load();
+    const auto end = count + static_cast<std::uint32_t>(more.size());
+    assert(graphics.submit_ring(backend, ring, 1024, count, end) == count);
+    graphics.run_backend_task([] {});
+    assert(backend.draws.load() == draws_before && "a faulted GPU consumes nothing");
+    assert(load_physical_be32(memory, fence) == 0u);
+    graphics.stop_backend_thread();
+    return;
+  }
+  // The fence after the failed publication never reached the guest; neither
+  // did the interrupt, the second fence, or anything decoded after the fault.
+  assert(load_physical_be32(memory, fence) == 0u);
+  assert(load_physical_be32(memory, resolved) == 0u);
+  assert(interrupts == 0);
+  assert(next == 0u && "the read pointer stays at the fault");
+  // Retrying the drain consumes nothing more and still withholds the fence.
+  const auto draws_before = backend.draws.load();
+  assert(graphics.submit_ring(backend, ring, 1024, 0, count) == 0u);
+  graphics.run_backend_task([] {});
+  assert(backend.draws.load() == draws_before);
+  assert(load_physical_be32(memory, fence) == 0u && interrupts == 0);
+  graphics.stop_backend_thread();
+  // A reset (new session state) clears the fault.
+  graphics.reset();
+  assert(!graphics.gpu_faulted());
+}
+
+void test_gpu_publication_faults_withhold_completion() {
+  for (const bool backend_thread : {false, true}) {
+    // 1 draw: the drain stays inline (barrier path); 12: it streams to the
+    // backend thread and the fence becomes a deferred write.
+    for (const std::uint32_t draws : {1u, 12u}) {
+      for (const auto fault : {PublicationFault::None, PublicationFault::ReadbackWait,
+                               PublicationFault::ReadbackNoWait, PublicationFault::QueueSubmission,
+                               PublicationFault::PublishThrows}) {
+        test_gpu_publication_fault(backend_thread, fault, draws);
+      }
+    }
+  }
+  std::cout << "  [ok] GPU publication faults withhold guest-visible completion\n";
+}
+
 std::vector<std::uint32_t> ordering_ring(std::uint32_t fence, std::uint32_t poll) {
   const auto swap = static_cast<std::uint32_t>(Endian::Swap8In32);
   std::vector<std::uint32_t> words;
@@ -1736,6 +1928,99 @@ void test_coher_status_host_wait_completes(AddressSpace& memory, CommandProcesso
                0x80000000u, 0x8u});
   cp.execute_buffer(commands, 6);
   assert(cp.statistics().coherency_syncs == syncs_before + 1u);
+}
+
+// WAIT_REG_MEM on COHER_STATUS_HOST completes the pending request (STATUS bit only)
+// and then evaluates the packet's own function / reference / mask against the
+// register as it now reads. A condition that does not hold must never be reported
+// as satisfied (it used to be: the poll returned without looking at the packet).
+void test_coher_status_host_wait_evaluates_condition(AddressSpace& memory,
+                                                     CommandProcessor& cp,
+                                                     RegisterFile& regs) {
+  constexpr std::uint32_t commands = 0x01006F00;
+  constexpr std::uint32_t kStatus = 0x0A31u;
+  constexpr std::uint32_t kMarker = 0x361u;
+  struct Outcome {
+    bool satisfied;
+    bool pending_cleared;
+    std::uint64_t syncs;
+    std::uint32_t register_after;
+  };
+  // arm: write `value` (hardware arms STATUS on every write); otherwise leave idle.
+  const auto run = [&](bool arm, std::uint32_t value, std::uint32_t function,
+                       std::uint32_t reference, std::uint32_t mask) {
+    regs.write(kStatus, arm ? 0u : value);
+    regs.write(kMarker, 0u);
+    std::vector<std::uint32_t> words;
+    if (arm) words.insert(words.end(), {make_packet_type0(kStatus, 1), value});
+    words.insert(words.end(), {make_packet_type3(Type3Opcode::WaitRegMem, 5), function,
+                               kStatus, reference, mask, 0x8u,
+                               make_packet_type1(kMarker, kMarker), 0xAA55AA55u, 0xAA55AA55u});
+    write_words(memory, commands, words);
+    const auto syncs_before = cp.statistics().coherency_syncs;
+    Outcome outcome{};
+    try {
+      cp.execute_buffer(commands, static_cast<std::uint32_t>(words.size()));
+      outcome.satisfied = regs.read(kMarker) == 0xAA55AA55u;
+    } catch (const std::runtime_error&) {
+      outcome.satisfied = false;  // safety poll limit: the wait never became true
+      assert(regs.read(kMarker) == 0u && "nothing past an unsatisfied wait executed");
+    }
+    outcome.register_after = regs.read(kStatus);
+    outcome.pending_cleared = (outcome.register_after & 0x80000000u) == 0u;
+    outcome.syncs = cp.statistics().coherency_syncs - syncs_before;
+    return outcome;
+  };
+
+  // AC6's wait: function EQUAL, reference 0, mask STATUS. Armed -> completes, one sync.
+  auto o = run(true, 0x03000000u, 0x3u, 0u, 0x80000000u);
+  assert(o.satisfied && o.pending_cleared && o.syncs == 1u);
+  assert(o.register_after == 0x03000000u && "only the STATUS bit is cleared");
+  // Nothing pending: satisfied by the idle value, no coherency sync counted.
+  o = run(false, 0x00000001u, 0x3u, 0u, 0x80000000u);
+  assert(o.satisfied && o.syncs == 0u);
+
+  // Waiting for STATUS to be SET can never hold once the request is serviced.
+  o = run(true, 0u, 0x3u, 0x80000000u, 0x80000000u);
+  assert(!o.satisfied && o.pending_cleared && o.syncs == 1u);
+  o = run(false, 0u, 0x3u, 0x80000000u, 0x80000000u);
+  assert(!o.satisfied && o.syncs == 0u);
+
+  // Every comparison function against the completed register value 0x00000005.
+  // function: 0 never, 1 <, 2 <=, 3 ==, 4 !=, 5 >=, 6 >, 7 always (masked value
+  // compared with the reference). Reference 5 / 4 / 6 probe each side.
+  struct Case {
+    std::uint32_t function, reference, mask;
+    bool expect;
+  };
+  const Case cases[] = {
+      {0u, 5u, 0xFFu, false}, {0u, 0u, 0u, false},
+      {1u, 6u, 0xFFu, true},  {1u, 5u, 0xFFu, false}, {1u, 4u, 0xFFu, false},
+      {2u, 5u, 0xFFu, true},  {2u, 6u, 0xFFu, true},  {2u, 4u, 0xFFu, false},
+      {3u, 5u, 0xFFu, true},  {3u, 4u, 0xFFu, false},
+      {4u, 4u, 0xFFu, true},  {4u, 5u, 0xFFu, false},
+      {5u, 5u, 0xFFu, true},  {5u, 4u, 0xFFu, true},  {5u, 6u, 0xFFu, false},
+      {6u, 4u, 0xFFu, true},  {6u, 5u, 0xFFu, false}, {6u, 6u, 0xFFu, false},
+      {7u, 0xFFFFu, 0xFFu, true},
+      // Masks: 0x5 & 0x4 = 4, & 0x1 = 1, & 0 = 0.
+      {3u, 4u, 0x4u, true},   {3u, 5u, 0x4u, false},  {3u, 1u, 0x1u, true},
+      {3u, 0u, 0x2u, true},   {3u, 1u, 0x2u, false},
+      {5u, 1u, 0x1u, true},   {1u, 1u, 0x0u, true},   {1u, 0u, 0x0u, false},
+      {1u, 1u, 0x2u, true},
+  };
+  for (const bool arm : {true, false}) {
+    for (const Case& c : cases) {
+      o = run(arm, 0x5u, c.function, c.reference, c.mask);
+      assert(o.satisfied == c.expect && "WAIT_REG_MEM comparison on COHER_STATUS_HOST");
+      assert(o.pending_cleared && o.register_after == 0x5u);
+      assert(o.syncs == (arm ? 1u : 0u));
+    }
+  }
+  // The 31-bit-set reference value with the STATUS mask: reference compared AFTER
+  // masking, so a reference with bits outside the mask can never match.
+  o = run(true, 0u, 0x3u, 0x80000001u, 0x80000000u);
+  assert(!o.satisfied);
+  regs.write(kStatus, 0u);
 }
 
 // Regression (Ace Combat 6): the title writes SCRATCH_REG1 from the command stream and
@@ -2589,11 +2874,13 @@ int main() {
     test_deferred_writes_reach_frontend_reads(backend_thread);
   }
   test_backend_thread_streams_draws_while_decoding();
+  test_gpu_publication_faults_withhold_completion();
   test_short_drains_execute_without_a_hand_off();
   test_pipelined_drains_publish_after_their_work();
   test_ring_waits_for_a_packet_past_the_write_pointer(memory, cp, regs);
   test_ring_wait_stall_resumes(memory, cp, regs);
   test_coher_status_host_wait_completes(memory, cp, regs);
+  test_coher_status_host_wait_evaluates_condition(memory, cp, regs);
   test_scratch_register_writeback_satisfies_memory_wait(memory, cp, regs);
   test_ring_wait_stall_inside_indirect_buffer_resumes(memory, cp, regs, stream);
   test_draw_ir(memory, cp, regs, stream);

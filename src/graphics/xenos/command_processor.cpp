@@ -875,24 +875,51 @@ void CommandProcessor::execute_wait_reg_mem(
   // completes the coherency request it reports (below), and nothing the GPU
   // wrote is observed through it. AC6 polls it after every resolve, so
   // treating it as a barrier waited for each resolve's readback.
-  if (memory_source || payload[1] != kCoherStatusHostRegister)
+  const bool coherency_poll = !memory_source && payload[1] == kCoherStatusHostRegister;
+  if (!coherency_poll)
     before_guest_visible_effect(memory_source ? BarrierKind::Wait : BarrierKind::WaitRegister);
   // Polling COHER_STATUS_HOST is how a title waits for a host-memory coherency
   // request it queued (texture/vertex cache invalidation over a range). The
-  // command processor completes the request itself as part of the poll and the
-  // wait is satisfied. It is not a sync point: what the CPU wrote before
-  // queueing the request was written before the ring work carrying it was
-  // published, and the sync point that work started from already covers it.
-  // The hardware completes the request microseconds after the preceding
+  // command processor completes the request itself as part of the poll: the
+  // STATUS (pending) bit clears, every other bit of the register is untouched.
+  // The packet's own comparison is then evaluated against the register as it now
+  // reads, exactly like any other register wait. When it holds (the AC6 case:
+  // "STATUS bit == 0"), the wait is satisfied without a sync point: what the CPU
+  // wrote before queueing the request was written before the ring work carrying
+  // it was published, and the sync point that work started from already covers
+  // it. The hardware completes the request microseconds after the preceding
   // sync point; taking "now" instead would expose writes the CPU made since,
-  // which the hardware never sees. The state transition (pending -> clear)
-  // is what the title observes.
-  if (!memory_source && payload[1] == kCoherStatusHostRegister) {
-    if ((registers_.read(kCoherStatusHostRegister) & kCoherStatusPending) != 0u) {
-      static_cast<void>(registers_.write(kCoherStatusHostRegister, 0u));
+  // which the hardware never sees. When it does not hold (a condition on bits
+  // the request does not clear, or on a value the title never produced), the
+  // wait is NOT reported as satisfied: it falls through to the ordinary poll /
+  // park path below, so an unsatisfiable wait is as visible as on any register.
+  const auto note_wait_resumed = [&](std::uint32_t value) {
+    if (wait_park_recorded_ && last_wait_stall_.memory == memory_source &&
+        last_wait_stall_.address == payload[1]) {
+      record_gpu_wait_event(logging::events::EventKind::GpuWaitResumed, payload[1], value);
+      wait_park_recorded_ = false;
+      const auto parked = static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now() - park_started_)
+              .count());
+      ++stats_.parks_resumed;
+      stats_.parked_ns += parked;
+      stats_.longest_park_ns = (std::max)(stats_.longest_park_ns, parked);
+    }
+  };
+  if (coherency_poll) {
+    const std::uint32_t status = registers_.read(kCoherStatusHostRegister);
+    if ((status & kCoherStatusPending) != 0u) {
+      static_cast<void>(
+          registers_.write(kCoherStatusHostRegister, status & ~kCoherStatusPending));
       ++stats_.coherency_syncs;
     }
-    return;
+    const std::uint32_t completed = registers_.read(kCoherStatusHostRegister);
+    ++stats_.wait_reg_mem_polls;
+    if (wait_condition_matches(wait_info, completed, payload[2], payload[3])) {
+      note_wait_resumed(completed);
+      return;
+    }
   }
   std::uint32_t last_value = 0u;
   for (std::uint32_t poll = 0; poll < (stall_on_unsatisfied_wait_ ? kStallableWaitPollIterations : kMaximumWaitPollIterations); ++poll) {
@@ -902,18 +929,7 @@ void CommandProcessor::execute_wait_reg_mem(
     last_value = value;
     ++stats_.wait_reg_mem_polls;
     if (wait_condition_matches(wait_info, value, payload[2], payload[3])) {
-      if (wait_park_recorded_ && last_wait_stall_.memory == memory_source &&
-          last_wait_stall_.address == payload[1]) {
-        record_gpu_wait_event(logging::events::EventKind::GpuWaitResumed, payload[1], value);
-        wait_park_recorded_ = false;
-        const auto parked = static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - park_started_)
-                .count());
-        ++stats_.parks_resumed;
-        stats_.parked_ns += parked;
-        stats_.longest_park_ns = (std::max)(stats_.longest_park_ns, parked);
-      }
+      note_wait_resumed(value);
       sync_point();
       return;
     }

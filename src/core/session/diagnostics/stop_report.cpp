@@ -331,6 +331,11 @@ void XenonSession::report_stop_diagnostics() {
                     << performance.resolve_operations << " (" << performance.failed_resolves
                     << " failed); last error: "
                     << (gpu_->last_error().empty() ? "none" : gpu_->last_error()) << std::endl;
+          if (graphics_system_ && graphics_system_->gpu_faulted()) {
+            std::cout << "[XenonSession] GPU FAULT: " << graphics_system_->gpu_fault()
+                      << " (guest-visible effects withheld: "
+                      << graphics_system_->suppressed_guest_effects() << ")" << std::endl;
+          }
           for (const auto& reason : gpu_->failure_reasons()) {
             std::cout << "[XenonSession]   " << (reason.resolve ? "resolve" : "draw")
                       << " failed x" << reason.count << ": " << reason.message << std::endl;

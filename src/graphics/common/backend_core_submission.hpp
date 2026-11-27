@@ -94,8 +94,18 @@ bool BackendCore<Derived, Api>::make_guest_memory_cpu_visible(
 
 template <typename Derived, typename Api>
 bool BackendCore<Derived, Api>::publish_gpu_writes(bool wait) {
-  if (!ready || !memory) return true;
+  // No guest memory bound: no resolve can have been queued (valid no-op).
+  if (!memory) return true;
   if (!mirror.cpu_visibility_pending()) return true;
+  if (!ready) {
+    // The backend failed (a queue submission or device loss) with resolve
+    // readbacks still queued. Their GPU values will never arrive: report
+    // failure rather than "published", and do not wait for a fence that may
+    // never signal.
+    const auto cause = error.empty() ? std::string("backend is no longer ready") : error;
+    error = named("GPU writes queued for guest memory cannot be published: " + cause);
+    return false;
+  }
   if (!mirror.complete_cpu_visibility(wait)) {
     error = named(mirror.error());
     return false;

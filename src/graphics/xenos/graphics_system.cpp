@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <limits>
 #include <unordered_map>
@@ -469,6 +470,50 @@ void GraphicsSystem::reset() {
   command_processor_.reset();
   edram_.reset();
   temporal_.reset();
+  {
+    std::scoped_lock lock(gpu_fault_mutex_);
+    gpu_fault_.clear();
+  }
+  gpu_faulted_.store(false, std::memory_order_release);
+}
+
+std::string GraphicsSystem::gpu_fault() const {
+  std::scoped_lock lock(gpu_fault_mutex_);
+  return gpu_fault_;
+}
+
+void GraphicsSystem::record_gpu_fault(std::string message) {
+  std::string text;
+  {
+    std::scoped_lock lock(gpu_fault_mutex_);
+    if (gpu_faulted_.load(std::memory_order_relaxed)) return;
+    gpu_fault_ = message.empty() ? std::string("GPU write publication failed") : std::move(message);
+    text = gpu_fault_;
+    gpu_faulted_.store(true, std::memory_order_release);
+  }
+  logging::Logger::instance().log(
+      logging::Level::Error, "gpu",
+      "GPU fault: " + text +
+          " - no further fence, memory write, interrupt or flip reaches the guest");
+}
+
+bool GraphicsSystem::publish_or_fault(Backend& backend, bool wait) {
+  if (gpu_faulted()) return false;
+  // Contained here, on whichever thread runs it: a publication that throws is
+  // as unpublished as one that reports failure.
+  try {
+    if (backend.publish_gpu_writes(wait)) return true;
+  } catch (const std::exception& ex) {
+    record_gpu_fault(std::string("publishing GPU writes threw: ") + ex.what());
+    return false;
+  } catch (...) {
+    record_gpu_fault("publishing GPU writes threw a non-standard exception");
+    return false;
+  }
+  const auto error = backend.last_error();
+  record_gpu_fault("resolve readback could not be published: " +
+                   (error.empty() ? std::string("unspecified backend failure") : error));
+  return false;
 }
 
 void GraphicsSystem::submit_buffer(std::uint32_t physical_address,
@@ -521,18 +566,27 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
   // pointer (write_guest_after_work()), and the next drain's barriers.
   drain_streaming_ = false;
   drain_first_draw_ = command_processor_.draw_count();
+  // A faulted GPU is hung: it consumes nothing more, so the guest's read
+  // pointer stays where the fault left it and nothing after it completes.
+  if (gpu_faulted()) {
+    report_backend_errors();
+    return read_index;
+  }
   command_processor_.set_guest_visible_barrier([this, &backend] {
     // Which kind of effect held the frontend, and for how long
     // (perf_frame.log "barriers").
     const bool held = executor_.running() && !executor_.idle();
     const auto started = std::chrono::steady_clock::now();
     note_hold(perf::Counter::HoldsBarrier);
-    run_ir_then(backend, /*all=*/false, /*submit=*/false, [&backend] {
-      if (!backend.publish_gpu_writes(/*wait=*/true)) {
-        logging::Logger::instance().log(logging::Level::Error, "gpu",
-                                        "resolve readback failed: " + backend.last_error());
-      }
-    });
+    // The effect after this barrier tells the guest the GPU passed the work
+    // before it. If that work's GPU writes could not be published, it must
+    // not happen: the barrier fails the drain instead (submit_ring()).
+    bool published = false;
+    run_ir_then(backend, /*all=*/false, /*submit=*/false,
+                [this, &backend, &published] { published = publish_or_fault(backend, true); });
+    if (!published && !gpu_faulted())
+      record_gpu_fault("publishing GPU writes did not complete: " + executor_.take_error());
+    if (gpu_faulted()) throw GpuFault(gpu_fault());
     if (!held) return;
     using Kind = CommandProcessor::BarrierKind;
     const auto kind = command_processor_.last_barrier_kind();
@@ -577,9 +631,11 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
         [this, &backend](std::uint32_t address, std::vector<std::byte> bytes,
                          bool skip_if_unchanged) {
           auto write = [this, &backend, address, bytes, skip_if_unchanged] {
-            if (!backend.publish_gpu_writes(/*wait=*/true)) {
-              logging::Logger::instance().log(logging::Level::Error, "gpu",
-                                              "resolve readback failed: " + backend.last_error());
+            // A fence or memory write after work whose GPU writes could not
+            // be published would claim results that never reached memory.
+            if (!publish_or_fault(backend, /*wait=*/true)) {
+              suppressed_guest_effects_.fetch_add(1u, std::memory_order_relaxed);
+              return;
             }
             make_guest_write(address, bytes, skip_if_unchanged);
           };
@@ -597,6 +653,7 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
               }
             }
             run_ir_then(backend, /*all=*/false, /*submit=*/false, write);
+            if (gpu_faulted()) throw GpuFault(gpu_fault());
             return;
           }
           if (command_processor_.draw_count() != draws_at_last_execute_)
@@ -657,8 +714,18 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
   }
   if (frame_capture_ && !frame_capture_->started)
     begin_frame_capture(backend, physical_address, capacity_dwords, read_index);
-  const auto next_read_index =
-      command_processor_.execute_ring(physical_address, capacity_dwords, read_index, write_index);
+  std::uint32_t next_read_index = read_index;
+  try {
+    next_read_index =
+        command_processor_.execute_ring(physical_address, capacity_dwords, read_index, write_index);
+  } catch (const GpuFault&) {
+    // A barrier found GPU writes that could not be published. The GPU is
+    // hung at that point: nothing decoded after it is played, the guest's
+    // read pointer does not move, and the fault is reported (gpu_fault()).
+    stream_.clear();
+    report_backend_errors();
+    return read_index;
+  }
   // A short drain with the backend idle finishes here, without a hand-off;
   // readbacks the GPU has already finished land now, without waiting.
   //
@@ -669,11 +736,8 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
   // (D3D's resolve and clear rectangles, DrawPrimitiveUP vertices): then
   // with write_guest_after_work(), so the guest reuses that memory only once
   // the draw has read it (CommandProcessor::drain_reads_command_memory()).
-  const auto publish = [&backend] {
-    if (!backend.publish_gpu_writes(/*wait=*/false)) {
-      logging::Logger::instance().log(logging::Level::Error, "gpu",
-                                      "resolve readback failed: " + backend.last_error());
-    }
+  const auto publish = [this, &backend] {
+    static_cast<void>(publish_or_fault(backend, /*wait=*/false));
   };
   if (pipelined_drains() && (drain_streaming_ || !executor_.idle())) {
     execute_ir(backend, /*submit=*/true);
@@ -791,10 +855,20 @@ void GraphicsSystem::run_ir_then(Backend& backend, bool all, bool submit,
   }
   // Behind everything handed over, and waited for: on this thread when the
   // backend is idle, so a drain that never streamed costs no hand-off.
+  // `then` runs even when consuming threw: it is what publishes the GPU's
+  // writes before a guest-visible effect, and skipping it let the effect
+  // claim writes that were never published. The failure is rethrown after.
   executor_.run([&] {
-    if (!commands.empty() || submit)
-      consume_commands(backend, commands, submit, /*observe_temporal=*/false);
+    std::exception_ptr failure;
+    if (!commands.empty() || submit) {
+      try {
+        consume_commands(backend, commands, submit, /*observe_temporal=*/false);
+      } catch (...) {
+        failure = std::current_exception();
+      }
+    }
     if (then) then();
+    if (failure) std::rethrow_exception(failure);
   });
   command_buffers_.release(std::move(commands));
 }
@@ -842,6 +916,10 @@ bool GraphicsSystem::write_guest_ahead_of_work(std::uint32_t address,
 
 void GraphicsSystem::make_guest_write(std::uint32_t address, std::span<const std::byte> bytes,
                                       bool skip_if_unchanged) {
+  if (gpu_faulted()) {
+    suppressed_guest_effects_.fetch_add(1u, std::memory_order_relaxed);
+    return;
+  }
   if (skip_if_unchanged) {
     std::vector<std::byte> current(bytes.size());
     const bool unchanged = memory_.copy_physical_range(address, current) &&

@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
 #include <deque>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -186,6 +189,26 @@ class GraphicsSystem {
     return std::exchange(frame_capture_result_, std::nullopt);
   }
 
+  // GPU publication fault. Set when GPU-written guest memory (a resolve's
+  // readback) could not be published: Backend::publish_gpu_writes() failed,
+  // or a task publishing it threw. From then on the GPU behaves as a hung
+  // Xenos: no further fence, memory write, interrupt or flip reaches the guest
+  // (each would claim the GPU passed work whose results never landed) and
+  // submit_ring() consumes nothing more. Sticky until reset(). Any thread.
+  [[nodiscard]] bool gpu_faulted() const noexcept {
+    return gpu_faulted_.load(std::memory_order_acquire);
+  }
+  [[nodiscard]] std::string gpu_fault() const;
+  // Guest-visible effects withheld because of the fault (fences, writes).
+  [[nodiscard]] std::uint64_t suppressed_guest_effects() const noexcept {
+    return suppressed_guest_effects_.load(std::memory_order_relaxed);
+  }
+  // Thrown out of the command processor's guest-visible barrier once the GPU
+  // has faulted; submit_ring() contains it.
+  struct GpuFault final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+  };
+
  private:
   memory::AddressSpace& memory_;
   RegisterFile registers_{};
@@ -231,6 +254,15 @@ class GraphicsSystem {
   void consume_commands(Backend& backend, const std::vector<ir::Command>& commands,
                         bool submit, bool observe_temporal);
   void report_backend_errors();
+  // Records the first GPU publication fault (see gpu_faulted()). Any thread.
+  void record_gpu_fault(std::string message);
+  // Publishes queued GPU writes (Backend::publish_gpu_writes) and records a
+  // fault when that fails. Returns whether guest memory now holds them.
+  bool publish_or_fault(Backend& backend, bool wait);
+  std::atomic<bool> gpu_faulted_{false};
+  std::atomic<std::uint64_t> suppressed_guest_effects_{0};
+  mutable std::mutex gpu_fault_mutex_{};
+  std::string gpu_fault_{};
   // Counts a frontend wait for a busy backend under `cause` (perf_frame.log).
   void note_hold(perf::Counter cause);
   [[nodiscard]] bool replay_portable_capture_now(Backend& backend,
