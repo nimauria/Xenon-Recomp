@@ -119,3 +119,11 @@ xenon_stage_runtime_dependencies(xenon_runtime_host)
 
 install(TARGETS xenon_runtime_host RUNTIME DESTINATION bin)
 xenon_install_runtime_dependencies(bin "share/licenses/Xenon")
+# The runtime menu embeds Roboto (Apache-2.0) and rasterises it with
+# stb_truetype (MIT/public domain, license at the end of the header); both
+# license texts ship with every package (THIRD_PARTY_NOTICES.md).
+install(FILES "${XENON_SOURCE_DIR}/third_party/fonts/roboto/LICENSE-Apache-2.0.txt"
+              "${XENON_SOURCE_DIR}/third_party/fonts/roboto/README.txt"
+        DESTINATION "share/licenses/Xenon/roboto")
+install(FILES "${XENON_SOURCE_DIR}/third_party/stb/README.txt"
+        DESTINATION "share/licenses/Xenon/stb_truetype")

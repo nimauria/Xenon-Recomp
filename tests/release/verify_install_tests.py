@@ -23,7 +23,8 @@ class VerifyInstallTests(unittest.TestCase):
         (licenses / "LICENSE").write_text("MIT")
         (licenses / "THIRD_PARTY_NOTICES.md").write_text("notices")
         (licenses / "THIRD_PARTY_SOURCE_OFFER.md").write_text("source offer")
-        for name in ("xenia-ffmpeg", "dxc", "vulkan-loader", "vulkan-headers", "sdl3", "qt6"):
+        for name in ("xenia-ffmpeg", "dxc", "vulkan-loader", "vulkan-headers", "sdl3", "qt6",
+                     "roboto", "stb_truetype"):
             directory = licenses / name
             directory.mkdir(parents=True)
             (directory / "LICENSE.txt").write_text(name)
@@ -63,6 +64,14 @@ class VerifyInstallTests(unittest.TestCase):
             (root / "share" / "licenses" / "Xenon" / "dxc" / "LICENSE.txt").unlink()
             missing = verify.verify_install(root, "windows")
             self.assertIn("third-party license material: dxc", missing)
+
+    def test_missing_menu_font_license_blocks_release(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._populate_common(root, "windows")
+            (root / "share" / "licenses" / "Xenon" / "roboto" / "LICENSE.txt").unlink()
+            missing = verify.verify_install(root, "windows")
+            self.assertIn("third-party license material: roboto", missing)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,43 @@ the SHA-256 of Microsoft's official DXC archive before installation. Public
 packages carry the required `dxcompiler` runtime and Microsoft's accompanying
 license/notice files.
 
+## Roboto (runtime menu font)
+
+The Xenon runtime menu embeds `Roboto-Medium.ttf` by Christian Robertson
+(Google), from `third_party/fonts/roboto/`, into `xenon_runtime_host`. Roboto is
+licensed under the Apache License, Version 2.0; the full license text is in
+`third_party/fonts/roboto/LICENSE-Apache-2.0.txt` and accompanies binary
+packages. The font file is unmodified. Source:
+<https://fonts.google.com/specimen/Roboto>.
+
+## stb_truetype
+
+`third_party/stb/stb_truetype.h` (v1.26, Sean Barrett, in the form distributed
+with Dear ImGui as `imstb_truetype.h`) rasterises the embedded menu font. It is
+dual-licensed as public domain (Unlicense) or MIT, at the user's choice; the
+license text is at the end of the header. Xenon uses it under the MIT
+alternative:
+
+    Copyright (c) 2017 Sean Barrett
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
 ## Microsoft runtime / Windows platform libraries
 
 Windows packages may include Microsoft redistributable compiler/UCRT runtime
