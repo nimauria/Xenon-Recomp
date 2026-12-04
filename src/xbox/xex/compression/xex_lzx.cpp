@@ -61,16 +61,15 @@ class BitReader {
   }
 
   // Discards any bits left over from a partially-consumed 16-bit input word,
-  // matching LZX's per-32KiB-chunk (and post block-header, for uncompressed
-  // blocks) realignment requirement.
+  // matching LZX's realignment at the end of every 32 KiB output frame.
   void align16() noexcept { bit_count_ -= (bit_count_ % 16); }
 
-  // For uncompressed blocks: after align16(), rewind byte_pos_ so raw byte
-  // reads resume exactly where the bit-buffer's unread words begin, then
-  // drop the buffer entirely (uncompressed data bypasses the bit machinery).
-  void flush_to_byte_boundary() noexcept {
-    align16();
-    byte_pos_ -= static_cast<std::size_t>(bit_count_ / 16) * 2u;
+  // For uncompressed blocks: the block header is followed by 1 to 16 padding
+  // bits (a whole word when the header already ends on a word boundary), then
+  // raw bytes. Moves to that boundary and drops the bit buffer.
+  void skip_to_raw_bytes() noexcept {
+    const std::size_t consumed = byte_pos_ * 8u - static_cast<std::size_t>(bit_count_);
+    byte_pos_ = (consumed / 16u + 1u) * 2u;
     bit_count_ = 0;
     buffer_ = 0;
   }
@@ -271,14 +270,11 @@ bool read_pretree_and_lengths(BitReader& reader, std::vector<std::uint8_t>& leng
       const auto extra = reader.read(1);
       auto run = 4u + extra;
       std::uint32_t second = 0;
-      if (!pretree.decode(reader, second)) return false;
-      // "Same delta" run: every covered slot is shifted by the same delta
-      // symbol, applied against that slot's own previous length - not
-      // forced to a single shared resulting value.
-      while (run-- > 0u && i < end) {
-        lengths[i] = apply_delta(lengths[i], second);
-        ++i;
-      }
+      if (!pretree.decode(reader, second) || second > 16u) return false;
+      // Run of one length: the delta applies to the first covered slot's
+      // previous length, and every covered slot takes that result.
+      const auto shared = apply_delta(lengths[i], second);
+      while (run-- > 0u && i < end) lengths[i++] = shared;
     } else {
       lengths[i] = apply_delta(lengths[i], symbol);
       ++i;
@@ -286,6 +282,34 @@ bool read_pretree_and_lengths(BitReader& reader, std::vector<std::uint8_t>& leng
     if (reader.out_of_data()) return false;
   }
   return true;
+}
+
+// Undoes the compressor's x86 CALL translation, which the stream header can
+// request. It works per 32 KiB frame on the finished output (the match window
+// holds the untranslated bytes) and leaves each frame's last ten bytes alone.
+void undo_call_translation(std::span<std::byte> output, std::int32_t translation_size) {
+  constexpr std::size_t kTranslatedLimit = std::size_t{1} << 30;
+  for (std::size_t frame = 0; frame < output.size() && frame < kTranslatedLimit; frame += kChunkSize) {
+    const auto length = std::min<std::size_t>(kChunkSize, output.size() - frame);
+    if (length <= 10u) continue;
+    for (std::size_t i = 0; i < length - 10u;) {
+      const auto at = frame + i;
+      if (output[at] != std::byte{0xE8}) {
+        ++i;
+        continue;
+      }
+      std::uint32_t raw = 0;
+      for (int b = 0; b < 4; ++b) raw |= std::to_integer<std::uint32_t>(output[at + 1u + b]) << (8 * b);
+      const auto value = static_cast<std::int32_t>(raw);
+      const auto position = static_cast<std::int32_t>(at);
+      if (value >= -position && value < translation_size) {
+        const auto displacement =
+            static_cast<std::uint32_t>(value >= 0 ? value - position : value + translation_size);
+        for (int b = 0; b < 4; ++b) output[at + 1u + b] = static_cast<std::byte>(displacement >> (8 * b));
+      }
+      i += 5u;
+    }
+  }
 }
 
 std::uint32_t delta_read_be32(std::span<const std::byte> bytes, std::size_t offset) {
@@ -332,10 +356,13 @@ DecodeResult decode(std::span<const std::byte> compressed, std::uint32_t window_
                              std::uint32_t length) -> bool {
     for (std::uint32_t i = 0; i < length; ++i) {
       const std::size_t absolute = reference.size() + dest_pos + i;
-      if (absolute < distance) return false;  // Distance reaches before all history.
-      const std::size_t source_absolute = absolute - distance;
       std::byte value{};
-      if (source_absolute < reference.size()) {
+      const bool before_history = absolute < distance;
+      const std::size_t source_absolute = before_history ? 0u : absolute - distance;
+      if (before_history) {
+        // LZXDELTA's window is zero in front of the reference data.
+        if (reference.empty() || distance > (1u << window_bits)) return false;
+      } else if (source_absolute < reference.size()) {
         value = reference[source_absolute];
       } else {
         const auto output_index = source_absolute - reference.size();
@@ -351,6 +378,14 @@ DecodeResult decode(std::span<const std::byte> compressed, std::uint32_t window_
   std::size_t out_pos = 0;
   std::size_t next_chunk_boundary = kChunkSize;
 
+  // The stream opens with one bit saying whether x86 CALL translation was
+  // applied, followed by the 32-bit translation size when it was.
+  std::int32_t translation_size = 0;
+  if (!output.empty() && reader.read(1) != 0u) {
+    const auto high = reader.read(16);
+    translation_size = static_cast<std::int32_t>((high << 16) | reader.read(16));
+  }
+
   while (out_pos < output.size()) {
     const auto block_type = reader.read(3);
     if (reader.out_of_data()) {
@@ -365,7 +400,7 @@ DecodeResult decode(std::span<const std::byte> compressed, std::uint32_t window_
 
     if (block_type == 3u) {
       // Uncompressed block.
-      reader.flush_to_byte_boundary();
+      reader.skip_to_raw_bytes();
       std::array<std::byte, 4> r0{}, r1{}, r2{};
       if (!reader.read_raw_bytes(r0) || !reader.read_raw_bytes(r1) || !reader.read_raw_bytes(r2)) {
         result.error = "LZX uncompressed block header is truncated.";
@@ -508,6 +543,7 @@ DecodeResult decode(std::span<const std::byte> compressed, std::uint32_t window_
     }
   }
 
+  if (translation_size > 0) undo_call_translation(output, translation_size);
   result.ok = true;
   return result;
 }
@@ -534,12 +570,10 @@ std::vector<std::byte> encode_uncompressed(std::span<const std::byte> input,
     bit_count += n;
     flush_word_if_ready();
   };
-  auto align16_write = [&] {
-    if (bit_count % 16 != 0) {
-      put_bits(0u, 16 - (bit_count % 16));
-    }
-  };
+  // 1 to 16 padding bits end a raw block's header.
+  auto pad_header = [&] { put_bits(0u, 16 - (bit_count % 16)); };
 
+  put_bits(0u, 1);  // stream header: no CALL translation
   std::size_t offset = 0;
   while (offset < input.size() || out.empty()) {
     const auto remaining = input.size() - offset;
@@ -548,7 +582,7 @@ std::vector<std::byte> encode_uncompressed(std::span<const std::byte> input,
     put_bits(3u, 3);                       // block type = uncompressed
     put_bits((block_size >> 16) & 0xFFu, 8);
     put_bits(block_size & 0xFFFFu, 16);
-    align16_write();
+    pad_header();
 
     const std::array<std::uint32_t, 3> r = {1u, 1u, 1u};
     for (const auto value : r) {
@@ -624,6 +658,7 @@ std::vector<std::byte> encode_literal_huffman_block(std::span<const std::byte> i
   const auto num_slots = num_position_slots_for_window(window_bits);
   const auto main_tree_size = kNumChars + num_slots * 8;
 
+  if (first_block) w.put_bits(0u, 1);                      // stream header: no CALL translation
   w.put_bits(aligned ? 2u : 1u, 3);                        // block type
   w.put_bits((static_cast<std::uint32_t>(input.size()) >> 16) & 0xFFu, 8);
   w.put_bits(static_cast<std::uint32_t>(input.size()) & 0xFFFFu, 16);

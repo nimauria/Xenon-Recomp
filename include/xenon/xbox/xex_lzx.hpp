@@ -2,7 +2,9 @@
 
 // Real LZX decompressor for XEX_COMPRESSION_NORMAL (and, with a reference
 // buffer supplied, the LZXDELTA variant XEXP title-update patches use for
-// XEX_COMPRESSION_DELTA). This is an original implementation written against
+// XEX_COMPRESSION_DELTA). It is checked against streams from Microsoft's own
+// cabinet compressor (tests/xbox/lzx_cabinet_vectors.hpp), not only against
+// the fixture encoders below. This is an original implementation written against
 // the published LZX bitstream format (as used by Microsoft Cabinet/WIM and
 // documented for interoperability in the [MS-PATCH] Open Specification,
 // "LZX DELTA Compression and Decompression") - it is not derived from any
@@ -36,8 +38,8 @@ struct DecodeResult {
 //
 // `reference` is the LZXDELTA "reference data" window: when non-empty, match
 // distances that reach past the start of the output-produced-so-far resolve
-// into the tail of `reference` instead of failing, exactly as the XEXP patch
-// format requires (title-update streams are compressed against the base XEX
+// into the tail of `reference` (and read zero in front of it, within the
+// window) instead of failing, exactly as the XEXP patch format requires (title-update streams are compressed against the base XEX
 // image as reference data). Pass an empty span for plain
 // XEX_COMPRESSION_NORMAL decoding.
 [[nodiscard]] DecodeResult decode(std::span<const std::byte> compressed,
