@@ -140,6 +140,10 @@ def inactive_reason(path: Path, targets: dict[str, dict], cache: dict[str, str])
         return "runtime host disabled"
     if text.startswith("tests/cpu/dynamic_fallback") and "xenon_memory" not in targets:
         return "dynamic fallback test requires memory"
+    if text == "tests/graphics/backends/queue_device_loss.cpp" and "xenon_graphics_d3d12" not in targets:
+        return "queue device-loss test requires D3D12"
+    if text == "tests/runtime_host/host_stack_tests.cpp" and not windows:
+        return "host stack reserve test is Windows-only"
     if text == "tests/xam/xam_net_socket_tests.cpp" and not windows:
         return "NetDll host socket implementation is Windows-only"
     return None
