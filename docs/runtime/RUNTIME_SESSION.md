@@ -147,8 +147,13 @@ update is never required.
 `xenon_runtime_host` (see `docs/runtime/RUNTIME_HOST.md`) is the production caller:
 it reads `session->content_graph()->selected_title_update` - the one
 deterministic selection `ContentManager::build_content_graph()` already made
-during `mount_content_graph()` - reads that file's bytes, and passes them
-into `load_game()`. It never rediscovers or re-selects an update itself;
+during `mount_content_graph()` - reads its patch with
+`filesystem::read_title_update_payload()`, and passes that into
+`load_game()`. The configured path (`titleUpdatePath`, or `xenon-prepare
+--title-update`) may name the downloaded package itself (a title-update STFS
+package holding `default.xexp`), a bare patch file, or, for the runtime, a
+folder of them. If a path is configured and no update for the game is found
+there, the launch fails. It never rediscovers or re-selects an update itself;
 Content Services remains the single owner of "which update is this launch
 using."
 

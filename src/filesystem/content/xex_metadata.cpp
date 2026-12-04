@@ -25,16 +25,6 @@ std::uint32_t read_be32(std::span<const std::byte> bytes, std::size_t offset) {
          std::to_integer<std::uint32_t>(bytes[offset + 3]);
 }
 
-XexVersion decode_version(std::uint32_t value) {
-  XexVersion result{};
-  result.value = value;
-  result.major = static_cast<std::uint8_t>(value & 0x0Fu);
-  result.minor = static_cast<std::uint8_t>((value >> 4u) & 0x0Fu);
-  result.build = static_cast<std::uint16_t>((value >> 8u) & 0xFFFFu);
-  result.qfe = static_cast<std::uint8_t>((value >> 24u) & 0xFFu);
-  return result;
-}
-
 bool range_valid(std::size_t offset, std::size_t length, std::size_t size) {
   return offset <= size && length <= size - offset;
 }
@@ -43,6 +33,16 @@ bool range_valid(std::size_t offset, std::size_t length, std::size_t size) {
 std::string XexVersion::to_string() const {
   return std::to_string(major) + "." + std::to_string(minor) + "." +
          std::to_string(build) + "." + std::to_string(qfe);
+}
+
+XexVersion decode_xex_version(std::uint32_t value) noexcept {
+  XexVersion result{};
+  result.value = value;
+  result.major = static_cast<std::uint8_t>(value & 0x0Fu);
+  result.minor = static_cast<std::uint8_t>((value >> 4u) & 0x0Fu);
+  result.build = static_cast<std::uint16_t>((value >> 8u) & 0xFFFFu);
+  result.qfe = static_cast<std::uint8_t>((value >> 24u) & 0xFFu);
+  return result;
 }
 
 std::string format_xbox_id(std::uint32_t value) {
@@ -93,8 +93,8 @@ FsError parse_xex_metadata(std::span<const std::byte> bytes,
       }
       XexExecutionInfo info{};
       info.media_id = read_be32(bytes, offset + 0x00);
-      info.version = decode_version(read_be32(bytes, offset + 0x04));
-      info.base_version = decode_version(read_be32(bytes, offset + 0x08));
+      info.version = decode_xex_version(read_be32(bytes, offset + 0x04));
+      info.base_version = decode_xex_version(read_be32(bytes, offset + 0x08));
       info.title_id = read_be32(bytes, offset + 0x0C);
       info.platform = std::to_integer<std::uint8_t>(bytes[offset + 0x10]);
       info.executable_table =

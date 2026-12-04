@@ -159,7 +159,9 @@ parameter) mutated.
 
 ## XEXP / title-update patching
 
-`apply_title_update(base_image, update_bytes, out_image, error)`:
+Updates are distributed as packages: `filesystem::read_title_update_payload()`
+returns the patch from a title-update STFS package (`default.xexp`) or from a
+patch file. `apply_title_update(base_image, update_bytes, out_image, error)`:
 
 1. Reads the patch file's own on-disk `module_flags` (is_patch/is_full_patch/
    is_delta_patch). A real update's header holds little else than its file format info

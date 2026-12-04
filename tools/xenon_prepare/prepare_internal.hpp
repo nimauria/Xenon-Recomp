@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "xenon/core/json.hpp"
+#include "xenon/filesystem/title_update_file.hpp"
 #include "xenon/filesystem/xex_metadata.hpp"
 #include "xenon/recomp/analysis_schema_json.hpp"
 #include "xenon/recomp/artifact_cache.hpp"
@@ -62,9 +63,6 @@ std::string lower_ascii(std::string value);
 std::int64_t now_epoch_ms();
 
 std::string default_target_arch();
-
-bool read_whole_host_file(const std::filesystem::path& path, std::vector<std::byte>& out,
-                          std::string& error);
 
 // Covers the hint set and the content of the hook sources implementing its
 // instruction hooks, so editing a hook rebuilds the module.

@@ -148,4 +148,63 @@ inline std::vector<std::byte> make_test_stfs(std::uint32_t title_id,
   return bytes;
 }
 
+// A title-update package (content type 0x000B0000) holding `patch` as the file
+// `name` at its root.
+inline std::vector<std::byte> make_test_title_update_stfs(std::uint32_t title_id, std::uint32_t media_id,
+                                                          const std::vector<std::byte>& patch,
+                                                          std::string_view name = "default.xexp") {
+  constexpr std::size_t kHeaderSize = 0xA000;
+  constexpr std::size_t kBlock = 0x1000;
+  constexpr std::uint32_t kEnd = 0x00FFFFFFu;
+  const auto blocks = static_cast<std::uint32_t>((patch.size() + kBlock - 1u) / kBlock);
+  assert(blocks >= 1u && blocks + 1u <= 0xAAu && name.size() <= 40u);
+
+  using namespace stfs_detail;
+  // Header, one hash table, the file table, then the patch.
+  std::vector<std::byte> bytes(kHeaderSize + (2u + blocks) * kBlock);
+  const std::size_t hashes = kHeaderSize;
+  const std::size_t table = kHeaderSize + kBlock;
+  const std::size_t data = table + kBlock;
+  bytes[0] = std::byte{'L'};
+  bytes[1] = std::byte{'I'};
+  bytes[2] = std::byte{'V'};
+  bytes[3] = std::byte{'E'};
+  write_be32(bytes, 0x340, static_cast<std::uint32_t>(kHeaderSize));
+  write_be32(bytes, 0x344, 0x000B0000u);  // Title update.
+  write_be32(bytes, 0x348, 2);
+  write_be64(bytes, 0x34C, patch.size());
+  write_be32(bytes, 0x354, media_id);
+  write_be32(bytes, 0x358, 1u);
+  write_be32(bytes, 0x35C, 1u);
+  write_be32(bytes, 0x360, title_id);
+
+  constexpr std::size_t kDescriptor = 0x379;
+  bytes[kDescriptor + 0] = std::byte{0x24};
+  bytes[kDescriptor + 1] = std::byte{1};
+  bytes[kDescriptor + 2] = std::byte{1};  // Read-only layout: one hash table.
+  write_le16(bytes, kDescriptor + 3, 1);
+  write_le24(bytes, kDescriptor + 5, 0);
+  write_be32(bytes, kDescriptor + 0x1C, 1u + blocks);
+  write_be32(bytes, 0x39D, 0);
+  write_be64(bytes, 0x3A1, patch.size());
+  write_be32(bytes, 0x3A9, 0);
+
+  // Block 0 is the file table; the patch runs through blocks 1..blocks.
+  write_be32(bytes, hashes + 0x14, kEnd);
+  for (std::uint32_t block = 1; block <= blocks; ++block) {
+    write_be32(bytes, hashes + block * 0x18 + 0x14, block == blocks ? kEnd : block + 1u);
+  }
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    bytes[table + i] = static_cast<std::byte>(static_cast<unsigned char>(name[i]));
+  }
+  bytes[table + 0x28] = static_cast<std::byte>(name.size());
+  write_le24(bytes, table + 0x29, blocks);
+  write_le24(bytes, table + 0x2C, blocks);
+  write_le24(bytes, table + 0x2F, 1);
+  write_be16(bytes, table + 0x32, 0xFFFFu);
+  write_be32(bytes, table + 0x34, static_cast<std::uint32_t>(patch.size()));
+  for (std::size_t i = 0; i < patch.size(); ++i) bytes[data + i] = patch[i];
+  return bytes;
+}
+
 }  // namespace xenon::test

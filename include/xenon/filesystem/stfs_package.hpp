@@ -33,6 +33,7 @@ enum class XboxContentType : std::uint32_t {
   Theme = 0x00030000,
   GameDemo = 0x00080000,
   GameTitle = 0x000A0000,
+  TitleUpdate = 0x000B0000,
   ArcadeTitle = 0x000D0000,
   CommunityGame = 0x02000000,
 };

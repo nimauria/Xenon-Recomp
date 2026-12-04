@@ -34,7 +34,9 @@ class TitleUpdateManager {
   // Initialize the manager
   void initialize();
 
-  // Identify title updates in a directory
+  // Identify title updates: the file `search_path` names, or those under that
+  // directory. Packages and patch files that state their title are found by a
+  // scan; a bare patch file naming none is accepted only when named itself.
   [[nodiscard]] std::vector<std::unique_ptr<TitleUpdateContent>>
   discover_title_updates(const std::filesystem::path& search_path,
                         std::uint32_t title_id) const;
@@ -49,10 +51,13 @@ class TitleUpdateManager {
       const std::vector<std::unique_ptr<TitleUpdateContent>>& candidates,
       const BaseGameContent& base_game) const;
 
-  // Load title update metadata from a file
+  // Load title update metadata from a package or patch file. `named_by_user`
+  // also accepts a patch that states no title, taking `expected_title_id` for
+  // it; applying it still checks it against the executable's signature.
   [[nodiscard]] std::optional<TitleUpdateContent> load_title_update(
       const std::filesystem::path& path,
-      std::uint32_t expected_title_id = 0) const;
+      std::uint32_t expected_title_id = 0,
+      bool named_by_user = false) const;
 
   // Compare title update versions
   [[nodiscard]] static bool is_newer_version(

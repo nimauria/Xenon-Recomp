@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
       if (!options.title_update.empty()) {
         status.report(Phase::ApplyingTitleUpdate, 5, "Applying selected title update");
         std::vector<std::byte> update_bytes;
-        if (!read_whole_host_file(options.title_update, update_bytes, error)) {
+        if (!xenon::filesystem::read_title_update_payload(options.title_update, update_bytes, error)) {
           status.report(Phase::Failed, 5, "Applying title update", error);
           std::cerr << "xenon-prepare: " << error << "\n";
           return 2;
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
       if (module.is_primary && !options.title_update.empty()) {
         status.report(Phase::ApplyingTitleUpdate, 5, "Applying selected title update");
         std::vector<std::byte> update_bytes;
-        if (!read_whole_host_file(options.title_update, update_bytes, module_error)) {
+        if (!xenon::filesystem::read_title_update_payload(options.title_update, update_bytes, module_error)) {
           fail_module(module_error);
           graph.modules.push_back(record);
           continue;

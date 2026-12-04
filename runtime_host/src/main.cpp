@@ -42,6 +42,7 @@
 #include "presentation_host.hpp"
 #include "status_writer.hpp"
 #include "xenon/core/session.hpp"
+#include "xenon/filesystem/title_update_file.hpp"
 #include "xenon/gpu/perf_stats.hpp"
 #include "xenon/logging/activity_trace.hpp"
 #include "xenon/logging/diagnostic_events.hpp"
@@ -233,12 +234,22 @@ int main(int argc, char** argv) {
   if (const auto* content_graph = session.content_graph();
       content_graph != nullptr && content_graph->has_title_update()) {
     const auto& update_path = content_graph->selected_title_update->source_path;
-    if (!read_host_file_bytes(update_path, title_update_bytes)) {
-      status.write_fatal("Could not read the selected title-update file: " + update_path.string(),
+    std::string update_error;
+    if (!xenon::filesystem::read_title_update_payload(update_path, title_update_bytes, update_error)) {
+      status.write_fatal("Could not read the selected title update: " + update_error,
                          xenon::runtime_host::LaunchFailureCategory::MissingRequiredContent);
       return 1;
     }
     std::cout << "[runtime_host] Selected title update: " << update_path.string() << std::endl;
+  }
+
+  // Headless runs may go on without content, but never without the update that
+  // was asked for: that would run a different executable.
+  if (!launch.title_update_path.empty() && title_update_bytes.empty()) {
+    const std::string message = "No title update for this game was found at " + launch.title_update_path;
+    std::cerr << "[runtime_host] " << message << std::endl;
+    status.write_fatal(message, xenon::runtime_host::LaunchFailureCategory::MissingRequiredContent);
+    return 1;
   }
 
   auto load_result = session.load_game(xex_bytes, launch.game_id, title_update_bytes);

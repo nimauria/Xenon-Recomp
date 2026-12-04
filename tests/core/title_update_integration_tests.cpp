@@ -30,6 +30,9 @@
 #include <string>
 #include <vector>
 
+#include "../support/test_stfs.hpp"
+#include "xenon/filesystem/title_update_file.hpp"
+#include "xenon/xam/content_graph.hpp"
 #include "xenon/core/session.hpp"
 #include "xenon/gpu/graphics_system.hpp"
 #include "xenon/memory/address_space.hpp"
@@ -341,6 +344,69 @@ void test_malformed_title_update_rejected() {
                "state, and the session remains reusable\n";
 }
 
+// --- A title update the way people have it: a downloaded package, found in a
+// folder or named directly, and never silently left out when asked for ------
+void test_title_update_package_is_found_and_applied() {
+  namespace fs = std::filesystem;
+  const auto root = fs::temp_directory_path() / "xenon_tu_package_test";
+  fs::remove_all(root);
+  fs::create_directories(root / "game");
+  fs::create_directories(root / "updates");
+  fs::create_directories(root / "empty");
+  const auto write = [](const fs::path& path, const std::vector<std::byte>& bytes) {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    assert(file.good());
+  };
+  const auto base_bytes = make_base_xex();
+  const auto update_bytes = make_valid_update_xex();
+  write(root / "game" / "default.xex", base_bytes);
+  // Downloaded packages have no extension. Another disc's package and a
+  // loose copy of the game are not updates for this one.
+  const auto package = root / "updates" / "TU_TEST_0000008000000.0000000000081";
+  write(package, xenon::test::make_test_title_update_stfs(kTitleId, kMediaId, update_bytes));
+  write(root / "updates" / "TU_OTHER_DISC",
+        xenon::test::make_test_title_update_stfs(kTitleId, kOtherMediaId, update_bytes));
+  write(root / "updates" / "default.xex", base_bytes);
+  write(root / "not_a_patch", xenon::test::make_test_title_update_stfs(kTitleId, kMediaId, update_bytes, "data.bin"));
+
+  std::vector<std::byte> payload;
+  std::string error;
+  assert(xenon::filesystem::read_title_update_payload(package, payload, error));
+  assert(payload == update_bytes);
+  write(root / "default.xexp", update_bytes);
+  assert(xenon::filesystem::read_title_update_payload(root / "default.xexp", payload, error));
+  assert(payload == update_bytes);
+  assert(!xenon::filesystem::read_title_update_payload(root / "not_a_patch", payload, error));
+  assert(error.find("default.xexp") != std::string::npos);
+  assert(!xenon::filesystem::read_title_update_payload(root / "game", payload, error));
+
+  for (const auto& named : {root / "updates", package}) {
+    xenon::core::XenonSession session;
+    assert(session.initialize(make_config()).success);
+    const auto mounted = session.mount_content_graph(kTitleId, root / "game", named, {}, 0);
+    assert(mounted.success);
+    const auto* graph = session.content_graph();
+    assert(graph != nullptr && graph->has_title_update());
+    assert(graph->selected_title_update->source_path == package);
+    assert(graph->available_title_updates.size() == (named == package ? 1u : 2u));
+    assert(xenon::filesystem::read_title_update_payload(graph->selected_title_update->source_path, payload, error));
+    assert(session.load_game(base_bytes, "packaged_tu", payload).success);
+    assert(session.effective_identity()->title_update_applied);
+    session.shutdown();
+  }
+  {
+    xenon::core::XenonSession session;
+    assert(session.initialize(make_config()).success);
+    const auto mounted = session.mount_content_graph(kTitleId, root / "game", root / "empty", {}, 0);
+    assert(!mounted.success);
+    assert(mounted.message.find("No title update") != std::string::npos);
+    session.shutdown();
+  }
+  fs::remove_all(root);
+  std::cout << "  [ok] title-update packages are found, applied, and never silently left out\n";
+}
+
 // --- Section 16: wrong title ID must be rejected, never silently accepted -
 void test_wrong_title_id_rejected() {
   const auto base_bytes = make_base_xex();
@@ -538,6 +604,7 @@ int main() {
   test_valid_title_update_applied();
   test_malformed_title_update_rejected();
   test_wrong_title_id_rejected();
+  test_title_update_package_is_found_and_applied();
   test_wrong_media_id_rejected();
   test_module_compatibility_gating();
   std::cout << "All tests passed!\n";

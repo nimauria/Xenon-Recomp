@@ -144,6 +144,7 @@ std::string_view to_string(XboxContentType type) noexcept {
     case XboxContentType::Profile: return "profile";
     case XboxContentType::GamerPicture: return "gamer-picture";
     case XboxContentType::Theme: return "theme";
+    case XboxContentType::TitleUpdate: return "title-update";
     case XboxContentType::GameDemo: return "game-demo";
     case XboxContentType::GameTitle: return "game-title";
     case XboxContentType::ArcadeTitle: return "arcade-title";

@@ -43,6 +43,9 @@ struct XexMetadata {
 
 [[nodiscard]] std::string format_xbox_id(std::uint32_t value);
 
+// The fields of an xex2_version word.
+[[nodiscard]] XexVersion decode_xex_version(std::uint32_t value) noexcept;
+
 // Metadata-only XEX2 parser. This intentionally does not decrypt or map the
 // executable image: launcher/content identification only needs the unencrypted
 // header and optional execution metadata.

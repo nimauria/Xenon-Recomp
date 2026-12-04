@@ -1,9 +1,15 @@
 #include "xenon/xam/title_update_manager.hpp"
 
 #include <algorithm>
-#include <fstream>
+#include <cctype>
+#include <string>
+#include <system_error>
+#include <vector>
 
+#include "xenon/filesystem/stfs_package.hpp"
+#include "xenon/filesystem/title_update_file.hpp"
 #include "xenon/filesystem/xex_metadata.hpp"
+#include "xenon/xbox/xex_loader.hpp"
 
 namespace xenon::xam {
 
@@ -18,32 +24,32 @@ TitleUpdateManager::discover_title_updates(
     std::uint32_t title_id) const {
   
   std::vector<std::unique_ptr<TitleUpdateContent>> updates;
-  
-  if (!std::filesystem::exists(search_path) ||
-      !std::filesystem::is_directory(search_path)) {
-    return updates;
-  }
+  const auto add = [&](const std::filesystem::path& path, bool named_by_user) {
+    if (auto found = load_title_update(path, title_id, named_by_user)) {
+      auto update = std::make_unique<TitleUpdateContent>(std::move(*found));
+      update->status = ContentStatus::Available;
+      updates.push_back(std::move(update));
+    }
+  };
 
-  // Search for XEX files that might be title updates
-  for (const auto& entry : std::filesystem::recursive_directory_iterator(
-           search_path, std::filesystem::directory_options::skip_permission_denied)) {
-    if (!entry.is_regular_file()) continue;
-    
-    const auto& path = entry.path();
-    const auto ext = path.extension().string();
-    
-    // Look for .xex files or common TU naming patterns
-    if (ext != ".xex" && ext != ".XEX") continue;
-    
-    // Try to load as title update
-    auto tu_opt = load_title_update(path, title_id);
-    if (tu_opt.has_value()) {
-      auto tu = std::make_unique<TitleUpdateContent>(std::move(*tu_opt));
-      tu->status = ContentStatus::Available;
-      updates.push_back(std::move(tu));
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(search_path, ec)) {
+    add(search_path, true);
+  } else if (std::filesystem::is_directory(search_path, ec)) {
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(
+             search_path, std::filesystem::directory_options::skip_permission_denied)) {
+      if (!entry.is_regular_file()) continue;
+      // Downloaded packages have no extension to go by.
+      auto extension = entry.path().extension().string();
+      std::transform(extension.begin(), extension.end(), extension.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (extension == ".xex" || extension == ".xexp" ||
+          filesystem::is_xcontent_package_file(entry.path())) {
+        add(entry.path(), false);
+      }
     }
   }
-  
+
   // Sort by version (newest first)
   std::sort(updates.begin(), updates.end(),
             [](const auto& a, const auto& b) {
@@ -126,47 +132,71 @@ std::unique_ptr<TitleUpdateContent> TitleUpdateManager::select_best_title_update
 
 std::optional<TitleUpdateContent> TitleUpdateManager::load_title_update(
     const std::filesystem::path& path,
-    std::uint32_t expected_title_id) const {
-  
-  if (!std::filesystem::exists(path) || !std::filesystem::is_regular_file(path)) {
+    std::uint32_t expected_title_id,
+    bool named_by_user) const {
+  // A package states its title and media in its own header.
+  std::optional<filesystem::StfsPackageMetadata> package;
+  if (filesystem::is_xcontent_package_file(path)) {
+    filesystem::StfsPackageMetadata metadata{};
+    if (filesystem::read_stfs_metadata(path, metadata) != filesystem::FsError::None ||
+        metadata.content_type != filesystem::XboxContentType::TitleUpdate) {
+      return std::nullopt;
+    }
+    package = std::move(metadata);
+  }
+
+  std::vector<std::byte> patch;
+  std::string error;
+  if (!filesystem::read_title_update_payload(path, patch, error)) return std::nullopt;
+  filesystem::XexMetadata header{};
+  if (filesystem::parse_xex_metadata(patch, header) != filesystem::FsError::None ||
+      (header.module_flags & xbox::module_flags::kModulePatch) == 0u) {
     return std::nullopt;
   }
-  
-  // Read XEX metadata
-  filesystem::XexMetadata metadata{};
-  auto error = filesystem::read_xex_metadata(path, metadata);
-  if (error != filesystem::FsError::None) {
+
+  std::uint32_t title_id = 0;
+  std::uint32_t media_id = 0;
+  if (package) {
+    title_id = package->execution_info.title_id;
+    media_id = package->execution_info.media_id;
+  } else if (header.execution_info) {
+    title_id = header.execution_info->title_id;
+    media_id = header.execution_info->media_id;
+  } else if (named_by_user) {
+    title_id = expected_title_id;
+  } else {
     return std::nullopt;
   }
-  
-  // Must have execution info to be a valid title update
-  if (!metadata.execution_info.has_value()) {
+  if (expected_title_id != 0 && title_id != expected_title_id) return std::nullopt;
+
+  // The delta descriptor says which version the patch makes from which.
+  filesystem::XexVersion version{};
+  filesystem::XexVersion base_version{};
+  xbox::XexDeltaPatchDescriptor descriptor{};
+  if (xbox::read_title_update_descriptor(patch, descriptor)) {
+    version = filesystem::decode_xex_version(descriptor.target_version.value);
+    base_version = filesystem::decode_xex_version(descriptor.source_version.value);
+  } else if (header.execution_info) {
+    version = header.execution_info->version;
+    base_version = header.execution_info->base_version;
+  } else {
     return std::nullopt;
   }
-  
-  const auto& exec_info = *metadata.execution_info;
-  
-  // If expected title ID is provided, validate it
-  if (expected_title_id != 0 && exec_info.title_id != expected_title_id) {
-    return std::nullopt;
-  }
-  
-  // Create title update content node
+
   TitleUpdateContent tu{};
-  tu.id = filesystem::format_xbox_id(exec_info.title_id) + "_TU_" +
-          exec_info.version.to_string();
-  tu.display_name = "Title Update " + exec_info.version.to_string();
+  tu.id = filesystem::format_xbox_id(title_id) + "_TU_" + version.to_string();
+  tu.display_name = "Title Update " + version.to_string();
   tu.source_path = path;
   tu.effective_path = path;
   tu.size_bytes = std::filesystem::file_size(path);
-  tu.title_id = exec_info.title_id;
-  tu.media_id = exec_info.media_id;
-  tu.version = exec_info.version;
-  tu.base_version = exec_info.base_version;
-  tu.supported_base_executable = exec_info.media_id;
+  tu.title_id = title_id;
+  tu.media_id = media_id;
+  tu.version = version;
+  tu.base_version = base_version;
+  tu.supported_base_executable = media_id;
   tu.read_only = true;
   tu.status = ContentStatus::Available;
-  
+
   return tu;
 }
 

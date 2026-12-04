@@ -13,6 +13,22 @@ namespace xenon::xbox {
 
 using namespace detail;
 
+bool read_title_update_descriptor(std::span<const std::byte> update_bytes, XexDeltaPatchDescriptor& out) {
+  out = {};
+  if (update_bytes.size() < 0x18u || detect_xex_format(update_bytes) == XexFormat::Unknown ||
+      (read_be32(update_bytes, 4u) & module_flags::kModulePatch) == 0u) {
+    return false;
+  }
+  const auto header_size = read_be32(update_bytes, 8u);
+  if (header_size < 0x18u || header_size > update_bytes.size() || header_size > kMaxHeaderBytes) return false;
+  std::vector<OptionalHeaderEntry> entries;
+  if (!enumerate_optional_headers(update_bytes, header_size, read_be32(update_bytes, 0x14u), entries, nullptr)) {
+    return false;
+  }
+  parse_delta_patch_descriptor(update_bytes, header_size, entries, out);
+  return out.present;
+}
+
 bool apply_title_update(const XexImage& base_image, std::span<const std::byte> update_bytes,
                        XexImage& out_image, std::string* error) {
   out_image = {};

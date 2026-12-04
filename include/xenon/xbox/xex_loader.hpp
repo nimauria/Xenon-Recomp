@@ -379,6 +379,11 @@ inline constexpr std::uint32_t kFallbackThreadStackSize = 1u * 1024u * 1024u;
 // read only, never modified - the result is always a new, independent
 // XexImage. See docs/xbox/XEX_LOADER_V2.md for exactly what patch forms
 // (XEX_MODULE_PATCH_FULL vs XEX_MODULE_PATCH_DELTA) are supported.
+// The delta patch descriptor of a XEX patch file, without applying it. False
+// when `update_bytes` is not a patch or carries no descriptor.
+[[nodiscard]] bool read_title_update_descriptor(std::span<const std::byte> update_bytes,
+                                               XexDeltaPatchDescriptor& out);
+
 [[nodiscard]] bool apply_title_update(const XexImage& base_image,
                                      std::span<const std::byte> update_bytes,
                                      XexImage& out_image,

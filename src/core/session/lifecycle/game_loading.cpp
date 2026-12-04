@@ -149,6 +149,12 @@ SessionResult XenonSession::mount_content_graph(
     return SessionResult::failure("Failed to build content graph");
   }
   
+  // An update that was asked for must not silently be left out.
+  if (!title_update_path.empty() && !content_graph_->has_title_update()) {
+    return SessionResult::failure("No title update for this game was found at " +
+                                  title_update_path.string());
+  }
+
   // Mount content graph to VFS
   if (!content_manager.mount_content_graph(*filesystem_, *content_graph_)) {
     return SessionResult::failure("Failed to mount content graph");

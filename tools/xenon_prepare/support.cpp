@@ -30,31 +30,6 @@ std::string default_target_arch() {
 #endif
 }
 
-bool read_whole_host_file(const std::filesystem::path& path, std::vector<std::byte>& out,
-                          std::string& error) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    error = "unable to open file: " + path.string();
-    return false;
-  }
-  file.seekg(0, std::ios::end);
-  const auto size = file.tellg();
-  if (size < 0) {
-    error = "unable to determine file size: " + path.string();
-    return false;
-  }
-  out.assign(static_cast<std::size_t>(size), std::byte{0});
-  file.seekg(0, std::ios::beg);
-  if (!out.empty()) {
-    file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-  }
-  if (!file && !file.eof()) {
-    error = "failed reading file: " + path.string();
-    return false;
-  }
-  return true;
-}
-
 std::uint64_t hash_hint_set(const xenon::recomp::analysis::AnalysisHintSetV2& hint_set,
                             const std::vector<std::filesystem::path>& hook_sources) {
   auto json_text = xenon::recomp::analysis::to_json(hint_set).dump();

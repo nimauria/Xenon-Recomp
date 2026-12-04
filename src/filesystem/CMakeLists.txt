@@ -8,6 +8,7 @@ if(XENON_ENABLE_FILESYSTEM)
     content/gdfx_image_source.cpp
     content/stfs_package.cpp
     content/stfs_package_source.cpp
+    content/title_update_file.cpp
     content/content_materializer.cpp
     virtual/path.cpp
     virtual/device.cpp
