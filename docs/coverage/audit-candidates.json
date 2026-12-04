@@ -1,19 +1,19 @@
 {
-  "content_digest": "sha256:c1127f0d7575aa2ca660f5b21f38c3f06d7526d72472404bb00127d34fc417dc",
+  "content_digest": "sha256:4ac77c7121c58cb449438b61f8ac1a365313aaa111df67395e9efb4c99278413",
   "description": "Audit candidates and validation problems. Candidates are suggestions for review; they are never applied to tools/coverage/coverage.json automatically.",
   "metadata": {
-    "assessed_commit": "95a5d98e024fdebbd2620ec9850f628ad6b6bc8c",
+    "assessed_commit": "93b9fdeba1237294e53a3895bfad5231c0c077d7",
     "worktree": "clean"
   },
   "problems": [
     {
-      "detail": "linux results come from cfb0e8a5b3c7, not the assessed revision 95a5d98e024f",
+      "detail": "linux results come from cfb0e8a5b3c7, not the assessed revision 93b9fdeba123",
       "id": null,
       "kind": "ci_stale",
       "severity": "warning"
     },
     {
-      "detail": "windows results come from cfb0e8a5b3c7, not the assessed revision 95a5d98e024f",
+      "detail": "windows results come from cfb0e8a5b3c7, not the assessed revision 93b9fdeba123",
       "id": null,
       "kind": "ci_stale",
       "severity": "warning"
@@ -314,7 +314,7 @@
     {"category": "kernel", "detail": "mentioned by xenon_xboxkrnl_sync_export_tests", "id": "kernel:registered:NtPulseEvent", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_xbox_guest_io_tests", "id": "kernel:registered:NtQueryFullAttributesFile", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_xboxkrnl_user_apc_export_tests", "id": "kernel:registered:NtQueueApcThread", "kind": "test_evidence_found"},
-    {"category": "kernel", "detail": "mentioned by xenon_guest_profiler_tests, xenon_kernel_io_tests, xenon_session_tests, xenon_xbox_guest_io_tests, xenon_xbox_import_tests", "id": "kernel:registered:NtReadFile", "kind": "test_evidence_found"},
+    {"category": "kernel", "detail": "mentioned by xenon_export_trace_tests, xenon_guest_profiler_tests, xenon_hitch_monitor_tests, xenon_kernel_io_tests, xenon_session_tests, xenon_xbox_guest_io_tests, xenon_xbox_import_tests", "id": "kernel:registered:NtReadFile", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_xboxkrnl_sync_export_tests", "id": "kernel:registered:NtReleaseMutant", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_xboxkrnl_sync_export_tests", "id": "kernel:registered:NtReleaseSemaphore", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_probe_log_tests", "id": "kernel:registered:NtResumeThread", "kind": "test_evidence_found"},
@@ -322,8 +322,9 @@
     {"category": "kernel", "detail": "mentioned by xenon_xboxkrnl_sync_export_tests, xenon_xboxkrnl_user_apc_export_tests", "id": "kernel:registered:NtSetTimerEx", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_kernel_wait_handoff_tests, xenon_xboxkrnl_sync_export_tests", "id": "kernel:registered:NtSignalAndWaitForSingleObjectEx", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_kernel_wait_semantics_tests, xenon_xboxkrnl_sync_export_tests", "id": "kernel:registered:NtWaitForMultipleObjectsEx", "kind": "test_evidence_found"},
-    {"category": "kernel", "detail": "mentioned by xenon_kernel_infinite_wait_tests, xenon_kernel_thread_lifecycle_tests, xenon_thread_creation_tests, xenon_xboxkrnl_sync_export_tests, xenon_xboxkrnl_user_apc_export_tests", "id": "kernel:registered:NtWaitForSingleObjectEx", "kind": "test_evidence_found"},
+    {"category": "kernel", "detail": "mentioned by xenon_bottleneck_report_tests, xenon_kernel_infinite_wait_tests, xenon_kernel_thread_lifecycle_tests, xenon_thread_creation_tests, xenon_xboxkrnl_sync_export_tests, xenon_xboxkrnl_user_apc_export_tests", "id": "kernel:registered:NtWaitForSingleObjectEx", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_session_tests", "id": "kernel:registered:NtWriteFile", "kind": "test_evidence_found"},
+    {"category": "kernel", "detail": "mentioned by xenon_kernel_wait_scheduling_tests", "id": "kernel:registered:NtYieldExecution", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_rtl_string_memory_export_tests", "id": "kernel:registered:RtlAnsiStringToUnicodeString", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_rtl_string_memory_export_tests", "id": "kernel:registered:RtlCompareMemory", "kind": "test_evidence_found"},
     {"category": "kernel", "detail": "mentioned by xenon_misc_export_tests", "id": "kernel:registered:RtlComputeCrc32", "kind": "test_evidence_found"},
@@ -886,6 +887,7 @@
     {"category": "ppc", "detail": "mentioned by xenon_cpu_native_smoke", "id": "ppc:lwarx", "kind": "test_evidence_found"},
     {"category": "ppc", "detail": "mentioned by xenon_cpu_coverage_tests, xenon_cpu_native_smoke, xenon_cpu_tests", "id": "ppc:lwz", "kind": "test_evidence_found"},
     {"category": "ppc", "detail": "mentioned by xenon_dynamic_fallback_tests", "id": "ppc:mulli", "kind": "test_evidence_found"},
+    {"category": "ppc", "detail": "mentioned by xenon_cpu_spin_hint_tests", "id": "ppc:orx", "kind": "test_evidence_found"},
     {"category": "ppc", "detail": "mentioned by xenon_cpu_coverage_tests", "id": "ppc:rldiclx", "kind": "test_evidence_found"},
     {"category": "ppc", "detail": "mentioned by xenon_cpu_tests", "id": "ppc:slwx", "kind": "test_evidence_found"},
     {"category": "ppc", "detail": "mentioned by xenon_cpu_tests", "id": "ppc:srawix", "kind": "test_evidence_found"},

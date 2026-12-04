@@ -4,7 +4,7 @@
 <rect width="1200" height="1057" fill="#101721"/>
 <text x="30" y="49" fill="#f4f7fb" font-size="30" font-family="sans-serif" font-weight="700">XENON  /  IMPLEMENTATION AUDIT</text>
 <text x="30" y="76" fill="#bdc9d6" font-size="15" font-family="sans-serif">Source-declared scope • 29/891 (≥3.3%) test verified in the listed source subset • overall hardware coverage unknown</text>
-<text x="1170" y="49" text-anchor="end" fill="#7d8b9b" font-size="12" font-family="sans-serif">assessed at 95a5d98</text>
+<text x="1170" y="49" text-anchor="end" fill="#7d8b9b" font-size="12" font-family="sans-serif">assessed at 93b9fde</text>
 <rect x="30" y="105" width="555" height="426" rx="8" fill="#1b2634" stroke="#405168"/>
 <text x="46" y="135" fill="#f4f7fb" font-size="21" font-family="sans-serif" font-weight="700">Xbox kernel exports</text>
 <text x="46" y="157" fill="#bdc9d6" font-size="12" font-family="sans-serif">281 listed · 33 classified · ≥7.1% test verified</text>
@@ -994,32 +994,32 @@
 <rect x="891.00" y="749.00" width="129.00" height="6" fill="#3dbb79"><title>pm4:header:Type2: verified; include/xenon/gpu/types.hpp</title></rect>
 <rect x="1021.00" y="749.00" width="129.00" height="6" fill="#3dbb79"><title>pm4:header:Type3: verified; include/xenon/gpu/types.hpp</title></rect>
 <rect x="627" y="763" width="528" height="29" rx="3" fill="#223044"/>
-<text x="631" y="776" fill="#e5edf6" font-size="12" font-family="sans-serif">Shader  ·  6  ·  0 verified (≥0.0%)</text>
-<rect x="631.00" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:ImLoad: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="717.67" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:ImLoadImmediate: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="804.33" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:ImStore: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="891.00" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:InvalidateState: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="977.67" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:SetShaderBases: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="1064.33" y="781.00" width="85.67" height="6" fill="#514c72"><title>pm4:type3:SetShaderConstants: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<text x="631" y="776" fill="#e5edf6" font-size="12" font-family="sans-serif">Shader  ·  8  ·  0 verified (≥0.0%)</text>
+<rect x="631.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:ImLoad: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="696.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:ImLoadImmediate: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="761.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:ImStore: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="826.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:InvalidateState: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="891.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:SetShaderBases: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="956.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegEq: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="1021.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegGte: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="1086.00" y="781.00" width="64.00" height="6" fill="#514c72"><title>pm4:type3:SetShaderConstants: unassessed; include/xenon/gpu/types.hpp</title></rect>
 <rect x="627" y="795" width="528" height="29" rx="3" fill="#223044"/>
-<text x="631" y="808" fill="#e5edf6" font-size="12" font-family="sans-serif">State  ·  10  ·  2 verified (≥20.0%)</text>
-<rect x="631.00" y="813.00" width="51.00" height="6" fill="#3dbb79"><title>pm4:type3:RegRmw: verified; include/xenon/gpu/types.hpp</title></rect>
-<rect x="683.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetConstant: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="735.00" y="813.00" width="51.00" height="6" fill="#3dbb79"><title>pm4:type3:MemWrite: verified; include/xenon/gpu/types.hpp</title></rect>
-<rect x="787.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:RegToMem: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="839.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetBinBaseOffset: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="891.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetBinMask: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="943.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetBinSelect: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="995.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetConstant2: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="1047.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetBinSelectLow: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="1099.00" y="813.00" width="51.00" height="6" fill="#514c72"><title>pm4:type3:SetBinSelectHigh: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<text x="631" y="808" fill="#e5edf6" font-size="12" font-family="sans-serif">State  ·  11  ·  3 verified (≥27.3%)</text>
+<rect x="631.00" y="813.00" width="46.27" height="6" fill="#3dbb79"><title>pm4:type3:RegRmw: verified; include/xenon/gpu/types.hpp</title></rect>
+<rect x="678.27" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetConstant: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="725.55" y="813.00" width="46.27" height="6" fill="#3dbb79"><title>pm4:type3:MemWrite: verified; include/xenon/gpu/types.hpp</title></rect>
+<rect x="772.82" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:RegToMem: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="820.09" y="813.00" width="46.27" height="6" fill="#3dbb79"><title>pm4:type3:CondExec: verified; include/xenon/gpu/types.hpp</title></rect>
+<rect x="867.36" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetBinBaseOffset: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="914.64" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetBinMask: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="961.91" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetBinSelect: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="1009.18" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetConstant2: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="1056.45" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetBinSelectLow: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="1103.73" y="813.00" width="46.27" height="6" fill="#514c72"><title>pm4:type3:SetBinSelectHigh: unassessed; include/xenon/gpu/types.hpp</title></rect>
 <rect x="627" y="827" width="528" height="29" rx="3" fill="#223044"/>
-<text x="631" y="840" fill="#e5edf6" font-size="12" font-family="sans-serif">Synchronization  ·  5  ·  1 verified (≥20.0%)</text>
-<rect x="631.00" y="845.00" width="103.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegMem: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="735.00" y="845.00" width="103.00" height="6" fill="#3dbb79"><title>pm4:type3:CondExec: verified; include/xenon/gpu/types.hpp</title></rect>
-<rect x="839.00" y="845.00" width="103.00" height="6" fill="#514c72"><title>pm4:type3:CondWrite: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="943.00" y="845.00" width="103.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegEq: unassessed; include/xenon/gpu/types.hpp</title></rect>
-<rect x="1047.00" y="845.00" width="103.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegGte: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<text x="631" y="840" fill="#e5edf6" font-size="12" font-family="sans-serif">Synchronization  ·  2  ·  0 verified (≥0.0%)</text>
+<rect x="631.00" y="845.00" width="259.00" height="6" fill="#514c72"><title>pm4:type3:WaitRegMem: unassessed; include/xenon/gpu/types.hpp</title></rect>
+<rect x="891.00" y="845.00" width="259.00" height="6" fill="#514c72"><title>pm4:type3:CondWrite: unassessed; include/xenon/gpu/types.hpp</title></rect>
 <rect x="31" y="1015" width="18" height="18" fill="#3dbb79"/>
 <text x="57" y="1029" fill="#e5edf6" font-size="13" font-family="sans-serif">Verified by test</text>
 <rect x="224" y="1015" width="18" height="18" fill="#55a6e9"/>
