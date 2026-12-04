@@ -497,7 +497,76 @@ void test_kicks_always_wake_the_engine() {
   }
 }
 
+// Plays a one-packet stream of six 64-bit frames (rejected by the decoder and
+// played as silence, so every frame it consumes counts once as decode error 8)
+// to the end of the buffer under the given loop points.
+struct LoopRun {
+  std::uint64_t frames{};
+  unsigned loop_count{};
+  bool finished{};
+};
+
+constexpr unsigned kLoopFrames = 6;
+constexpr std::uint32_t loop_frame_bit(unsigned frame) { return 32u + frame * 64u; }
+
+LoopRun play_loop(std::uint32_t loop_start, std::uint32_t loop_end, std::uint8_t loop_count) {
+  LockFixture fixture(kLoopFrames);
+  XmaContextData state{};
+  assert(fixture.decoder.read_context(fixture.context, state));
+  state.loop_start = loop_start;
+  state.loop_end = loop_end;
+  state.loop_count = loop_count;
+  assert(fixture.decoder.write_context(fixture.context, state, false));
+  for (int round = 0; round < 64; ++round) {
+    assert(fixture.decoder.enable_context(fixture.context));
+    assert(fixture.decoder.block_while_in_use(fixture.context));
+    assert(fixture.decoder.read_context(fixture.context, state));
+    if (!state.input_buffer_0_valid) break;
+    state.output_buffer_read_offset = state.output_buffer_write_offset;
+    state.output_buffer_valid = true;
+    assert(fixture.decoder.write_context(fixture.context, state, true));
+  }
+  assert(!state.error_set && !state.parser_error_set);
+  return {fixture.decoder.stats().decode_errors[8], state.loop_count,
+          !state.input_buffer_0_valid};
+}
+
+void expect_loop(const char* name, const LoopRun& run, std::uint64_t frames, unsigned loop_count) {
+  if (run.finished && run.frames == frames && run.loop_count == loop_count) return;
+  std::cerr << "loop case '" << name << "': frames " << run.frames << " (expected " << frames
+            << "), loop count left " << run.loop_count << " (expected " << loop_count << "), "
+            << (run.finished ? "finished" : "did not finish") << std::endl;
+  assert(false);
+}
+
+// Loop start before loop end: frames 0-3, back to 1, 1-5.
+void test_loop_with_start_before_end() {
+  expect_loop("start < end", play_loop(loop_frame_bit(1), loop_frame_bit(3), 1), 9u, 0u);
+}
+
+// Equal loop points, and the all-zero loop registers of an unlooped stream, do
+// not loop. (The references disagree about these, so the behaviour is held.)
+void test_equal_and_zero_loop_points_do_not_loop() {
+  expect_loop("start == end", play_loop(loop_frame_bit(2), loop_frame_bit(2), 1), kLoopFrames, 1u);
+  expect_loop("start == end == 0", play_loop(0u, 0u, 1), kLoopFrames, 1u);
+}
+
+// Regression (music loop points in streamed buffers): a loop start after the
+// loop end is a jump forward, taken when the loop end frame is played. It was
+// treated as no loop. Frames 0 and 1, forward to 3, 3-5; frames after the
+// target are past the loop end bit but do not jump again.
+void test_loop_with_start_after_end() {
+  expect_loop("start > end", play_loop(loop_frame_bit(3), loop_frame_bit(1), 2), 5u, 1u);
+  expect_loop("start > end, infinite", play_loop(loop_frame_bit(3), loop_frame_bit(1), 255), 5u,
+              255u);
+  expect_loop("start > end, count 0", play_loop(loop_frame_bit(3), loop_frame_bit(1), 0),
+              kLoopFrames, 0u);
+}
+
 int main() {
+  test_loop_with_start_before_end();
+  test_equal_and_zero_loop_points_do_not_loop();
+  test_loop_with_start_after_end();
   test_lock_waits_for_the_pass_in_flight();
   test_kick_during_a_pass_is_not_lost();
   test_kicks_always_wake_the_engine();

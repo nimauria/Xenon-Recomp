@@ -56,6 +56,9 @@ struct StreamStats {
   std::uint8_t subframes{};
   std::uint8_t rate_id{0xFF};
   bool stereo{};
+  std::uint32_t loop_start{};
+  std::uint32_t loop_end{};
+  bool looping{};
 };
 std::mutex g_stream_mutex;
 std::int64_t g_stream_second = -1;
@@ -101,12 +104,13 @@ void record_stream_pass(std::size_t context, const XmaContextData& data) {
     logging::append_probe_log(
         "audio_xma_rate_diag.log",
         "%llds ctx=%zu stream: rate=%d (id %u) %s out=%08X blocks=%u subframes=%u padding=%u "
-        "loop=%u in0=%08X/%u in1=%08X/%u\n",
+        "loop=%u start=%u end=%u in0=%08X/%u in1=%08X/%u\n",
         static_cast<long long>(trace_milliseconds() / 1000), context,
         sample_rate_hz(data.sample_rate), unsigned(data.sample_rate),
         data.is_stereo ? "stereo" : "mono", data.output_buffer_ptr,
         unsigned(data.output_buffer_block_count), unsigned(data.subframe_decode_count),
-        unsigned(data.output_buffer_padding), unsigned(data.loop_count), data.input_buffer_0_ptr,
+        unsigned(data.output_buffer_padding), unsigned(data.loop_count), unsigned(data.loop_start),
+        unsigned(data.loop_end), data.input_buffer_0_ptr,
         unsigned(data.input_buffer_0_packet_count), data.input_buffer_1_ptr,
         unsigned(data.input_buffer_1_packet_count));
     stats.output = data.output_buffer_ptr;
@@ -115,6 +119,21 @@ void record_stream_pass(std::size_t context, const XmaContextData& data) {
     stats.stereo = data.is_stereo;
     stats.subframes = data.subframe_decode_count;
     stats.last_read = -1;
+    stats.loop_start = data.loop_start;
+    stats.loop_end = data.loop_end;
+    stats.looping = data.loop_count != 0;
+  } else if (stats.loop_start != data.loop_start || stats.loop_end != data.loop_end ||
+             stats.looping != (data.loop_count != 0)) {
+    // The title can set the loop on a playing stream; a count running down
+    // alone is not a change.
+    logging::append_probe_log(
+        "audio_xma_rate_diag.log", "%llds ctx=%zu loop: count=%u start=%u end=%u read_offset=%u\n",
+        static_cast<long long>(trace_milliseconds() / 1000), context, unsigned(data.loop_count),
+        unsigned(data.loop_start), unsigned(data.loop_end),
+        unsigned(data.input_buffer_read_offset));
+    stats.loop_start = data.loop_start;
+    stats.loop_end = data.loop_end;
+    stats.looping = data.loop_count != 0;
   }
   const int read = data.output_buffer_read_offset;
   if (stats.last_read >= 0 && stats.block_count)
@@ -667,8 +686,12 @@ bool XmaDecoder::decode_one(std::size_t index) {
     return published;
   }
 
+  // The loop is taken when the frame at loop_end is decoded, whichever side of
+  // it loop_start lies: a start after the end is a jump forward in the buffer
+  // (xenia-canary's current decoder, BSD-3, jumps on loop_end alone). Equal
+  // points stay unlooped: the references disagree about them.
   const bool is_loop_end_frame =
-      data.loop_count != 0 && loop_start < loop_end && start_bit == loop_end;
+      data.loop_count != 0 && loop_start != loop_end && start_bit == loop_end;
   const auto start_packet = start_bit / kBitsPerPacket;
   const auto packet_header = parse_xma_packet_header(
       std::span<const std::byte>(input).subspan(start_packet * kXmaPacketBytes,
@@ -893,6 +916,9 @@ bool XmaDecoder::decode_one(std::size_t index) {
     next_bit = xma_frame_start_bit(input, next_packet * kBitsPerPacket);
   }
 
+  // A next frame past loop_end also takes the loop when loop_start is before
+  // loop_end. Not when it is after: every frame from the target on is past
+  // loop_end.
   if (is_loop_end_frame ||
       (data.loop_count && loop_start < loop_end && next_bit > loop_end)) {
     next_bit = loop_start;
