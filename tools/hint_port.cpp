@@ -4,6 +4,10 @@
 //
 //   hint-port <source-content> <target-content> <source-hints.json> <out-hints.json>
 //             [--executable <relative-path>] [--report <report.txt>] [--map <map.json>]
+//             [--source-title-update <path>] [--target-title-update <path>]
+//
+// A title update (package or patch file) makes the revision on that side the
+// updated executable.
 //
 // --map writes the alignment itself - {"sourceImageHash", "targetImageHash",
 // "segments": [[source, target, words], ...]} - so a module can translate
@@ -27,15 +31,10 @@
 namespace {
 
 bool load_executable(const std::filesystem::path& content, const std::string& relative_path,
-                     xenon::xbox::XexImage& image) {
-  std::vector<std::byte> bytes;
+                     const std::filesystem::path& title_update, xenon::recomp::GameExecutable& out) {
   std::string error;
-  if (!xenon::recomp::read_game_executable_bytes(content, relative_path, bytes, error)) {
+  if (!xenon::recomp::load_game_executable(content, relative_path, title_update, out, error)) {
     std::cerr << "hint-port: " << content.string() << ": " << error << "\n";
-    return false;
-  }
-  if (!xenon::xbox::parse_xex_image(bytes, image, &error)) {
-    std::cerr << "hint-port: " << content.string() << ": not a supported XEX: " << error << "\n";
     return false;
   }
   return true;
@@ -48,24 +47,30 @@ int main(int argc, char** argv) {
   std::string executable = "default.xex";
   std::filesystem::path report_path;
   std::filesystem::path map_path;
+  std::filesystem::path source_update;
+  std::filesystem::path target_update;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--executable" && i + 1 < argc) executable = argv[++i];
     else if (arg == "--report" && i + 1 < argc) report_path = argv[++i];
     else if (arg == "--map" && i + 1 < argc) map_path = argv[++i];
+    else if (arg == "--source-title-update" && i + 1 < argc) source_update = argv[++i];
+    else if (arg == "--target-title-update" && i + 1 < argc) target_update = argv[++i];
     else positional.push_back(arg);
   }
   if (positional.size() != 4) {
     std::cerr << "usage: hint-port <source-content> <target-content> <source-hints.json> "
                  "<out-hints.json> [--executable <relative-path>] [--report <report.txt>] "
-                 "[--map <map.json>]\n";
+                 "[--map <map.json>] [--source-title-update <path>] [--target-title-update <path>]\n";
     return 1;
   }
 
-  xenon::xbox::XexImage source, target;
-  if (!load_executable(positional[0], executable, source) ||
-      !load_executable(positional[1], executable, target))
+  xenon::recomp::GameExecutable source_executable, target_executable;
+  if (!load_executable(positional[0], executable, source_update, source_executable) ||
+      !load_executable(positional[1], executable, target_update, target_executable))
     return 2;
+  const auto& source = source_executable.effective();
+  const auto& target = target_executable.effective();
 
   std::ifstream hints_file(positional[2], std::ios::binary);
   std::ostringstream hints_text;
@@ -82,7 +87,7 @@ int main(int argc, char** argv) {
   const auto map = xenon::recomp::RevisionAddressMap::build(source, target);
   xenon::recomp::HintPortReport report;
   const auto ported =
-      xenon::recomp::port_hint_set(hints, map, xenon::xbox::compute_effective_identity(target), report);
+      xenon::recomp::port_hint_set(hints, map, target_executable.identity(), report);
 
   std::ofstream out(positional[3], std::ios::binary);
   out << xenon::recomp::analysis::to_json(ported).dump(2) << "\n";

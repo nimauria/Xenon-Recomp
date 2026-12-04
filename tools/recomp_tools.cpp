@@ -83,7 +83,8 @@ int main(int argc, char** argv) {
                    "  Recomp Analysis V2 pass): 'auto' (default) is roughly hardware_concurrency\n"
                    "  minus one, '1' forces deterministic single-thread execution, or supply an\n"
                    "  explicit worker count. --quiet suppresses progress milestones on stderr.\n";
-    else if (tool == "ppc-disasm") std::cout << "usage: ppc-disasm <game.xex|disc image|folder> [--json]\n";
+    else if (tool == "ppc-disasm")
+      std::cout << "usage: ppc-disasm <game.xex|disc image|folder> [--title-update <path>] [--json]\n";
     else if (tool == "ir-dump") std::cout << "usage: ir-dump <game.xex> [--json]\n";
     else if (tool == "import-scanner") std::cout << "usage: import-scanner <game.xex> [--json]\n"
                                                      "  Whole-XEX import capability audit (Phase 6 of the AC6 Runtime\n"
@@ -105,7 +106,8 @@ int main(int argc, char** argv) {
                                                      "  Dumps every function and variable export the production registry\n"
                                                      "  holds as TSV (library, ordinal, name, kind, requirement, partial,\n"
                                                      "  note) for export-parity audits against reference ordinal tables.\n";
-    else std::cout << "usage: module-inspector <game.xex|disc image|folder> [--json|--identity]\n"
+    else std::cout << "usage: module-inspector <game.xex|disc image|folder> [--title-update <path>] "
+                      "[--json|--identity]\n"
                       "  --identity prints the title/media IDs, versions and effective image\n"
                       "  hash a game module keys its analysis package on, without analysis.\n";
     return argc < 2 ? 1 : 0;
@@ -160,12 +162,15 @@ int main(int argc, char** argv) {
   options.input = argv[1];
   std::unique_ptr<xenon::recomp::FileModuleHintProvider> module_provider;
   std::filesystem::path knowledge_export_path;
+  std::filesystem::path title_update;
   bool quiet = false;
   for (int index = 2; index < argc; ++index) {
     if (std::string(argv[index]) == "--json") {
       continue;
     } else if (tool == "module-inspector" && std::string(argv[index]) == "--identity") {
       continue;
+    } else if (std::string(argv[index]) == "--title-update" && index + 1 < argc) {
+      title_update = argv[++index];
     } else if (std::string(argv[index]) == "--quiet") {
       quiet = true;
     } else if (std::string(argv[index]) == "--hints" && index + 1 < argc) {
@@ -251,13 +256,12 @@ int main(int argc, char** argv) {
     for (int index = 2; index < argc; ++index)
       if (std::string(argv[index]) == "--identity") identity_only = true;
     if (identity_only) {
-      std::vector<std::byte> bytes;
-      xenon::xbox::XexImage image;
-      if (!xenon::recomp::read_game_executable_bytes(options.input, "default.xex", bytes, error) ||
-          !xenon::xbox::parse_xex_image(bytes, image, &error)) {
+      xenon::recomp::GameExecutable executable;
+      if (!xenon::recomp::load_game_executable(options.input, "default.xex", title_update, executable, error)) {
         std::cerr << tool << ": " << options.input.string() << ": " << error << "\n";
         return 2;
       }
+      const auto& image = executable.effective();
       const auto& info = image.execution_info;
       char line[256];
       std::snprintf(line, sizeof(line),
@@ -277,15 +281,13 @@ int main(int argc, char** argv) {
     auto extension = options.input.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (std::filesystem::is_directory(options.input) || extension != ".xex") {
-      std::vector<std::byte> bytes;
-      xenon::xbox::XexImage image;
-      if (!xenon::recomp::read_game_executable_bytes(options.input, "default.xex", bytes, error) ||
-          !xenon::xbox::parse_xex_image(bytes, image, &error)) {
+    if (std::filesystem::is_directory(options.input) || extension != ".xex" || !title_update.empty()) {
+      xenon::recomp::GameExecutable executable;
+      if (!xenon::recomp::load_game_executable(options.input, "default.xex", title_update, executable, error)) {
         std::cerr << tool << ": " << options.input.string() << ": " << error << "\n";
         return 2;
       }
-      options.pre_parsed_image = std::move(image);
+      options.pre_parsed_image = executable.effective();
     }
   }
   if (!xenon::recomp::load_and_analyze(options, report, error)) {

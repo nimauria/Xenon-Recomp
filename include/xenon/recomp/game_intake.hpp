@@ -22,10 +22,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "xenon/core/json.hpp"
+#include "xenon/xbox/xex_loader.hpp"
 
 namespace xenon::recomp {
 
@@ -71,6 +73,23 @@ struct DiscoveredExecutable {
                                               const std::string& relative_path,
                                               std::vector<std::byte>& out,
                                               std::string& error);
+
+// An executable as it will run: the base image, and with a title update
+// (package or patch file; empty for none) the image the update makes of it.
+struct GameExecutable {
+  xbox::XexImage base;
+  std::optional<xbox::XexImage> updated;
+
+  [[nodiscard]] const xbox::XexImage& effective() const { return updated ? *updated : base; }
+  [[nodiscard]] xbox::XexEffectiveIdentity identity() const {
+    return xbox::compute_effective_identity(base, updated ? &*updated : nullptr);
+  }
+};
+
+[[nodiscard]] bool load_game_executable(const std::filesystem::path& content,
+                                        const std::string& relative_path,
+                                        const std::filesystem::path& title_update,
+                                        GameExecutable& out, std::string& error);
 
 // Per-module outcome recorded in a GameCompilationGraph. This is diagnostic/
 // reporting data, not itself an artifact-cache key.

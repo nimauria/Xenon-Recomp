@@ -8,6 +8,7 @@
 #include "xenon/filesystem/gdfx_image_source.hpp"
 #include "xenon/filesystem/path.hpp"
 #include "xenon/filesystem/read_only_content_device.hpp"
+#include "xenon/filesystem/title_update_file.hpp"
 
 namespace xenon::recomp {
 namespace {
@@ -212,6 +213,28 @@ bool read_game_executable_bytes(const std::filesystem::path& content,
   error = "unrecognized content source (expected a directory, .xex, .iso, .xgd, or .dvd): " +
           content.string();
   return false;
+}
+
+bool load_game_executable(const std::filesystem::path& content, const std::string& relative_path,
+                          const std::filesystem::path& title_update, GameExecutable& out,
+                          std::string& error) {
+  out = {};
+  std::vector<std::byte> bytes;
+  if (!read_game_executable_bytes(content, relative_path, bytes, error)) return false;
+  if (!xbox::parse_xex_image(bytes, out.base, &error)) {
+    error = "'" + relative_path + "' is not a valid, supported XEX: " + error;
+    return false;
+  }
+  if (title_update.empty()) return true;
+  std::vector<std::byte> patch;
+  if (!xenon::filesystem::read_title_update_payload(title_update, patch, error)) return false;
+  xbox::XexImage updated;
+  if (!xbox::apply_title_update(out.base, patch, updated, &error)) {
+    error = "title update could not be applied: " + error;
+    return false;
+  }
+  out.updated = std::move(updated);
+  return true;
 }
 
 core::JsonValue GameCompilationGraph::to_json() const {
