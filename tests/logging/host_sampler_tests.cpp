@@ -124,6 +124,34 @@ void caller_histogram_tests() {
   assert(!HostSampler::symbolize_guest(0x501));
   xenon::logging::set_code_symbolizer({});
   assert(!HostSampler::symbolize_guest(0x500));
+
+  // Regression: module code that belongs to no guest function is named, but is
+  // not a guest caller. The 23 Nov AC6 profile listed it as the caller of the
+  // main thread's hot guest function, hiding the guest function above it.
+  const CallerHistogram::Result through_helper = [] {
+    const auto names = [](std::uintptr_t address) -> std::optional<std::string> {
+      if (address == 0x100) return "guest 82000100";
+      if (address == 0x200) return "game module code outside any guest function";
+      if (address == 0x300) return "guest 82000300";
+      return std::nullopt;
+    };
+    const auto guests = [names](std::uintptr_t address) -> std::optional<std::string> {
+      if (address == 0x200) return std::nullopt;
+      return names(address);
+    };
+    xenon::logging::set_code_symbolizer(names, guests);
+    CallerHistogram histogram;
+    const std::uintptr_t stack[] = {0x100, 0x200, 0x300};
+    histogram.add(stack, 3);
+    return histogram.resolve(
+        0x100, [](std::uintptr_t address) { return HostSampler::symbolize(address); },
+        [](std::uintptr_t address) { return HostSampler::symbolize_guest(address); });
+  }();
+  xenon::logging::set_code_symbolizer({});
+  assert(through_helper.parents.size() == 1 &&
+         through_helper.parents[0].symbol == "game module code outside any guest function");
+  assert(through_helper.guest_callers.size() == 1 &&
+         through_helper.guest_callers[0].symbol == "guest 82000300");
 }
 
 }  // namespace

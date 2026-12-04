@@ -414,15 +414,18 @@ std::uint64_t HostSampler::samples() const noexcept { return state_->total.load(
 namespace {
 std::mutex g_code_symbolizer_mutex;
 CodeSymbolizer g_code_symbolizer;
+CodeSymbolizer g_guest_symbolizer;
 }  // namespace
 
-void set_code_symbolizer(CodeSymbolizer symbolizer) {
+void set_code_symbolizer(CodeSymbolizer symbolizer, CodeSymbolizer guest) {
   std::scoped_lock lock(g_code_symbolizer_mutex);
   g_code_symbolizer = std::move(symbolizer);
+  g_guest_symbolizer = g_code_symbolizer ? std::move(guest) : CodeSymbolizer{};
 }
 
 std::optional<std::string> HostSampler::symbolize_guest(std::uintptr_t address) {
   std::scoped_lock lock(g_code_symbolizer_mutex);
+  if (g_guest_symbolizer) return g_guest_symbolizer(address);
   if (g_code_symbolizer) return g_code_symbolizer(address);
   return std::nullopt;
 }

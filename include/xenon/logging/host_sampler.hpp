@@ -181,10 +181,12 @@ class HostSampler {
 
 // Names code the platform's symbols cannot: generated game code, whose
 // module carries no debug symbols. Consulted before them by symbolize(); an
-// empty result falls through. Replaced by each call; an empty function
-// clears it.
+// empty result falls through. `guest` answers only for guest code (it decides
+// what a profile lists as a guest caller); without it every name `symbolizer`
+// gives counts as guest code. Replaced by each call; an empty function clears
+// both.
 using CodeSymbolizer = std::function<std::optional<std::string>(std::uintptr_t)>;
-void set_code_symbolizer(CodeSymbolizer symbolizer);
+void set_code_symbolizer(CodeSymbolizer symbolizer, CodeSymbolizer guest = {});
 
 // XENON_HOST_PROFILE: unset/"0" off; "1" samples every millisecond; another
 // number is the interval in microseconds (at least 100).

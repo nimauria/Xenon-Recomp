@@ -37,9 +37,14 @@ class GuestCodeMap {
   // unwind table says where that is, on Windows), else the nearest entry at
   // or below the address. Nothing for an address outside every entry's span.
   [[nodiscard]] std::optional<std::uint32_t> guest_for(std::uintptr_t address) const;
-  // "guest 823A73F8" for code the map covers; a fixed label for module code
-  // between entries that belongs to no guest function; nothing outside.
+  // "guest 823A73F8" for code the map covers; for module code between entries
+  // that belongs to no guest function, a label naming the host function by its
+  // offset in the module (where the host's unwind table knows it); nothing
+  // outside.
   [[nodiscard]] std::optional<std::string> describe(std::uintptr_t address) const;
+  // "guest 823A73F8" only for code that belongs to a guest function: what a
+  // profile credits as a guest caller.
+  [[nodiscard]] std::optional<std::string> guest_name(std::uintptr_t address) const;
 
   [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
   [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }

@@ -17,6 +17,28 @@ namespace {
 // How far past the last entry's start an address may still belong to it.
 constexpr std::uintptr_t kTailSpan = 1u << 20;
 
+#if defined(_WIN32) && defined(_M_X64)
+// The unwind entry of the whole function: optimised code splits one function
+// into several regions, each chained (directly or through another) to the
+// first.
+const RUNTIME_FUNCTION* primary_function(const RUNTIME_FUNCTION* function,
+                                         DWORD64 image_base) noexcept {
+  for (int hop = 0; hop < 32; ++hop) {
+    if (function->UnwindData & 1u) {  // an entry that points at another entry
+      function = reinterpret_cast<const RUNTIME_FUNCTION*>(image_base +
+                                                           (function->UnwindData & ~1u));
+      continue;
+    }
+    // UNWIND_INFO: version/flags, prologue size, code count, frame register,
+    // the codes (padded to an even count), then the chained entry.
+    const auto* info = reinterpret_cast<const std::uint8_t*>(image_base + function->UnwindData);
+    if (((info[0] >> 3) & UNW_FLAG_CHAININFO) == 0) break;
+    function = reinterpret_cast<const RUNTIME_FUNCTION*>(info + 4u + 2u * ((info[2] + 1u) & ~1u));
+  }
+  return function;
+}
+#endif
+
 }  // namespace
 
 std::optional<std::uintptr_t> GuestCodeMap::trampoline_target(std::uintptr_t host,
@@ -100,8 +122,9 @@ std::optional<std::uint32_t> GuestCodeMap::guest_for(std::uintptr_t address) con
   // The unwind table knows the enclosing function's start exactly; a leaf
   // function has no entry, and then the nearest start below stands.
   DWORD64 image_base = 0;
-  if (const auto* function =
+  if (const auto* region =
           RtlLookupFunctionEntry(static_cast<DWORD64>(address), &image_base, nullptr)) {
+    const auto* function = primary_function(region, image_base);
     const auto start = static_cast<std::uintptr_t>(image_base + function->BeginAddress);
     const auto* entry = at_or_below(start);
     if (entry && entry->host == start) return entry->guest;
@@ -114,16 +137,32 @@ std::optional<std::uint32_t> GuestCodeMap::guest_for(std::uintptr_t address) con
   return std::nullopt;
 }
 
-std::optional<std::string> GuestCodeMap::describe(std::uintptr_t address) const {
-  if (entries_.empty() || address < lowest_ || address >= highest_) return std::nullopt;
+std::optional<std::string> GuestCodeMap::guest_name(std::uintptr_t address) const {
   const auto guest = guest_for(address);
-  // Inside the generated code but in a function no guest entry names (a
-  // runtime helper the module carries): said so, rather than credited to
-  // whatever export symbol happens to lie below it.
-  if (!guest) return std::string("game module code outside any guest function");
+  if (!guest) return std::nullopt;
   char text[32];
   std::snprintf(text, sizeof(text), "guest %08X", static_cast<unsigned>(*guest));
   return std::string(text);
+}
+
+std::optional<std::string> GuestCodeMap::describe(std::uintptr_t address) const {
+  if (entries_.empty() || address < lowest_ || address >= highest_) return std::nullopt;
+  if (auto name = guest_name(address)) return name;
+  // Inside the generated code but in a function no guest entry names (a
+  // runtime helper the module carries): said so, rather than credited to
+  // whatever export symbol happens to lie below it.
+  std::string label = "game module code outside any guest function";
+#if defined(_WIN32) && defined(_M_X64)
+  DWORD64 image_base = 0;
+  if (const auto* region =
+          RtlLookupFunctionEntry(static_cast<DWORD64>(address), &image_base, nullptr)) {
+    char text[32];
+    std::snprintf(text, sizeof(text), " (+0x%X)",
+                  static_cast<unsigned>(primary_function(region, image_base)->BeginAddress));
+    label += text;
+  }
+#endif
+  return label;
 }
 
 }  // namespace xenon::core

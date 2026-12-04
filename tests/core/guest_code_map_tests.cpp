@@ -10,6 +10,13 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "xenon/core/guest_code_map.hpp"
 
 using xenon::core::GuestCodeMap;
@@ -105,11 +112,48 @@ void test_from_entries_prefers_the_first_pair_per_host_address() {
   assert(GuestCodeMap{}.describe(0x1000) == std::nullopt);
 }
 
+#if defined(_WIN32) && defined(_M_X64)
+// Optimised code splits a function into regions whose unwind entries chain to
+// the first: a sample in a later region belongs to the same guest function.
+void test_chained_unwind_regions_belong_to_their_function() {
+  auto* page = static_cast<unsigned char*>(
+      VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+  assert(page);
+  const auto base = reinterpret_cast<DWORD64>(page);
+  auto* table = reinterpret_cast<RUNTIME_FUNCTION*>(page + 0x800);
+  // [0x100,0x180) a function; [0x200,0x280) its second region, chained to it;
+  // [0x300,0x380) another function nothing registers.
+  const DWORD regions[3][3] = {{0x100, 0x180, 0x900}, {0x200, 0x280, 0x910}, {0x300, 0x380, 0x900}};
+  for (int i = 0; i < 3; ++i) {
+    table[i].BeginAddress = regions[i][0];
+    table[i].EndAddress = regions[i][1];
+    table[i].UnwindData = regions[i][2];
+  }
+  page[0x900] = 0x01;  // UNWIND_INFO version 1, no flags, no codes
+  page[0x910] = 0x01 | (UNW_FLAG_CHAININFO << 3);
+  std::memcpy(page + 0x914, &table[0], sizeof(RUNTIME_FUNCTION));
+  assert(RtlAddFunctionTable(table, 3, base));
+  const auto at = [&](std::size_t offset) { return static_cast<std::uintptr_t>(base + offset); };
+  const auto map = GuestCodeMap::from_entries({{at(0x100), 0x82000000u}});
+  assert(map.guest_for(at(0x110)) == 0x82000000u);
+  assert(map.guest_for(at(0x210)) == 0x82000000u && "a chained region is the same function");
+  assert(!map.guest_for(at(0x310)));
+  assert(!map.guest_name(at(0x310)));
+  assert(map.describe(at(0x310)) ==
+         std::string("game module code outside any guest function (+0x300)"));
+  assert(RtlDeleteFunctionTable(table));
+  VirtualFree(page, 0, MEM_RELEASE);
+}
+#endif
+
 }  // namespace
 
 int main() {
   test_trampoline_decoding();
   test_build_and_resolve();
   test_from_entries_prefers_the_first_pair_per_host_address();
+#if defined(_WIN32) && defined(_M_X64)
+  test_chained_unwind_regions_belong_to_their_function();
+#endif
   return 0;
 }

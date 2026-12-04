@@ -51,7 +51,8 @@ void XenonSession::start_guest_profile() {
             begin, end));
         if (!map->empty())
           logging::set_code_symbolizer(
-              [map](std::uintptr_t address) { return map->describe(address); });
+              [map](std::uintptr_t address) { return map->describe(address); },
+              [map](std::uintptr_t address) { return map->guest_name(address); });
       }
     } catch (...) {
       // Unnamed game code is still profiled.
