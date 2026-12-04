@@ -234,6 +234,9 @@ class GraphicsSystem {
     std::uint64_t sequence{};
   };
   std::deque<DeferredWrite> deferred_writes_{};
+  // The task of the latest deferred write still pending on [address, address +
+  // size), or 0.
+  [[nodiscard]] std::uint64_t pending_deferred_write(std::uint32_t address, std::uint32_t size);
   // Defers a guest write behind everything handed over (see
   // write_guest_after_work()).
   void defer_guest_write(std::uint32_t address, std::function<void()> write, std::uint32_t size);

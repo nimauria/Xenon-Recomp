@@ -417,7 +417,17 @@ void test_wait_barriers_say_what_they_poll() {
   xenon::gpu::ir::Stream stream;
   CommandProcessor cp(memory, regs, stream);
   std::vector<CommandProcessor::BarrierKind> kinds;
-  cp.set_guest_visible_barrier([&] { kinds.push_back(cp.last_barrier_kind()); });
+  std::vector<CommandProcessor::AwaitedValue> awaited;
+  constexpr std::uint32_t poll_later = 0x01214100;
+  store_be32(memory, poll_later, 0u);
+  cp.set_guest_visible_barrier([&] {
+    kinds.push_back(cp.last_barrier_kind());
+    const auto value = cp.awaited_value();
+    assert(value);
+    awaited.push_back(*value);
+    // Stands in for queued work that satisfies the last wait only once run.
+    if (value->memory && value->address == poll_later) store_be32(memory, poll_later, 9u);
+  });
   constexpr std::uint32_t commands = 0x01002C00;
   constexpr std::uint32_t poll_memory = 0x01214000;
   store_be32(memory, poll_memory, 0x12345678u);
@@ -432,6 +442,75 @@ void test_wait_barriers_say_what_they_poll() {
   assert((kinds == std::vector<CommandProcessor::BarrierKind>{
                        CommandProcessor::BarrierKind::Wait, CommandProcessor::BarrierKind::WaitRegister,
                        CommandProcessor::BarrierKind::WaitRegister}));
+  // Each barrier can ask what is awaited and whether it already holds.
+  assert(awaited.size() == 3u);
+  assert(awaited[0].memory && awaited[0].address == poll_memory && awaited[0].satisfied);
+  assert(!awaited[1].memory && awaited[1].address == 0x330u && awaited[1].satisfied);
+  assert(!awaited[2].memory && awaited[2].satisfied);
+  assert(!cp.awaited_value() && "nothing is awaited outside a wait's barrier");
+  write_words(memory, commands,
+              {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u,
+               poll_later | static_cast<std::uint32_t>(Endian::Swap8In32), 9u, 0xFFFFFFFFu, 0u});
+  cp.execute_buffer(commands, 6);
+  assert(awaited.size() == 4u && !awaited[3].satisfied);
+}
+
+// With a backend thread, the report says how many waits already held before
+// their barrier drained it - never counting one whose awaited word a pending
+// deferred write is about to change.
+void test_waits_already_met_are_counted() {
+  AddressSpace memory;
+  assert(memory.initialize());
+  xenon::gpu::GraphicsSystem graphics(memory);
+  struct SlowDrawBackend final : xenon::gpu::Backend {
+    void begin_submission(AddressSpace&, xenon::gpu::Edram&) override {}
+    void consume(const xenon::gpu::ir::Command& command) override {
+      if (std::holds_alternative<xenon::gpu::ir::DrawPacket>(command))
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    void end_submission() override {}
+    bool make_guest_memory_cpu_visible(std::uint32_t, std::uint32_t) override { return true; }
+    bool make_edram_canonical() override { return true; }
+    bool invalidate_edram_native_state() override { return true; }
+    xenon::gpu::PresentStatus present(const xenon::gpu::PresentationFrame&) override {
+      return xenon::gpu::PresentStatus::NotConfigured;
+    }
+    bool resize_presentation(std::uint32_t, std::uint32_t) override { return false; }
+    bool presentation_ready() const noexcept override { return false; }
+  } backend;
+  constexpr std::uint32_t ring = 0x01011000;
+  constexpr std::uint32_t idle_word = 0x01220000;
+  constexpr std::uint32_t fence_word = 0x01220100;
+  store_be32(memory, idle_word, 7u);
+  store_be32(memory, fence_word, 1u);
+  graphics.start_backend_thread();
+  const auto initiator =
+      make_draw_initiator(PrimitiveType::TriangleList, DrawSource::AutoIndex, 3);
+  const auto swapped = static_cast<std::uint32_t>(Endian::Swap8In32);
+  std::vector<std::uint32_t> words;
+  const auto draws = [&] {
+    for (int i = 0; i < 16; ++i)
+      words.insert(words.end(), {make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
+  };
+  // A word nothing writes, already as awaited: its drain was not needed.
+  draws();
+  words.insert(words.end(), {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u,
+                             idle_word | swapped, 7u, 0xFFFFFFFFu, 0u});
+  // A word a deferred write is still on its way to: not counted, even though
+  // it reads as awaited now.
+  draws();
+  words.insert(words.end(), {make_packet_type3(Type3Opcode::MemWrite, 2), fence_word | swapped, 1u,
+                             make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u,
+                             fence_word | swapped, 1u, 0xFFFFFFFFu, 0u});
+  for (std::uint32_t i = 0; i < words.size(); ++i) store_be32(memory, ring + i * 4u, words[i]);
+  const auto waits = xenon::gpu::perf::peek(xenon::gpu::perf::Counter::BarrierWaits);
+  const auto met = xenon::gpu::perf::peek(xenon::gpu::perf::Counter::BarrierWaitsMet);
+  const auto count = static_cast<std::uint32_t>(words.size());
+  assert(graphics.submit_ring(backend, ring, 256, 0, count) == count);
+  graphics.stop_backend_thread();
+  assert(xenon::gpu::perf::peek(xenon::gpu::perf::Counter::BarrierWaits) - waits == 2u);
+  assert(xenon::gpu::perf::peek(xenon::gpu::perf::Counter::BarrierWaitsMet) - met == 1u);
+  assert(xenon::gpu::perf::peek(xenon::gpu::perf::Counter::BarrierWaitMetNs) > 0u);
 }
 
 void test_pm4_compact_register_waits(AddressSpace& memory,
@@ -2965,6 +3044,7 @@ int main() {
   test_pm4_cond_write(memory, cp, regs);
   test_pm4_wait_reg_mem(memory, cp);
   test_wait_barriers_say_what_they_poll();
+  test_waits_already_met_are_counted();
   test_pm4_compact_register_waits(memory, cp, regs);
   test_load_alu_constant(memory, cp, regs);
   test_event_write_and_fences(memory, cp, regs);

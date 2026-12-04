@@ -261,6 +261,11 @@ void test_register_waits_are_reported_apart() {
   assert(contains(transfers, "mirror upload 5.0 MB (2.5 ms)"));
   assert(contains(transfers, "texture walks cheaper 7 journal unknown 2"));
   assert(contains(perf::take_line(1.0), "mirror upload 0.0 MB (0.0 ms)"));
+  perf::add(perf::Counter::BarrierWaitsMet, 2u);
+  perf::add(perf::Counter::BarrierWaitMetNs, 3'000'000u);
+  perf::add(perf::Counter::SyncHoldNs, 4'000'000u);
+  assert(contains(perf::take_line(1.0), "waits already met 2 (3 ms) | sync held 4 ms"));
+  assert(contains(perf::take_line(1.0), "waits already met 0 (0 ms) | sync held 0 ms"));
 }
 
 // Counters added from several threads while the window is taken concurrently:
