@@ -18,6 +18,9 @@ from pathlib import Path
 
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
+# add_test(<name> "<program>" ...) as CMake writes it into CTestTestfile.cmake.
+ADD_TEST_PATTERN = re.compile(
+    r'^\s*add_test\((?:\[(=*)\[.*?\]\1\]|"(?:[^"\\]|\\.)*"|\S+)\s+"([^"]+)"', re.MULTILINE)
 MAIN_PATTERN = re.compile(r"\b(?:int|auto)\s+(?:main|wmain)\s*\(")
 
 
@@ -62,6 +65,31 @@ def ctest_names(build: Path) -> set[str]:
         capture_output=True, check=True, text=True,
     )
     return {test["name"] for test in json.loads(result.stdout)["tests"]}
+
+
+def program_name(path: str) -> str:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return name[:-4] if name.lower().endswith(".exe") else name
+
+
+def ctest_programs(build: Path) -> set[str]:
+    """The programs the registered tests run. Read from CTest's own files:
+    `ctest --show-only` leaves the command out for a program not built yet."""
+    programs = set()
+    for listing in build.rglob("CTestTestfile.cmake"):
+        for match in ADD_TEST_PATTERN.finditer(listing.read_text(encoding="utf-8", errors="replace")):
+            programs.add(program_name(match.group(2)))
+    return programs
+
+
+def runs_as_test(target_names: set[str], targets: dict[str, dict], registered: set[str],
+                 programs: set[str]) -> bool:
+    """A test target is one a CTest entry is named after, or runs - under any
+    name, as when each case of one program is registered separately."""
+    if target_names & registered:
+        return True
+    return any(program_name(targets.get(name, {}).get("nameOnDisk", name)) in programs
+               for name in target_names)
 
 
 def inactive_reason(path: Path, targets: dict[str, dict], cache: dict[str, str]) -> str | None:
@@ -136,6 +164,7 @@ def check(build: Path, source: Path) -> int:
         raise RuntimeError(f"Build directory belongs to {configured_source}, expected {source}")
     targets, owners = load_targets(build, source)
     registered = ctest_names(build)
+    programs = ctest_programs(build)
     production = [*sorted((source / "src").rglob("*.cpp")),
                   *sorted((source / "launcher" / "src").rglob("*.cpp")),
                   *sorted((source / "runtime_host" / "src").rglob("*.cpp"))]
@@ -161,7 +190,8 @@ def check(build: Path, source: Path) -> int:
         test_count += 1
         relative = file.relative_to(source)
         target_names = owners.get(file.resolve(), set())
-        if target_names & registered or any(non_ctest_executable(name) for name in target_names):
+        if runs_as_test(target_names, targets, registered, programs) or any(
+                non_ctest_executable(name) for name in target_names):
             continue
         if reason := inactive_reason(relative, targets, cache):
             skipped.append((relative, reason))
