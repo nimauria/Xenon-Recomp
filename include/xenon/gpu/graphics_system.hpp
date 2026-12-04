@@ -214,6 +214,9 @@ class GraphicsSystem {
   RegisterFile registers_{};
   ir::Stream stream_{};
   ir::CommandBufferPool command_buffers_{};
+  // Storage for the next batch, from the pool; a miss (the batch will grow a
+  // vector from empty) is counted in the perf line.
+  [[nodiscard]] std::vector<ir::Command> recycled_commands();
   Edram edram_{};
   CommandProcessor command_processor_;
   TemporalFrameAnalyzer temporal_{};

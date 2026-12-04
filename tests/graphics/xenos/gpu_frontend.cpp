@@ -2823,7 +2823,22 @@ void test_command_buffers_are_reused() {
     pool.release(std::move(spare));
   }
   pool.release(std::vector<gir::Command>{});
-  assert(pool.kept() == 4u);
+  assert(pool.kept() == 8u);
+  // Regression: as many batches as the backend queue holds in AC6 flight (16,
+  // plus one being filled and one being consumed) all get their storage back;
+  // the pool kept 4, so the rest grew new vectors.
+  gir::CommandBufferPool deep;
+  std::vector<std::vector<gir::Command>> in_flight(18);
+  for (auto& commands : in_flight) commands.reserve(4);
+  for (auto& commands : in_flight) deep.release(std::move(commands));
+  for (std::size_t i = 0; i < in_flight.size(); ++i) assert(deep.acquire().capacity() >= 4u);
+  // The number kept stays bounded.
+  for (std::size_t i = 0; i < gir::CommandBufferPool::kKept + 8u; ++i) {
+    std::vector<gir::Command> spare;
+    spare.reserve(4);
+    deep.release(std::move(spare));
+  }
+  assert(deep.kept() == gir::CommandBufferPool::kKept);
   std::cout << "  [ok] command batches reuse their storage\n";
 }
 

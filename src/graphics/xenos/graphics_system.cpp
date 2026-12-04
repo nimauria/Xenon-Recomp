@@ -832,6 +832,12 @@ void GraphicsSystem::end_frame_capture_if_done(Backend& backend, std::uint32_t n
   frame_capture_.reset();
 }
 
+std::vector<ir::Command> GraphicsSystem::recycled_commands() {
+  auto storage = command_buffers_.acquire();
+  if (storage.capacity() == 0u) perf::add(perf::Counter::CommandBufferMisses, 1u);
+  return storage;
+}
+
 bool GraphicsSystem::streaming() {
   if (drain_streaming_) return true;
   if (!executor_.running() ||
@@ -847,7 +853,7 @@ void GraphicsSystem::run_ir_then(Backend& backend, bool all, bool submit,
   if (all || command_processor_.draw_count() != draws_at_last_execute_) {
     draws_at_last_execute_ = command_processor_.draw_count();
     draws_since_hand_off_ = 0;
-    commands = stream_.take(command_buffers_.acquire());
+    commands = stream_.take(recycled_commands());
     record_for_capture(commands);
     if (executor_.running()) backend.prefetch_shaders(commands);
     if (temporal_.active())
@@ -1077,7 +1083,7 @@ void GraphicsSystem::execute_ir(Backend& backend, bool submit) {
     stream_.clear();
     return;
   }
-  auto commands = stream_.take(command_buffers_.acquire());
+  auto commands = stream_.take(recycled_commands());
   // Shaders loaded in this stretch start compiling now, on workers, ahead of
   // the backend reaching them.
   backend.prefetch_shaders(commands);

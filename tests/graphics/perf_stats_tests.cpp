@@ -193,6 +193,16 @@ void test_register_waits_are_reported_apart() {
   const auto line = perf::take_line(1.0);
   assert(contains(line, "waits on registers 4 (6 ms)"));
   assert(contains(perf::take_line(1.0), "waits on registers 0 (0 ms)"));
+  perf::add(perf::Counter::CommandBufferMisses, 3u);
+  perf::add(perf::Counter::MirrorBytes, 5u * 1024u * 1024u);
+  perf::add(perf::Counter::MirrorSnapshotNs, 2'500'000u);
+  perf::add(perf::Counter::TextureWalksByCost, 7u);
+  perf::add(perf::Counter::TextureWalksUnknown, 2u);
+  const auto transfers = perf::take_line(1.0);
+  assert(contains(transfers, "cmdbuf new 3 |"));
+  assert(contains(transfers, "mirror upload 5.0 MB (2.5 ms)"));
+  assert(contains(transfers, "texture walks cheaper 7 journal unknown 2"));
+  assert(contains(perf::take_line(1.0), "mirror upload 0.0 MB (0.0 ms)"));
 }
 
 // Counters added from several threads while the window is taken concurrently:

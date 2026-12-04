@@ -68,6 +68,12 @@
 //               backend, by kind - CP interrupt, front-buffer flip, wait on
 //               memory or a register, guest write or instruction store -
 //               with the time each kind held it
+//   waits on registers  of the wait barriers, those polling a register
+//   cmdbuf new  command batches that grew new storage (the pool had none)
+//   mirror upload  MiB of guest memory staged into the GPU mirror and the CPU
+//               time copying it
+//   texture walks  page-epoch walks by reason: cheaper than asking the write
+//               journal, or the journal could not answer
 //
 // Frame timeline (XENON_FRAME_TIMELINE=1, or with XENON_HOST_PROFILE):
 // frame_timeline.log gets one line per presented frame - when it was
@@ -175,6 +181,11 @@ enum class Counter : std::uint32_t {
   PipelineFailures,    // pipeline builds that failed
   BarrierWaitRegisters,   // ... of BarrierWaits, those polling a register (the rest poll memory)
   BarrierWaitRegisterNs,  // time the frontend was held by them
+  CommandBufferMisses,    // command batches that found no recycled storage
+  MirrorBytes,            // guest bytes staged into the mirror's upload ring
+  MirrorSnapshotNs,       // CPU time copying them out of guest memory
+  TextureWalksByCost,     // of TextureConsumeWalks: fewer pages than epochs
+  TextureWalksUnknown,    // of TextureConsumeWalks: the journal could not answer
   Count,
 };
 

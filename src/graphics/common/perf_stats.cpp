@@ -235,7 +235,7 @@ std::string take_line(double seconds) {
     window.window_index = ++g_window_index;
     g_window_summary = window;
   }
-  char line[2560];
+  char line[4096];
   std::snprintf(line, sizeof(line),
                 "frames %.1f/s ms p50 %.1f p95 %.1f p99 %.1f max %.1f | swaps %.1f/s | ring %.0f ms "
                 "ir %.0f ms present %.0f ms | fence %.0f ms (%llu waits) | shader %llu (%.0f ms) "
@@ -252,7 +252,9 @@ std::string take_line(double seconds) {
                 "up %llu reuse %llu binds set %llu skip %llu texmark %llu (%llu touched) "
                 "imload hit %llu miss %llu mirror batches %llu ranges %llu constfill skip %llu "
                 "blocks %llu texconsume journal %llu walk %llu | pipelines queued %llu failed "
-                "%llu wait %.0f ms (%llu) | waits on registers %llu (%.0f ms)\n",
+                "%llu wait %.0f ms (%llu) | waits on registers %llu (%.0f ms) | cmdbuf new %llu | "
+                "mirror upload %.1f MB (%.1f ms) | texture walks cheaper %llu journal unknown "
+                "%llu\n",
                 window.fps, window.frame_ms_p50,
                 window.frame_ms_p95, window.frame_ms_p99, window.frame_ms_max,
                 window.swaps_per_second, ms(take(Counter::RingNs)),
@@ -341,7 +343,12 @@ std::string take_line(double seconds) {
                 ms(take(Counter::PipelineWaitNs)),
                 static_cast<unsigned long long>(take(Counter::PipelineWaits)),
                 static_cast<unsigned long long>(take(Counter::BarrierWaitRegisters)),
-                ms(take(Counter::BarrierWaitRegisterNs)));
+                ms(take(Counter::BarrierWaitRegisterNs)),
+                static_cast<unsigned long long>(take(Counter::CommandBufferMisses)),
+                static_cast<double>(take(Counter::MirrorBytes)) / (1024.0 * 1024.0),
+                ms(take(Counter::MirrorSnapshotNs)),
+                static_cast<unsigned long long>(take(Counter::TextureWalksByCost)),
+                static_cast<unsigned long long>(take(Counter::TextureWalksUnknown)));
   return line;
 }
 

@@ -186,6 +186,11 @@ class Stream {
 // GPU pump thread in AC6 flight).
 class CommandBufferPool {
  public:
+  // How many buffers are kept: the backend queue reaches 16 batches in AC6
+  // flight (mean 8), plus the one being filled and the one being consumed.
+  // Keeping fewer dropped storage the next batches then had to grow again.
+  static constexpr std::size_t kKept = 32;
+
   [[nodiscard]] std::vector<Command> acquire() {
     std::scoped_lock lock(mutex_);
     if (free_.empty()) return {};
@@ -206,8 +211,6 @@ class CommandBufferPool {
   }
 
  private:
-  // Batches in flight at once: one being filled, one queued, one consuming.
-  static constexpr std::size_t kKept = 4;
   mutable std::mutex mutex_;
   std::vector<std::vector<Command>> free_;
 };

@@ -108,12 +108,18 @@ bool GuestMemoryMirror::synchronize_range(
     // Release ownership before taking the snapshot. A CPU write racing after
     // this point will re-dirty the exact bytes and therefore cannot be lost.
     coherency_.commit_cpu_upload(chunk_address, chunk_size);
-    if (!memory_->copy_physical_range(
-            chunk_address, upload_bytes.subspan(*offset, chunk_size))) {
+    bool copied = false;
+    {
+      const perf::ScopedTime timed(perf::Counter::MirrorSnapshotNs);
+      copied = memory_->copy_physical_range(chunk_address,
+                                            upload_bytes.subspan(*offset, chunk_size));
+    }
+    if (!copied) {
       coherency_.rollback_cpu_upload(chunk_address, chunk_size);
       error_ = "failed to snapshot Xbox physical memory";
       return false;
     }
+    perf::add(perf::Counter::MirrorBytes, chunk_size);
     pending_.push_back({chunk_address, chunk_size, *offset});
   }
   return true;
