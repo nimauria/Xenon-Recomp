@@ -1,5 +1,8 @@
 #include <iostream>
+#include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 #include "xenon/core/session.hpp"
 #include "xenon/logging/activity_trace.hpp"
@@ -10,6 +13,21 @@
 #endif
 
 namespace xenon::core {
+
+namespace {
+
+// What a guest thread that did not stop at shutdown still runs against: its
+// guest memory, kernel objects and code cache. They are kept for the rest of
+// the process (never freed) instead of being destroyed under that thread.
+struct AbandonedGuestState {
+  std::vector<std::shared_ptr<void>> shared;
+};
+AbandonedGuestState& abandoned_guest_state() {
+  static auto* state = new AbandonedGuestState();  // deliberately never destroyed
+  return *state;
+}
+
+}  // namespace
 
 void XenonSession::shutdown() {
   if (state() == SessionState::Uninitialized) {
@@ -128,6 +146,24 @@ void XenonSession::shutdown() {
     }
     detach_module_runtime_actions();
     native_extension_handle_ = nullptr;
+  }
+
+  if (!still_running.empty()) {
+    // The threads that did not stop still execute guest code: every access
+    // goes to memory_, and every kernel call to kernel_process_. Freeing
+    // them (or clearing guest memory) would pull state out from under those
+    // threads, so they are handed to the process-lifetime holder and this
+    // session lets go of them without destroying them.
+    static std::mutex abandon_mutex;
+    std::scoped_lock abandon_lock(abandon_mutex);
+    auto& abandoned = abandoned_guest_state();
+    if (memory_) abandoned.shared.push_back(std::exchange(memory_, nullptr));
+    if (kernel_memory_) abandoned.shared.push_back(std::exchange(kernel_memory_, nullptr));
+    if (kernel_process_) abandoned.shared.push_back(std::exchange(kernel_process_, nullptr));
+    if (code_cache_) abandoned.shared.push_back(std::shared_ptr<cpu::ExecutableCodeCache>(code_cache_.release()));
+    if (dynamic_fallback_)
+      abandoned.shared.push_back(
+          std::shared_ptr<cpu::DynamicFallbackExecutor>(dynamic_fallback_.release()));
   }
 
   shutdown_step("releasing XAM, input and the GPU");

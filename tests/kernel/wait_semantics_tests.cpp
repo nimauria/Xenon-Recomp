@@ -232,10 +232,13 @@ void test_wait_any_wakes_when_a_thread_terminates() {
   assert(worker->join());
 }
 
-// terminate() marks a thread terminated while its guest code may still be
-// running; a multi-object wait on the thread must wake then, not only when
-// the host thread finishes.
-void test_wait_any_wakes_when_a_running_thread_is_terminated() {
+// terminate() only requests the stop of a thread whose guest code is still
+// running; the thread object is signalled by the thread itself once it has
+// stopped (on the Xbox 360, PspExitThread -> KeTerminateThread on the exiting
+// thread). A multi-object wait on it must not be satisfied while it still
+// runs, and must wake promptly once it stops. (This used to assert the
+// opposite: that the wait completed at terminate(), while the target still ran.)
+void test_wait_any_on_a_terminated_thread_completes_when_it_stops() {
   std::atomic<bool> release_worker{false};
   ThreadCreationParams params{};
   auto worker = std::make_shared<KernelThread>(
@@ -250,12 +253,16 @@ void test_wait_any_wakes_when_a_running_thread_is_terminated() {
   std::atomic<WaitResult> result{WaitResult::Failed};
   std::thread waiter([&] { result = wait_any({never, worker}, 5000ms, index); });
   std::this_thread::sleep_for(30ms);
-  const auto terminated = std::chrono::steady_clock::now();
   assert(worker->terminate(3));
+  std::this_thread::sleep_for(100ms);
+  assert(result.load() == WaitResult::Failed &&
+         "the wait is not satisfied while the terminated thread still runs");
+  assert(!worker->has_exited());
+  const auto released = std::chrono::steady_clock::now();
+  release_worker = true;
   waiter.join();
   assert(result.load() == WaitResult::Success && index == 1);
-  assert(std::chrono::steady_clock::now() - terminated < 2000ms);
-  release_worker = true;
+  assert(std::chrono::steady_clock::now() - released < 2000ms);
   assert(worker->join());
 }
 
@@ -305,7 +312,7 @@ int main() {
   test_overlapping_wait_all_in_opposite_orders_does_not_deadlock();
   test_wait_all_deepens_a_mutant_the_waiter_already_owns();
   test_wait_any_wakes_when_a_thread_terminates();
-  test_wait_any_wakes_when_a_running_thread_is_terminated();
+  test_wait_any_on_a_terminated_thread_completes_when_it_stops();
   test_each_signal_wakes_wait_any_promptly();
   std::cout << "All multi-object wait semantics tests passed!\n";
   return 0;

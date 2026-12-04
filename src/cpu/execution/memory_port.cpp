@@ -7,6 +7,7 @@
 #include <iterator>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -358,6 +359,44 @@ void protect_guarded_pages() noexcept {
   }
 }
 
+// The thread that protects the guarded pages again every half second, and
+// the exception handler, both owned for as long as the guarded guest memory
+// exists: release_write_watch_pages() stops and joins the thread and removes
+// the handler before that memory goes. (The thread used to be detached and
+// run forever, write-protecting pages of guest memory that had been freed -
+// and possibly reused by the host - after the address space was destroyed.)
+// Never destroyed itself, so process-exit order cannot destroy a joinable
+// std::thread.
+struct GuardReprotector {
+  std::mutex mutex;
+  std::condition_variable wake;
+  bool stop{false};
+  std::thread thread;
+  void* handler{};
+};
+GuardReprotector& guard_reprotector() {
+  static auto* reprotector = new GuardReprotector();
+  return *reprotector;
+}
+
+void start_guard_reprotector() {
+  auto& reprotector = guard_reprotector();
+  if (reprotector.thread.joinable()) return;
+  {
+    std::lock_guard lock(reprotector.mutex);
+    reprotector.stop = false;
+  }
+  reprotector.thread = std::thread([&reprotector] {
+    std::unique_lock lock(reprotector.mutex);
+    while (!reprotector.wake.wait_for(lock, std::chrono::milliseconds(500),
+                                      [&] { return reprotector.stop; })) {
+      lock.unlock();
+      protect_guarded_pages();
+      lock.lock();
+    }
+  });
+}
+
 // Guards the pages of the watched range (its first 64 KiB), installs the
 // handler and starts the protecting thread. Runs once per process: the
 // caller holds g_guard_mutex and has checked that nothing is guarded yet.
@@ -389,22 +428,70 @@ void guard_watched_range() noexcept {
     }
   }
   guard.count.store(count, std::memory_order_release);
-  AddVectoredExceptionHandler(1, write_watch_guard_handler);
+  auto& reprotector = guard_reprotector();
+  if (!reprotector.handler)
+    reprotector.handler = AddVectoredExceptionHandler(1, write_watch_guard_handler);
   protect_guarded_pages();
   // Aperture pages are mapped as the guest first touches them, so the
   // protection is applied again every half second.
-  std::thread([] {
-    for (;;) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(500));
-      protect_guarded_pages();
-    }
-  }).detach();
+  start_guard_reprotector();
 }
 
 std::mutex g_guard_mutex;
 
 }  // namespace
 #endif
+
+void release_write_watch_pages(std::byte* physical_base) noexcept {
+#if defined(_WIN32)
+  std::lock_guard<std::mutex> lock(g_guard_mutex);
+  auto& guard = g_watch_guard;
+  if (!physical_base || guard.physical_base != physical_base) return;
+  auto& reprotector = guard_reprotector();
+  if (reprotector.thread.joinable()) {
+    {
+      std::lock_guard stop_lock(reprotector.mutex);
+      reprotector.stop = true;
+    }
+    reprotector.wake.notify_all();
+    reprotector.thread.join();
+  }
+  // Writable again while still mapped, then forgotten by the handler.
+  const auto count = guard.count.load(std::memory_order_acquire);
+  for (std::size_t i = 0; i < count; ++i) {
+    DWORD previous{};
+    (void)VirtualProtect(guard.pages[i], kGuardPageBytes, PAGE_READWRITE, &previous);
+  }
+  guard.count.store(0u, std::memory_order_release);
+  if (reprotector.handler) {
+    RemoveVectoredExceptionHandler(reprotector.handler);
+    reprotector.handler = nullptr;
+  }
+  guard.physical_base = nullptr;
+  guard.aperture_base = nullptr;
+  guard.alias_virtual = 0u;
+  guard.alias_physical = 0u;
+#else
+  (void)physical_base;
+#endif
+}
+
+std::size_t write_watch_guarded_page_count() noexcept {
+#if defined(_WIN32)
+  return g_watch_guard.count.load(std::memory_order_acquire);
+#else
+  return 0u;
+#endif
+}
+
+bool write_watch_reprotector_running() noexcept {
+#if defined(_WIN32)
+  std::lock_guard<std::mutex> lock(g_guard_mutex);
+  return guard_reprotector().thread.joinable();
+#else
+  return false;
+#endif
+}
 
 void guard_write_watch_pages(std::byte* physical_base, std::byte* aperture_base) noexcept {
 #if defined(_WIN32)

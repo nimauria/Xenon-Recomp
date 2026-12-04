@@ -113,6 +113,17 @@ void set_write_watch(std::uint32_t physical, std::uint32_t length) noexcept;
 // records where guest memory is, for arm_write_watch().
 void guard_write_watch_pages(std::byte* physical_base, std::byte* aperture_base) noexcept;
 
+// Undoes guard_write_watch_pages() for guest memory at `physical_base`, which
+// is going away: stops and joins the thread that re-protects the guarded
+// pages, makes them writable and removes the exception handler. A no-op for
+// memory that is not the guarded one. A later guard_write_watch_pages() can
+// guard new memory.
+void release_write_watch_pages(std::byte* physical_base) noexcept;
+// How many host pages are guarded now, and whether the re-protecting thread
+// runs (0 / false off Windows).
+[[nodiscard]] std::size_t write_watch_guarded_page_count() noexcept;
+[[nodiscard]] bool write_watch_reprotector_running() noexcept;
+
 // The guest page table (fast_memory page entries) a report reads the storing
 // thread's guest stack through: each report walks the r1 back chain and lists
 // the saved return addresses - the guest call stack, which names the caller

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 
 #include "xenon/kernel/mutant.hpp"
@@ -101,21 +102,24 @@ KernelThread::KernelThread(ThreadEntry entry, const ThreadCreationParams& params
 }
 
 KernelThread::~KernelThread() {
-  if (host_thread_) {
-    // False only when the thread already finished, which is fine here.
-    static_cast<void>(terminate(0xDEADBEEF));
-    // A bounded wait, not the previous unconditional host_thread_->join():
-    // terminate() cannot interrupt a thread already running non-preemptible
-    // compiled guest code (see terminate()'s own doc comment), so an
-    // unconditional join here could hang process teardown forever on a
-    // wedged guest thread. Detach on timeout instead - the host thread
-    // continues in the background until the process exits; there is no
-    // standard-C++ way to force-kill another thread.
-    constexpr std::uint32_t kDestructorJoinTimeoutMs = 5000;
-    if (!join(kDestructorJoinTimeoutMs) && host_thread_->joinable()) {
-      host_thread_->detach();
-    }
+  if (!host_thread_ || !host_thread_->joinable()) return;
+  // The last reference was released by the host thread itself, after
+  // thread_main() returned (the reference start() gave it): nothing of this
+  // object is touched on that thread any more, and a thread cannot join
+  // itself.
+  if (host_thread_->is_current()) {
+    host_thread_->detach();
+    return;
   }
+  // From any other thread. A shared-owned object only gets here once the
+  // host thread dropped its reference, i.e. thread_main() has returned, so
+  // the join below waits for nothing but the thread's exit. An object owned
+  // by value is kept alive by its owner, which must not free it while
+  // thread_main() still runs on it: stop the thread and wait. (Detaching on a
+  // timeout, as this did before, freed the object under a still-running
+  // thread_main() - a use-after-free.)
+  if (!host_holds_reference_) static_cast<void>(terminate(0xDEADBEEF));
+  host_thread_->join();
 }
 
 ThreadState KernelThread::state() const noexcept {
@@ -218,11 +222,22 @@ bool KernelThread::start() {
   }
 
   try {
+    // The host thread's own reference (see the class comment): the object
+    // outlives thread_main() whoever else drops theirs.
+    auto self = weak_from_this().lock();
+    host_holds_reference_ = self != nullptr;
     // The guest's requested stack (and a floor): std::thread would take the
     // host's default, which on a small-stack libc overflows on ordinary
     // guest recursion.
-    host_thread_ = std::make_unique<HostThread>([this] { thread_main(); },
-                                                guest_host_stack_bytes(stack_size_));
+    host_thread_ = std::make_unique<HostThread>(
+        [this, self = std::move(self)]() mutable {
+          thread_main();
+          // May be the last reference: ~KernelThread() then runs here, on
+          // this thread, and detaches it. Nothing below touches the object.
+          self.reset();
+        },
+        guest_host_stack_bytes(stack_size_));
+    started_.store(true, std::memory_order_release);
 #if defined(_WIN32)
     apply_host_priority(*host_thread_, priority_);
     apply_host_affinity(*host_thread_, processor_affinity_);
@@ -281,23 +296,32 @@ bool KernelThread::resume() {
 }
 
 bool KernelThread::terminate(std::uint32_t exit_code) {
-  std::scoped_lock lock(mutex_);
-  if (state_ == ThreadState::Terminated) {
-    return false;
-  }
+  {
+    std::scoped_lock lock(mutex_);
+    if (state_ == ThreadState::Terminated) {
+      return false;
+    }
 
-  exit_code_ = exit_code;
-  state_ = ThreadState::Terminated;
-  terminated_.store(true, std::memory_order_release);
-  safepoint_requested_.store(true, std::memory_order_release);
+    exit_code_ = exit_code;
+    state_ = ThreadState::Terminated;
+    terminated_.store(true, std::memory_order_release);
+    safepoint_requested_.store(true, std::memory_order_release);
+    // Only a stop request for a running thread: the thread object is
+    // signalled by thread_main() once guest code has stopped and the rundown
+    // is done. A thread that was never started has no code to stop - it has
+    // exited now, and start() refuses it from here on.
+    if (!host_thread_) exited_.store(true, std::memory_order_seq_cst);
+    // Wakes a thread_main() parked at entry (create_suspended, never
+    // resumed), or mid-execution at a dispatch_guest_thread() safepoint via
+    // wait_while_suspended(), so it observes Terminated and exits instead of
+    // parking forever - real CREATE_SUSPENDED threads can be terminated
+    // without ever having run, and a suspended running thread can be
+    // terminated without ever being resumed.
+    suspend_condition_.notify_all();
+  }
+  // Ends a kernel wait the thread itself is blocked in (it registers on its
+  // own list; wait.cpp), and wakes waiters on an unstarted thread.
   multi_waiters_.notify_always();
-  // Wakes a thread_main() parked at entry (create_suspended, never resumed),
-  // or mid-execution at a dispatch_guest_thread() safepoint via
-  // wait_while_suspended(), so it observes Terminated and exits instead of
-  // parking forever - real CREATE_SUSPENDED threads can be terminated
-  // without ever having run, and a suspended running thread can be
-  // terminated without ever being resumed.
-  suspend_condition_.notify_all();
   return true;
 }
 
@@ -316,25 +340,15 @@ void KernelThread::wait_while_suspended() {
 }
 
 bool KernelThread::join(std::uint32_t timeout_ms) {
-  if (!host_thread_) {
+  if (!started()) {
     return false;
   }
 
-  // A thread must never join itself: std::thread::join() is documented to
-  // throw std::system_error(resource_deadlock_would_occur) when called with
-  // get_id()==std::this_thread::get_id(), and this is genuinely reachable
-  // here - the last std::shared_ptr<KernelThread> reference can drop (e.g. a
-  // temporary from ThreadManager::get_thread() going out of scope) while
-  // still executing guest code ON this same host thread, late in
-  // thread_main()'s own natural completion, running this destructor/join
-  // synchronously on itself. Detach instead: the host thread is already at
-  // (or extremely close to) completion_future_ being ready in that case, so
-  // there is nothing left to actually wait for.
-  if (host_thread_->is_current()) {
-    if (host_thread_->joinable()) {
-      host_thread_->detach();
-    }
-    return true;
+  // A thread never finishes while it waits for itself. (This used to detach
+  // the host thread and report success, so a thread waiting on its own
+  // handle "saw" itself finished while still running.)
+  if (is_current_host_thread()) {
+    return false;
   }
 
   // completion_future_ is set exactly once by thread_main() right before it
@@ -364,7 +378,7 @@ bool KernelThread::join(std::uint32_t timeout_ms) {
 }
 
 bool KernelThread::is_current_host_thread() const noexcept {
-  return host_thread_ && host_thread_->is_current();
+  return current() == this;
 }
 
 std::optional<std::uint64_t> KernelThread::get_tls(std::uint32_t slot) const {
@@ -447,9 +461,12 @@ void KernelThread::thread_main() {
       exit_code_ = result;
       state_ = ThreadState::Terminated;
       terminated_.store(true, std::memory_order_release);
-      multi_waiters_.notify_always();
     }
+    // The thread object becomes signalled here, from the exiting thread,
+    // after its guest code stopped and its rundown is done - and only here.
+    exited_.store(true, std::memory_order_seq_cst);
   }
+  multi_waiters_.notify_always();
   t_current_thread = nullptr;
   completion_promise_.set_value();
 }
@@ -516,7 +533,7 @@ std::size_t ThreadManager::reap_finished_threads() {
       // apart from "I am still on my own stack, marked terminated out from
       // under me". A thread can never be its own is_current_host_thread()
       // match while calling this, so it can never reap itself.
-      if (it->second->is_terminated() && !it->second->is_current_host_thread()) {
+      if (it->second->has_exited() && !it->second->is_current_host_thread()) {
         finished.push_back(std::move(it->second));
         it = threads_.erase(it);
       } else {
@@ -524,20 +541,14 @@ std::size_t ThreadManager::reap_finished_threads() {
       }
     }
   }
-  // `finished` is destroyed here, outside mutex_. If ThreadManager held the
-  // last reference to a given thread, this synchronously runs
-  // ~KernelThread(), which already performs its own bounded
-  // terminate()+join(5s)+detach-on-timeout (see the destructor) - the same
-  // shape of cleanup shutdown() relies on. Deliberately not join()-ing
-  // again first: is_terminated()==true does not guarantee the host thread
-  // has actually returned (terminate() cannot interrupt non-preemptible
-  // compiled guest code already in flight), and an extra untimed join here
-  // could stall whatever called reap_finished_threads() (e.g.
-  // create_thread(), on what may be a hot path) on a wedged thread.
+  // `finished` is destroyed here, outside mutex_. Each has exited, so if
+  // this was its last reference ~KernelThread() only joins a host thread
+  // that is past thread_main() (and a still-running thread cannot be freed
+  // at all: its host thread holds its own reference).
   return finished.size();
 }
 
-std::vector<std::uint32_t> ThreadManager::shutdown() {
+std::vector<std::uint32_t> ThreadManager::shutdown(std::chrono::milliseconds budget) {
   std::vector<std::shared_ptr<KernelThread>> threads_copy;
   {
     std::scoped_lock lock(mutex_);
@@ -548,18 +559,22 @@ std::vector<std::uint32_t> ThreadManager::shutdown() {
     threads_.clear();
   }
 
-  // Terminate and join all threads outside the lock. Bounded, not
-  // unconditional: a thread stuck running non-preemptible compiled guest
-  // code must not be able to hang process/session teardown forever (see
-  // KernelThread's destructor, which applies the same bound and detaches on
-  // timeout - reached here too if a thread is still joinable when
-  // threads_copy is destroyed at the end of this function).
-  constexpr std::uint32_t kShutdownJoinTimeoutMs = 5000;
+  // Terminate and join all threads outside the lock, within one deadline: a
+  // thread stuck running non-preemptible compiled guest code must not hang
+  // teardown forever, and several of them must not stall it once each. A
+  // thread still running when threads_copy is destroyed below stays alive -
+  // its host thread holds its own reference - so nothing is freed under it.
   for (auto& thread : threads_copy) static_cast<void>(thread->terminate(0));
+  const auto deadline = std::chrono::steady_clock::now() + budget;
   std::vector<std::uint32_t> still_running;
   for (auto& thread : threads_copy) {
-    if (thread->started() && !thread->join(kShutdownJoinTimeoutMs))
-      still_running.push_back(thread->thread_id());
+    if (!thread->started()) continue;
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+        deadline - std::chrono::steady_clock::now());
+    const auto timeout_ms = static_cast<std::uint32_t>(
+        (std::clamp)(static_cast<std::int64_t>(left.count()), std::int64_t{0},
+                     std::int64_t{0xFFFFFFFE}));
+    if (!thread->join(timeout_ms)) still_running.push_back(thread->thread_id());
   }
   return still_running;
 }

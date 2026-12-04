@@ -80,6 +80,10 @@ AddressSpace::AddressSpace(GuestTranslationMode mode)
 AddressSpace::~AddressSpace() {
   // Reports must not read the guest stack through a table that is gone.
   xenon::cpu::release_write_watch_page_table(hot_pages_.data());
+  // Nor may the write-watch guard keep protecting (or a thread keep
+  // touching) host pages of this memory once it is freed.
+  if (initialized_ && physical_ && physical_->data())
+    xenon::cpu::release_write_watch_pages(physical_->data());
 }
 
 bool AddressSpace::direct_aperture_active() const noexcept {

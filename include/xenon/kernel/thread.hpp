@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -87,7 +88,28 @@ struct ThreadCreationParams {
 
 using ThreadEntry = std::function<std::uint32_t()>;
 
-class KernelThread final : public KernelObject {
+// Ownership: a KernelThread is shared-owned (std::make_shared, as
+// ThreadManager::create_thread() does). start() then gives the host thread
+// its own reference, held until thread_main() has returned, so dropping every
+// other reference (a closed guest handle, a reaped manager entry) never frees
+// the object under the code still running on it; the last reference may then
+// be released by the host thread itself, which ~KernelThread() handles by
+// detaching the already-finished host thread. An object owned any other way
+// (by value, in tests) is kept alive by its owner, and its destructor waits
+// for the host thread.
+//
+// Guest-visible state and host cleanup state are separate:
+//   * is_terminated(): termination was requested (terminate(),
+//     ExTerminateThread) or the entry returned - the thread is terminating;
+//     it takes no more kernel objects and stops at its next safepoint.
+//   * has_exited(): the thread has really stopped running guest code and its
+//     rundown (owned mutants abandoned) is done - the thread object is
+//     signalled. The Xbox 360 kernel signals a KTHREAD only from the exiting
+//     thread itself (PspExitThread -> KeTerminateThread), never from the
+//     caller of NtTerminateThread.
+//   * join(): the host thread has finished (host cleanup).
+class KernelThread final : public KernelObject,
+                           public std::enable_shared_from_this<KernelThread> {
   friend struct detail::WaitAccess;
 
  public:
@@ -150,6 +172,14 @@ class KernelThread final : public KernelObject {
     return terminated_.load(std::memory_order_acquire);
   }
 
+  // The thread object's signal state: true once the thread has stopped
+  // running guest code and finished its rundown (or was terminated before it
+  // was ever started). A wait on the thread is satisfied by this, not by
+  // is_terminated(): terminate() from another thread only requests the stop.
+  [[nodiscard]] bool has_exited() const noexcept {
+    return exited_.load(std::memory_order_seq_cst);
+  }
+
   // True while the thread is suspended or terminated: the flag compiled
   // loops poll (cpu::ExecutionContext::safepoint_flag), so a thread spinning
   // in one compiled function still stops when asked.
@@ -200,7 +230,7 @@ class KernelThread final : public KernelObject {
     return boost_disabled_.exchange(disabled, std::memory_order_acq_rel);
   }
 
-  // True when called from this KernelThread's own host thread. This is the
+  // True when called from within this KernelThread's own thread_main(). This is the
   // load-bearing safety check for ThreadManager::reap_finished_threads():
   // is_terminated() alone is NOT sufficient to prove "not currently
   // executing", because terminate() can set it from another thread while
@@ -215,14 +245,18 @@ class KernelThread final : public KernelObject {
   // Waits up to timeout_ms for the host thread to finish running entry_()
   // (or, for a still-parked create_suspended thread, to be terminated
   // without ever running it) - a real, honored timeout via a completion
-  // future set exactly once by thread_main(), not the previous stub that
-  // always blocked unconditionally regardless of the requested timeout.
-  // 0xFFFFFFFF waits forever, matching the existing INFINITE convention used
-  // elsewhere in this codebase (see kernel::WaitResult/wait.cpp).
+  // future set exactly once by thread_main(). 0xFFFFFFFF waits forever,
+  // matching the INFINITE convention used elsewhere (kernel::WaitResult/
+  // wait.cpp). A thread can never finish while it waits for itself, so a
+  // join() from the thread's own thread_main() returns false at once.
+  // Host cleanup only: guest waits on a thread go through the dispatcher
+  // (wait.cpp) and has_exited().
   [[nodiscard]] bool join(std::uint32_t timeout_ms = 0xFFFFFFFF);
   // Whether start() created the host thread (join() is false for one that
   // never started, which is not a thread still running).
-  [[nodiscard]] bool started() const noexcept { return host_thread_ != nullptr; }
+  [[nodiscard]] bool started() const noexcept {
+    return started_.load(std::memory_order_acquire);
+  }
 
   // TLS support
   [[nodiscard]] std::optional<std::uint64_t> get_tls(std::uint32_t slot) const;
@@ -276,7 +310,13 @@ class KernelThread final : public KernelObject {
   // suspend_count_.
   std::condition_variable suspend_condition_;
   // Created with at least the stack the guest requested (see host_thread.hpp).
+  // Written once by start() under mutex_, before started_ is published; never
+  // reset until the destructor.
   std::unique_ptr<HostThread> host_thread_;
+  std::atomic<bool> started_{false};
+  // Whether the host thread holds a reference to this object (start() on a
+  // shared-owned object); see the class comment.
+  bool host_holds_reference_{false};
   ThreadState state_{ThreadState::Initialized};
   ThreadPriority priority_{ThreadPriority::Normal};
   std::int32_t guest_base_priority_{0};
@@ -289,6 +329,9 @@ class KernelThread final : public KernelObject {
   // and thread_main()'s natural-completion path).
   std::atomic<bool> terminated_{false};
   std::atomic<bool> safepoint_requested_{false};
+  // has_exited(): set by thread_main() after the rundown, or by terminate()
+  // for a thread that was never started. Waiters are notified after it is set.
+  std::atomic<bool> exited_{false};
   // Multi-object waits on this thread; woken when it terminates.
   detail::MultiWaitList multi_waiters_;
   std::atomic<bool> boost_disabled_{false};
@@ -345,7 +388,7 @@ class ThreadManager {
   void set_current_thread(std::shared_ptr<KernelThread> thread);
   void remove_thread(std::uint32_t thread_id);
 
-  // Removes and destroys every tracked thread that has finished AND is not
+  // Removes every tracked thread that has exited (has_exited()) AND is not
   // the calling thread itself, returning the count removed. Safe to call
   // from ANY context, including from within a still-running thread's own
   // entry_() (e.g. XenonSession::run_execution()/run_created_guest_thread()
@@ -358,10 +401,14 @@ class ThreadManager {
   // not immediate on join().
   std::size_t reap_finished_threads();
 
-  // Terminates every thread and joins each with a bound. Returns the ids of
-  // threads still running afterwards (stuck outside any safepoint): their
-  // code and memory must not be released.
-  std::vector<std::uint32_t> shutdown();
+  // Terminates every thread and joins them within one overall budget (not
+  // one budget per thread: N wedged threads must not stall teardown N times).
+  // Returns the ids of threads still running afterwards (stuck outside any
+  // safepoint, or the calling thread itself): their code and memory must not
+  // be released.
+  static constexpr std::chrono::milliseconds kDefaultShutdownBudget{5000};
+  std::vector<std::uint32_t> shutdown(
+      std::chrono::milliseconds budget = kDefaultShutdownBudget);
 
   [[nodiscard]] std::vector<std::shared_ptr<KernelThread>> enumerate_threads() const;
   [[nodiscard]] std::size_t thread_count() const;

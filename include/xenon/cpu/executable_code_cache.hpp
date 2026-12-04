@@ -2,12 +2,15 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "xenon/cpu/runtime.hpp"
@@ -153,10 +156,17 @@ class ExecutableCodeCache {
     std::uint64_t serial{};
   };
 
+  // A sequence lock per slot. `sequence` is even while the slot is stable and
+  // odd while one writer owns it; a writer takes it by compare-and-swap (a
+  // publisher that finds it taken just skips publishing - this is a cache), so
+  // two writers never interleave their stores. A reader copies the payload
+  // between two reads of an even, unchanged sequence, or treats the slot as a
+  // miss. (Publishers run under the shared registry lock, so several of them
+  // could write one slot at once; with the old "clear the key, write, publish
+  // the key" scheme their stores interleaved into {key of A, function of B}.)
   struct HotEntry {
-    // guest_key is the publication word. Writers clear it before modifying
-    // the remaining atomics and publish it last with release semantics.
-    std::atomic<std::uint64_t> guest_key{};
+    std::atomic<std::uint64_t> sequence{};
+    std::atomic<std::uint64_t> guest_key{};  // entry + 1; 0 = empty
     std::atomic<NativeCompiledEntry> function{};
     std::atomic<std::uint64_t> page_stamp{};
     std::atomic<std::uint32_t> flags{};
@@ -178,6 +188,12 @@ class ExecutableCodeCache {
       std::uint64_t stamp) noexcept;
   [[nodiscard]] static std::size_t hot_index(GuestAddress entry) noexcept;
   void publish_hot(const Entry& entry) noexcept;
+  [[nodiscard]] static bool try_lock_hot(HotEntry& hot, std::uint64_t& sequence) noexcept;
+  static void unlock_hot(HotEntry& hot, std::uint64_t sequence) noexcept;
+  // Whether replacing `previous` with `next` changes what a lookup returns
+  // (the dispatch generation must then move: call sites cache lookups).
+  [[nodiscard]] static bool lookup_visible_change(const Entry& previous,
+                                                  const Entry& next) noexcept;
   void clear_hot(GuestAddress entry) noexcept;
   void clear_hot_all() noexcept;
   [[nodiscard]] static bool ranges_overlap(GuestAddress a,
@@ -189,6 +205,12 @@ class ExecutableCodeCache {
   std::unordered_map<GuestAddress, Entry> entries_{};
   std::array<HotEntry, kHotEntryCount> hot_entries_{};
   CompileCallback compiler_{};
+  // Targets resolve() is compiling now: a second request for one waits for
+  // the first instead of compiling it again. A failed (or throwing)
+  // compilation leaves nothing here and nothing in entries_.
+  std::mutex compile_mutex_{};
+  std::condition_variable compile_done_{};
+  std::unordered_set<GuestAddress> compiling_{};
   std::uint64_t next_serial_{1u};
   std::atomic<std::uint64_t> stale_evictions_{0u};
   std::atomic<std::uint64_t> compilation_rejections_{0u};

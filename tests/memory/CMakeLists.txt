@@ -64,6 +64,13 @@ if(XENON_BUILD_TESTS)
     xenon_enable_test_asserts(xenon_executable_code_cache_tests)
     add_test(NAME xenon_executable_code_cache_tests
       COMMAND xenon_executable_code_cache_tests)
+    add_executable(xenon_code_cache_publication_tests code_cache_publication_tests.cpp)
+    target_link_libraries(xenon_code_cache_publication_tests PRIVATE xenon_memory)
+    xenon_enable_test_asserts(xenon_code_cache_publication_tests)
+    foreach(case replace compile invalidate hot icbi)
+      add_test(NAME xenon_code_cache_publication_tests_${case}
+        COMMAND xenon_code_cache_publication_tests ${case})
+    endforeach()
 
     add_executable(xenon_host_vm_tests host_vm_tests.cpp)
     target_link_libraries(xenon_host_vm_tests PRIVATE xenon_memory)

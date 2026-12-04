@@ -1,4 +1,5 @@
 #include "memory/guest/address_space_internal.hpp"
+#include "xenon/cpu/dispatch_generation.hpp"
 
 namespace xenon::memory {
 
@@ -123,6 +124,13 @@ void AddressSpace::instruction_cache_invalidate(GuestAddress address) {
           executable_page_generations_[physical_page].load(
               std::memory_order_acquire) != 0u) {
         advance_executable_generation(physical_page);
+        // Generated call sites cache the native function an indirect target
+        // resolved to and re-check it only when the dispatch generation
+        // moves (aot::lookup_cached), not the page generation. icbi is the
+        // guest's statement that the instruction stream must see new code,
+        // so the call sites look up again - and the code cache then finds
+        // the translation stale.
+        xenon::cpu::bump_dispatch_generation();
       }
     }
   }

@@ -212,6 +212,16 @@ int main() {
     xenon_enable_test_asserts(xenon_call_trace_tests)
     add_test(NAME xenon_call_trace_tests COMMAND xenon_call_trace_tests)
 
+    add_executable(xenon_reservation_contention_tests reservation_contention_tests.cpp)
+    target_link_libraries(xenon_reservation_contention_tests PRIVATE xenon_cpu xenon_memory)
+    xenon_enable_test_asserts(xenon_reservation_contention_tests)
+    add_test(NAME xenon_reservation_contention_tests COMMAND xenon_reservation_contention_tests)
+
+    add_executable(xenon_write_watch_guard_tests write_watch_guard_tests.cpp)
+    target_link_libraries(xenon_write_watch_guard_tests PRIVATE xenon_cpu xenon_memory)
+    xenon_enable_test_asserts(xenon_write_watch_guard_tests)
+    add_test(NAME xenon_write_watch_guard_tests COMMAND xenon_write_watch_guard_tests)
+
     add_executable(xenon_dynamic_fallback_semantic_tests
       verification/dynamic_fallback_semantic_tests.cpp)
     target_include_directories(xenon_dynamic_fallback_semantic_tests PRIVATE

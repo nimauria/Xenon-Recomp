@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <mutex>
+#include <thread>
 
 namespace xenon::cpu {
 namespace {
@@ -103,30 +104,62 @@ std::size_t ExecutableCodeCache::hot_index(GuestAddress entry) noexcept {
   return static_cast<std::size_t>(value) & (kHotEntryCount - 1u);
 }
 
+bool ExecutableCodeCache::try_lock_hot(HotEntry& hot, std::uint64_t& sequence) noexcept {
+  sequence = hot.sequence.load(std::memory_order_relaxed);
+  if (sequence & 1u) return false;
+  if (!hot.sequence.compare_exchange_strong(sequence, sequence + 1u,
+                                            std::memory_order_acq_rel,
+                                            std::memory_order_relaxed)) {
+    return false;
+  }
+  // The payload stores below are not visible before the odd sequence.
+  std::atomic_thread_fence(std::memory_order_release);
+  return true;
+}
+
+void ExecutableCodeCache::unlock_hot(HotEntry& hot, std::uint64_t sequence) noexcept {
+  hot.sequence.store(sequence + 2u, std::memory_order_release);
+}
+
 void ExecutableCodeCache::publish_hot(const Entry& entry) noexcept {
   if (!entry.function_v2 || entry.source.pages.size() != 1u) return;
   auto& hot = hot_entries_[hot_index(entry.entry)];
-  hot.guest_key.store(0u, std::memory_order_release);
+  std::uint64_t sequence = 0u;
+  if (!try_lock_hot(hot, sequence)) return;  // another publisher owns the slot
+  // +1 reserves zero as an unpublished slot while supporting guest address 0.
+  hot.guest_key.store(std::uint64_t{entry.entry} + 1u, std::memory_order_relaxed);
   hot.function.store(entry.function_v2, std::memory_order_relaxed);
   hot.page_stamp.store(encode_stamp(entry.source.pages.front()),
                        std::memory_order_relaxed);
-  hot.flags.store(entry.direct_call_safe ? 1u : 0u,
-                  std::memory_order_relaxed);
-  // +1 reserves zero as an unpublished slot while supporting guest address 0.
-  hot.guest_key.store(std::uint64_t{entry.entry} + 1u,
-                      std::memory_order_release);
+  hot.flags.store(entry.direct_call_safe ? 1u : 0u, std::memory_order_relaxed);
+  unlock_hot(hot, sequence);
 }
 
+// Called with the registry lock held exclusively, so no publisher runs; the
+// slot is still taken through its sequence so lock-free readers see either
+// the old payload or none.
 void ExecutableCodeCache::clear_hot(GuestAddress entry) noexcept {
   auto& hot = hot_entries_[hot_index(entry)];
-  const auto key = hot.guest_key.load(std::memory_order_acquire);
-  if (key == std::uint64_t{entry} + 1u)
-    hot.guest_key.store(0u, std::memory_order_release);
+  std::uint64_t sequence = 0u;
+  while (!try_lock_hot(hot, sequence)) std::this_thread::yield();
+  if (hot.guest_key.load(std::memory_order_relaxed) == std::uint64_t{entry} + 1u)
+    hot.guest_key.store(0u, std::memory_order_relaxed);
+  unlock_hot(hot, sequence);
 }
 
 void ExecutableCodeCache::clear_hot_all() noexcept {
-  for (auto& hot : hot_entries_)
-    hot.guest_key.store(0u, std::memory_order_release);
+  for (auto& hot : hot_entries_) {
+    std::uint64_t sequence = 0u;
+    while (!try_lock_hot(hot, sequence)) std::this_thread::yield();
+    hot.guest_key.store(0u, std::memory_order_relaxed);
+    unlock_hot(hot, sequence);
+  }
+}
+
+bool ExecutableCodeCache::lookup_visible_change(const Entry& previous,
+                                                const Entry& next) noexcept {
+  return previous.function != next.function || previous.function_v2 != next.function_v2 ||
+         previous.direct_call_safe != next.direct_call_safe;
 }
 
 bool ExecutableCodeCache::register_current(
@@ -169,12 +202,14 @@ bool ExecutableCodeCache::register_compiled(
   std::unique_lock lock(mutex_);
   auto serial = next_serial_++;
   if (!serial) serial = next_serial_++;
-  entries_.insert_or_assign(
-      translation.entry,
-      Entry{translation.entry, translation.function, nullptr,
-            translation.source, false,
-            serial});
+  Entry next{translation.entry, translation.function, nullptr, translation.source, false, serial};
+  const auto previous = entries_.find(translation.entry);
+  const bool changed =
+      previous != entries_.end() && lookup_visible_change(previous->second, next);
+  entries_.insert_or_assign(translation.entry, std::move(next));
   clear_hot(translation.entry);
+  // Call sites that cached the replaced translation look up again.
+  if (changed) bump_dispatch_generation();
   return true;
 }
 
@@ -196,12 +231,18 @@ bool ExecutableCodeCache::register_compiled_v2(
   std::unique_lock lock(mutex_);
   auto serial = next_serial_++;
   if (!serial) serial = next_serial_++;
-  auto [it, inserted] = entries_.insert_or_assign(
-      translation.entry,
-      Entry{translation.entry, nullptr, translation.function,
-            translation.source, translation.direct_call_safe, serial});
+  Entry next{translation.entry, nullptr, translation.function,
+             translation.source, translation.direct_call_safe, serial};
+  const auto previous = entries_.find(translation.entry);
+  const bool changed =
+      previous != entries_.end() && lookup_visible_change(previous->second, next);
+  auto [it, inserted] = entries_.insert_or_assign(translation.entry, std::move(next));
   static_cast<void>(inserted);
+  clear_hot(translation.entry);
   publish_hot(it->second);
+  // Call sites that cached the replaced translation look up again. (They
+  // used to keep calling it: replacement did not move the generation.)
+  if (changed) bump_dispatch_generation();
   return true;
 }
 
@@ -234,6 +275,31 @@ NativeGuestFunction ExecutableCodeCache::resolve(MemoryPort& memory,
   if (auto* function = lookup(memory, entry)) return function;
   if (!compiler_) return nullptr;
 
+  // One compilation per target at a time: a request that finds the target
+  // being compiled waits for that compilation and uses its result. If it
+  // failed, the waiter compiles itself - a failure is never cached.
+  {
+    std::unique_lock lock(compile_mutex_);
+    while (compiling_.contains(entry)) {
+      compile_done_.wait(lock);
+      lock.unlock();
+      if (auto* function = lookup(memory, entry)) return function;
+      lock.lock();
+    }
+    compiling_.insert(entry);
+  }
+  struct InFlight {
+    ExecutableCodeCache& cache;
+    GuestAddress entry;
+    ~InFlight() {
+      {
+        std::scoped_lock lock(cache.compile_mutex_);
+        cache.compiling_.erase(entry);
+      }
+      cache.compile_done_.notify_all();
+    }
+  } in_flight{*this, entry};
+
   // A compiler may race SMC. It must capture the source snapshot used for
   // decoding; register_compiled rejects the result if any source page changed.
   auto compiled = compiler_(entry, memory);
@@ -250,15 +316,18 @@ NativeCompiledEntry ExecutableCodeCache::lookup_v2(ExecutionContext& context,
   // snapshot. Re-read the key after the payload to reject concurrent publish.
   auto& hot = hot_entries_[hot_index(entry)];
   const auto wanted_key = std::uint64_t{entry} + 1u;
-  const auto key_before = hot.guest_key.load(std::memory_order_acquire);
-  if (key_before == wanted_key) {
+  const auto sequence_before = hot.sequence.load(std::memory_order_acquire);
+  if ((sequence_before & 1u) == 0u &&
+      hot.guest_key.load(std::memory_order_relaxed) == wanted_key) {
     const auto function = hot.function.load(std::memory_order_relaxed);
     const auto stamp_bits = hot.page_stamp.load(std::memory_order_relaxed);
     const auto flags = hot.flags.load(std::memory_order_relaxed);
-    const auto key_after = hot.guest_key.load(std::memory_order_acquire);
+    // The payload reads complete before the sequence is read again.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const auto sequence_after = hot.sequence.load(std::memory_order_relaxed);
     const auto call_allowed =
         kind != CompiledLookupKind::Call || (flags & 1u) != 0u;
-    if (key_after == key_before && function && call_allowed) {
+    if (sequence_after == sequence_before && function && call_allowed) {
       const auto current = context.memory_access.executable_page_stamp(entry);
       if (current == decode_stamp(stamp_bits)) {
         aot_lookup_hits_.fetch_add(1u, std::memory_order_relaxed);
@@ -336,10 +405,14 @@ bool ExecutableCodeCache::ranges_overlap(GuestAddress a,
   return a_begin < b_end && b_begin < a_end;
 }
 
+// The dispatch generation moves after the entries are gone, not before: a
+// call site reads the generation before it looks up (aot::lookup_cached), so
+// a lookup that still found an erased entry is stamped with an older
+// generation and looked up again. Bumped first, a lookup racing the erase
+// cached the erased entry under the new generation and kept calling it.
 void ExecutableCodeCache::invalidate_guest_range(GuestAddress base,
                                                   std::uint32_t size) {
   if (!size) return;
-  bump_dispatch_generation();
   std::unique_lock lock(mutex_);
   std::erase_if(entries_, [&](const auto& pair) {
     const auto erase = ranges_overlap(pair.second.source.base,
@@ -347,13 +420,14 @@ void ExecutableCodeCache::invalidate_guest_range(GuestAddress base,
     if (erase) clear_hot(pair.first);
     return erase;
   });
+  bump_dispatch_generation();
 }
 
 void ExecutableCodeCache::clear() {
-  bump_dispatch_generation();
   std::unique_lock lock(mutex_);
   entries_.clear();
   clear_hot_all();
+  bump_dispatch_generation();
 }
 
 std::size_t ExecutableCodeCache::size() const {

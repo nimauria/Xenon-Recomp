@@ -167,8 +167,9 @@ void wake(MultiWaitBlock& block) noexcept {
 
 // Reaches each waitable object's can-satisfy/satisfy rules. Every call is
 // made with the dispatcher lock held. A thread has no state under that lock:
-// termination is final and read through is_terminated(), and waiting on a
-// thread consumes nothing.
+// its exit is final and read through has_exited() (signalled by the exiting
+// thread after its rundown, not by terminate()), and waiting on a thread
+// consumes nothing.
 struct WaitAccess {
   static bool can_satisfy(KernelObject& object, std::uint32_t thread_id) {
     switch (object.type()) {
@@ -177,7 +178,7 @@ struct WaitAccess {
       case ObjectType::Mutant:
         return static_cast<KernelMutant&>(object).can_satisfy_locked(thread_id);
       case ObjectType::Timer: return static_cast<KernelTimer&>(object).can_satisfy_locked();
-      case ObjectType::Thread: return static_cast<KernelThread&>(object).is_terminated();
+      case ObjectType::Thread: return static_cast<KernelThread&>(object).has_exited();
       default: return false;
     }
   }
@@ -405,15 +406,13 @@ bool wait_on_object(KernelObject& object, std::chrono::nanoseconds timeout,
     case ObjectType::Mutant:
       return static_cast<KernelMutant&>(object).acquire(waiting_thread_id, timeout);
     case ObjectType::Thread: {
-      // Waiting on a thread means waiting for it to terminate. join() counts
-      // whole milliseconds: a finite timeout rounds up, so it is never early.
-      auto& thread = static_cast<KernelThread&>(object);
-      std::uint32_t timeout_ms = 0xFFFFFFFFu;
-      if (!is_infinite(timeout)) {
-        timeout_ms = static_cast<std::uint32_t>((std::min)(
-            std::chrono::ceil<std::chrono::milliseconds>(timeout).count(), std::int64_t{0xFFFFFFFE}));
-      }
-      return thread.state() == ThreadState::Terminated || thread.join(timeout_ms);
+      // Waiting on a thread means waiting for it to exit: an ordinary
+      // dispatcher wait, so it ends when the waiter itself is terminated and
+      // a thread waiting on itself times out instead of "finding" itself
+      // done (the old join()-based wait did neither).
+      KernelObject* const raw = &object;
+      return wait_for_objects(std::span(&raw, 1), false, timeout, nullptr, waiting_thread_id,
+                              false) == WaitResult::Success;
     }
     default:
       return false;
@@ -429,13 +428,11 @@ WaitResult wait_for_single_object(
     return WaitResult::Failed;
   }
 
-  // Waiting for another thread to finish goes through join(), which
-  // terminate() cannot interrupt; every other wait is a registered wait,
-  // which ends when the waiting KernelThread is terminated.
-  if (object->type() == ObjectType::Thread) {
-    return wait_on_object(*object, timeout, waiting_thread_id) ? WaitResult::Success
-                                                               : WaitResult::Timeout;
-  }
+  // Every wait, a wait on a thread included, is a registered dispatcher
+  // wait: it ends when the waiting KernelThread is terminated, and an
+  // alertable one takes alerts and user APCs. (A thread wait used to go
+  // through join(), which terminate() could not interrupt and which
+  // ignored `alertable`.)
   KernelObject* const raw = object.get();
   std::uint32_t index = 0;
   return wait_for_objects(std::span(&raw, 1), false, timeout, &index, waiting_thread_id,
