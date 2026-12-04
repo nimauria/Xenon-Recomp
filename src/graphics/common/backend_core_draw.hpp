@@ -754,6 +754,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     if (pipelines.needs_build(pipeline_key)) {
       // The build's inputs, copied: it runs on a worker while this thread goes
       // on (shaders are shared, immutable; the rest are values).
+      // Named out here: GCC rejects self() inside a local class.
+      using PipelineRoot = decltype(self().pipeline_root());
+      using NativeCache = decltype(self().native_pipeline_cache());
       struct Recipe {
         std::shared_ptr<const CompiledShader> vertex, pixel, geometry;
         std::array<typename Api::Format, 4> formats{};
@@ -765,9 +768,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
         RasterState raster{};
         typename Api::Format depth_format{};
         std::optional<DepthTargetDescriptor> depth_state{};
-        decltype(self().pipeline_root()) root{};
+        PipelineRoot root{};
         decltype(context.device()) device{};
-        decltype(self().native_pipeline_cache()) cache{};
+        NativeCache cache{};
       };
       auto recipe = std::make_shared<Recipe>();
       recipe->vertex = vertex_shader;

@@ -87,7 +87,11 @@ class AnomalyCaptureGate {
   // XENON_ANOMALY_CAPTURE_MAX_MB (default 4096).
   [[nodiscard]] static Options options_from_environment();
 
-  explicit AnomalyCaptureGate(Options options = {}) : options_(options) {}
+  // Two constructors rather than `Options options = {}`: GCC cannot use a
+  // nested class's member initialisers in a default argument of its enclosing
+  // class.
+  AnomalyCaptureGate() : AnomalyCaptureGate(Options{}) {}
+  explicit AnomalyCaptureGate(Options options) : options_(options) {}
   [[nodiscard]] bool enabled() const noexcept { return options_.enabled; }
   [[nodiscard]] const Options& options() const noexcept { return options_; }
   // An anomaly was seen at `now_ms`: true when a capture should be armed for
