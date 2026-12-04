@@ -1,15 +1,21 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "xenon/gpu/backend.hpp"
 #include "xenon/gpu/d3d12/command_queue.hpp"
 #include "xenon/gpu/d3d12/guest_memory_mirror.hpp"
+#include "xenon/gpu/d3d12/memory.hpp"
 #include "xenon/gpu/presentation.hpp"
 #include "xenon/gpu/scanout.hpp"
 
@@ -39,9 +45,45 @@ class ScanoutRenderer {
                              GuestMemoryMirror& mirror, const ScanoutConstants& constants,
                              PreparedPresentationFrame& output,
                              const AfterScanout& after_scanout = {}, bool srgb_target = false);
+  // Backend::request_scanout_sample() / take_scanout_sample(): capture()
+  // without the wait, into persistent staging slots. The queue must be idle
+  // when the renderer is destroyed.
+  [[nodiscard]] bool request_sample(ID3D12Device* device, CommandQueue& queue,
+                                    GuestMemoryMirror& mirror,
+                                    const ScanoutConstants& constants, std::uint64_t tag);
+  [[nodiscard]] std::optional<ScanoutSample> take_sample(CommandQueue& queue);
+  static constexpr std::size_t kSampleSlots = 4;
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
  private:
+  // An offscreen RGBA8 image with the buffer its pixels are read back from.
+  struct CaptureTarget {
+    Microsoft::WRL::ComPtr<ID3D12Resource> image{};
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtv_heap{};
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    std::unique_ptr<Buffer> readback{};
+    std::uint32_t width{};
+    std::uint32_t height{};
+    bool srgb{};
+  };
+  [[nodiscard]] bool create_target(ID3D12Device* device, std::uint32_t width,
+                                   std::uint32_t height, bool srgb_target, CaptureTarget& target);
+  // Scan-out into the target's image (in RENDER_TARGET state, left in it) and
+  // its copy to the readback buffer.
+  void record_capture(ID3D12GraphicsCommandList* list, GuestMemoryMirror& mirror,
+                      const CaptureTarget& target, const ScanoutConstants& constants,
+                      const AfterScanout& after_scanout);
+  [[nodiscard]] bool read_target(CaptureTarget& target, PreparedPresentationFrame& output);
+  struct SampleSlot {
+    CaptureTarget target{};
+    std::uint64_t value{};
+    std::uint64_t tag{};
+    std::uint64_t order{};  // 0: free
+  };
+  std::array<SampleSlot, kSampleSlots> samples_{};
+  std::uint64_t sample_order_{};
+
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root_signature_{};
   std::unordered_map<std::uint32_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_{};
   std::string error_{};

@@ -203,6 +203,10 @@ class BackendCore {
   bool prepare_scanout(const PresentationFrame& frame, std::uint32_t width,
                        std::uint32_t height, bool srgb_target, ScanoutPlan& plan);
   // Scan-out drawn on the GPU into an offscreen image and read back.
+  // See Backend::request_scanout_sample() and take_scanout_sample().
+  bool request_scanout_sample(const PresentationFrame& frame, std::uint32_t width,
+                              std::uint32_t height, std::uint64_t tag);
+  std::optional<ScanoutSample> take_scanout_sample();
   bool capture_scanout(const PresentationFrame& frame, std::uint32_t width,
                        std::uint32_t height, PreparedPresentationFrame& output,
                        const OverlayFrame* overlay = nullptr, bool srgb_target = false);

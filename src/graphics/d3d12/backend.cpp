@@ -191,6 +191,13 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
     return false;
   }
 
+  bool request_scanout_sample_image(const ScanoutConstants& constants, std::uint64_t tag) {
+    if (scanout.request_sample(context.device(), queue, mirror, constants, tag)) return true;
+    if (!scanout.error().empty()) error = named(scanout.error());
+    return false;
+  }
+  std::optional<ScanoutSample> take_scanout_sample_image() { return scanout.take_sample(queue); }
+
   bool transfer_color_tiles(RenderTargetImage& source, RenderTargetImage& destination,
                             const EdramTransferConstants& constants,
                             std::span<const EdramSurfaceRegion> regions) {
@@ -878,6 +885,13 @@ PresentStatus Backend::present(const PresentationFrame& frame) {
   return status;
 }
 
+bool Backend::request_scanout_sample(const PresentationFrame& frame, std::uint32_t width,
+                                     std::uint32_t height, std::uint64_t tag) {
+  return impl_->request_scanout_sample(frame, width, height, tag);
+}
+std::optional<ScanoutSample> Backend::take_scanout_sample() {
+  return impl_->take_scanout_sample();
+}
 bool Backend::capture_scanout_overlay(const PresentationFrame& frame, std::uint32_t width,
                                       std::uint32_t height, const OverlayFrame* overlay_frame,
                                       bool srgb_target, PreparedPresentationFrame& output) {

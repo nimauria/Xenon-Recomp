@@ -687,7 +687,9 @@ class XenonSession final : public cpu::RuntimeServices {
   // drains the ring, renders and presents, woken by gpu_wake_.
   [[nodiscard]] std::uint32_t run_gpu_pump_thread();
   // XENON_FRAME_DUMP: writes sampled presented frames as BMPs (gpu_pump.cpp).
-  void dump_presented_frame(const gpu::PresentationFrame& frame);
+  void dump_presented_frame(const gpu::PresentationFrame& frame, std::uint64_t timeline_frame);
+  // Luminance samples the GPU has finished (frame_timeline.log); never waits.
+  void collect_scanout_samples(std::uint64_t timeline_frame);
   std::uint64_t dumped_frame_candidates_{};  // GPU pump thread only.
   // XENON_FRAME_ANOMALY: the previous frame's colours and how many frames
   // after an anomaly are still saved (GPU pump thread only).
@@ -1064,8 +1066,16 @@ class XenonSession final : public cpu::RuntimeServices {
   // present - the screen keeps the previous frame for one vblank rather than
   // being scanned out while the title already renders into it.
   std::atomic<std::uint64_t> scanout_claim_{0};
-  // Vblanks whose interrupt went out without the scan-out latched in time.
+  // Vblanks whose interrupt went out without the scan-out latched in time:
+  // a frame was waiting to be shown and the host did not get it there.
   std::atomic<std::uint64_t> scanout_latch_timeouts_{0};
+  // Vblanks since the title's first flip that showed a frame the screen had
+  // not shown yet, and that showed the previous one again. Repeats are never
+  // counted as new frames.
+  std::atomic<std::uint64_t> scanout_new_frame_vblanks_{0};
+  std::atomic<std::uint64_t> scanout_repeated_vblanks_{0};
+  // Flips whose frame never reached the screen: a later one replaced it first.
+  std::atomic<std::uint64_t> scanout_frames_skipped_{0};
   std::atomic<std::uint64_t> gpu_presents_{0};
   // Presents by gpu::PresentStatus: a window that stays black because
   // every present fails looks the same as one showing a black frame.

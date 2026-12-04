@@ -84,6 +84,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -208,13 +209,17 @@ void set_frame_timeline(bool enabled) noexcept;
 // `line` (a timeline line) with " | luma <mean luma 0..255>" in place of its
 // newline; a negative `luma` (not measured) prints "luma n/a".
 [[nodiscard]] std::string with_frame_luminance(std::string line, double luma);
-// The mean luminance (0..255) of the frame just presented, read back where the
-// frame anomaly detector reads it: completes that frame's frame_timeline.log
-// line, which is held until this call, the next presented frame, or a quarter
-// second has passed (flush_if_due()). No-op while the timeline is off.
-void note_frame_luminance(double luma);
-// Writes a held timeline line without a luminance now (`force`), or if it has
-// waited a quarter second; for shutdown and the GPU worker's tick.
+// The mean luminance (0..255) of presented frame `frame` (the number
+// note_presented_frame() returned for it; negative: not measured). A frame's
+// frame_timeline.log line is held until this call - which may come frames
+// later - or until it is a quarter second old (flush_if_due()) or too many
+// lines are held. Lines are written once each, in frame order. No-op while the
+// timeline is off.
+void note_frame_luminance(std::uint64_t frame, double luma);
+// Held timeline lines beyond this many are written without a luminance.
+inline constexpr std::size_t kHeldTimelineLines = 8;
+// Writes held timeline lines now (`force`), or those that have waited a
+// quarter second; for shutdown and the GPU worker's tick.
 void flush_pending_frame_timeline(std::chrono::steady_clock::time_point now, bool force);
 
 // Adds the scope's duration in nanoseconds to `counter` (and one to `count`,
@@ -242,8 +247,9 @@ class ScopedTime {
 // A run of `draws` draws ended at a resolve: counted in its size bucket.
 void note_draw_run(std::uint64_t draws) noexcept;
 
-// A frame reached the screen (called by the presenting thread only).
-void note_presented_frame(std::chrono::steady_clock::time_point when);
+// A frame reached the screen (called by the presenting thread only). Returns
+// its frame timeline number.
+std::uint64_t note_presented_frame(std::chrono::steady_clock::time_point when);
 // The frame timeline line of the most recently presented frame (kept whether
 // or not frame_timeline.log is being written); empty before the first.
 [[nodiscard]] std::string last_frame_timeline_line();

@@ -167,7 +167,27 @@ void XenonSession::stop_gpu_pump_thread() noexcept {
 // frame (default 10) is captured at 640x360 and written as
 // frame_<steady ms>_<index>.bmp, on the probe logs' clock. Runs on the GPU pump
 // thread right after the present, so it sees exactly what was shown.
-void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
+void XenonSession::collect_scanout_samples(std::uint64_t timeline_frame) {
+  while (auto sample = gpu_->take_scanout_sample()) {
+    const auto stats =
+        sample->image.valid
+            ? frame_color_stats(sample->image.rgba8, sample->image.width, sample->image.height,
+                                sample->image.row_pitch ? sample->image.row_pitch
+                                                        : sample->image.width * 4u)
+            : FrameColorStats{};
+    gpu::perf::note_frame_luminance(sample->tag, stats.valid ? stats.luminance : -1.0);
+    if (!stats.valid) continue;
+    // Timeline frames and presented frames advance together.
+    const std::uint64_t behind = timeline_frame - sample->tag;
+    std::scoped_lock lock(last_presented_mutex_);
+    last_presented_stats_ = stats;
+    last_presented_stats_frame_ =
+        last_presented_count_ > behind ? last_presented_count_ - behind : last_presented_count_;
+  }
+}
+
+void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame,
+                                        std::uint64_t timeline_frame) {
   static const std::filesystem::path directory = [] {
     const char* value = std::getenv("XENON_FRAME_DUMP");
     return value && *value ? std::filesystem::path(value) : std::filesystem::path{};
@@ -202,14 +222,24 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
   // not turn them on.
   const bool anomaly_active =
       anomaly_watch && !(directory.empty() && !anomaly_capture_gate_.enabled());
-  if (anomaly_watch || want_luma) {
+  // The luminance column alone must not disturb what it measures: the frame is
+  // sampled on the GPU and read when it is ready, a frame or more later. The
+  // anomaly watch below has to judge this frame while it is still on screen
+  // (to save it and arm a capture), so it waits.
+  if (want_luma && !anomaly_watch) {
+    collect_scanout_samples(timeline_frame);
+    if (!gpu_->request_scanout_sample(frame, 64u, 36u, timeline_frame))
+      gpu::perf::note_frame_luminance(timeline_frame, -1.0);
+  }
+  if (anomaly_watch) {
     gpu::PreparedPresentationFrame small{};
     const bool read_small = gpu_->capture_scanout(frame, 64u, 36u, small) && small.valid;
     const auto stats =
         read_small ? frame_color_stats(small.rgba8, small.width, small.height,
                                        small.row_pitch ? small.row_pitch : small.width * 4u)
                    : FrameColorStats{};
-    if (want_luma) gpu::perf::note_frame_luminance(stats.valid ? stats.luminance : -1.0);
+    if (want_luma)
+      gpu::perf::note_frame_luminance(timeline_frame, stats.valid ? stats.luminance : -1.0);
     if (stats.valid) {
       std::scoped_lock lock(last_presented_mutex_);
       last_presented_stats_ = stats;
@@ -758,7 +788,12 @@ void XenonSession::present_front_buffer(
                                                     _present_end - _present_start)
                                                     .count()));
       if (status == gpu::PresentStatus::Success || status == gpu::PresentStatus::Suboptimal) {
-        gpu::perf::note_presented_frame(_present_end);
+        const auto timeline_frame = gpu::perf::note_presented_frame(_present_end);
+        if (const auto previous = last_presented_generation.load(std::memory_order_acquire);
+            previous != 0u && front_buffer.generation > previous + 1u) {
+          scanout_frames_skipped_.fetch_add(front_buffer.generation - previous - 1u,
+                                            std::memory_order_relaxed);
+        }
         {
           std::scoped_lock lock(last_presented_mutex_);
           last_presented_frame_ = frame;
@@ -772,7 +807,7 @@ void XenonSession::present_front_buffer(
                                     std::memory_order_relaxed);
         note_presented_frame_for_hitches(_present_end);
         last_presented_generation = front_buffer.generation;
-        dump_presented_frame(frame);
+        dump_presented_frame(frame, timeline_frame);
       }
       note_timed_event("present", "present front buffer",
                        static_cast<std::uint64_t>(
@@ -844,6 +879,7 @@ std::uint32_t XenonSession::run_gpu_vsync_thread() {
   int unusable_display_vblanks = 0;
   auto reselect_at = Clock::now();
   auto last_display_vblank = Clock::time_point{};
+  std::uint64_t shown_at_previous_vblank = 0;  // front buffer generation
 
   while (gpu_pump_running_.load(std::memory_order_relaxed)) {
     if (Clock::now() >= reselect_at) {
@@ -897,35 +933,52 @@ std::uint32_t XenonSession::run_gpu_vsync_thread() {
     // the vblank interrupt further.
     const auto vblank = scanout_requested_.fetch_add(1u, std::memory_order_acq_rel) + 1u;
     logging::ActivityScope vblank_activity(vblank_key);
+    const auto flipped =
+        kernel_process_->gpu_front_buffer().generation;  // the title's latest flip
+    // Whether a flipped frame still has to reach the screen. When none does,
+    // the screen already holds the front buffer and there is no scan-out to
+    // wait for: waiting for the worker anyway held the interrupt up for as
+    // long as the drain it was in, and counted that as a missed scan-out.
+    const bool pending = flipped != last_presented_generation_.load(std::memory_order_acquire);
     gpu_wake_.notify(kGpuWakePresent);
-    if (graphics_system_ && gpu_ &&
-        !scanout_latched_.wait_until(vblank, Clock::now() + kScanoutLatchTimeout)) {
-      // Not latched in time. No interrupt goes out while a present is still
-      // reading the front buffer (the title would render into it: the tear
-      // the latch prevents). This vblank's present already under way is let
-      // finish; otherwise the vblank is given up on - the worker will not
-      // present it late - after any earlier present still in flight ends.
-      auto claim = scanout_claim_.load(std::memory_order_acquire);
-      std::uint64_t in_flight = 0;  // the vblank being presented, if any
-      while (true) {
-        if ((claim >> 1u) >= vblank) {
-          if ((claim & 1u) == 0u) in_flight = claim >> 1u;
-          break;
+    if (graphics_system_ && gpu_) {
+      bool latched =
+          pending && scanout_latched_.wait_until(vblank, Clock::now() + kScanoutLatchTimeout);
+      if (!latched) {
+        // No interrupt goes out while a present is still reading the front
+        // buffer (the title would render into it: the tear the latch
+        // prevents). A present already under way is let finish; otherwise
+        // this vblank is closed - the worker will not present it late - after
+        // any earlier present still in flight ends.
+        auto claim = scanout_claim_.load(std::memory_order_acquire);
+        std::uint64_t in_flight = 0;  // the vblank being presented, if any
+        while (true) {
+          if ((claim >> 1u) >= vblank) {
+            if ((claim & 1u) == 0u) in_flight = claim >> 1u;
+            break;
+          }
+          if (scanout_claim_.compare_exchange_weak(claim, (vblank << 1u) | 1u,
+                                                   std::memory_order_acq_rel,
+                                                   std::memory_order_acquire)) {
+            if ((claim & 1u) == 0u && (claim >> 1u) != 0u) in_flight = claim >> 1u;
+            break;
+          }
         }
-        if (scanout_claim_.compare_exchange_weak(claim, (vblank << 1u) | 1u,
-                                                 std::memory_order_acq_rel,
-                                                 std::memory_order_acquire)) {
-          if ((claim & 1u) == 0u && (claim >> 1u) != 0u) in_flight = claim >> 1u;
-          break;
+        const bool settled =
+            in_flight == 0u ||
+            scanout_latched_.wait_until(in_flight, Clock::now() + kScanoutPresentTimeout);
+        latched = settled && (!pending || in_flight >= vblank);
+        if (!latched) {
+          scanout_latch_timeouts_.fetch_add(1u, std::memory_order_relaxed);
+          vblank_activity.arguments[2] = 1u;
         }
       }
-      const bool presented_this_vblank = in_flight >= vblank;
-      const bool settled =
-          in_flight == 0u ||
-          scanout_latched_.wait_until(in_flight, Clock::now() + kScanoutPresentTimeout);
-      if (!presented_this_vblank || !settled) {
-        scanout_latch_timeouts_.fetch_add(1u, std::memory_order_relaxed);
-        vblank_activity.arguments[2] = 1u;
+      if (latched && flipped != 0u) {
+        const auto shown = last_presented_generation_.load(std::memory_order_acquire);
+        (shown != shown_at_previous_vblank ? scanout_new_frame_vblanks_
+                                           : scanout_repeated_vblanks_)
+            .fetch_add(1u, std::memory_order_relaxed);
+        shown_at_previous_vblank = shown;
       }
     }
 

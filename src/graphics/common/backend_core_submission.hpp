@@ -207,6 +207,24 @@ bool BackendCore<Derived, Api>::capture_scanout(const PresentationFrame& frame,
 }
 
 template <typename Derived, typename Api>
+bool BackendCore<Derived, Api>::request_scanout_sample(const PresentationFrame& frame,
+                                                       std::uint32_t width, std::uint32_t height,
+                                                       std::uint64_t tag) {
+  if (!ready || !memory) {
+    error = named("backend is not ready");
+    return false;
+  }
+  ScanoutPlan plan{};
+  if (!prepare_scanout(frame, width, height, /*srgb_target=*/false, plan)) return false;
+  return self().request_scanout_sample_image(plan.constants, tag);
+}
+
+template <typename Derived, typename Api>
+std::optional<ScanoutSample> BackendCore<Derived, Api>::take_scanout_sample() {
+  return self().take_scanout_sample_image();
+}
+
+template <typename Derived, typename Api>
 bool BackendCore<Derived, Api>::resize_presentation(std::uint32_t width,
                                                      std::uint32_t height) {
   // Regression (AC6 crashed in the driver on going fullscreen): the window's

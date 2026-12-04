@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "xenon/gpu/backend_capabilities.hpp"
@@ -154,6 +156,104 @@ void run_case(auto& backend, std::string_view backend_name, xenon::memory::Addre
             << worst << ")\n";
 }
 
+// A scan-out sample is the frame as it was when requested, delivered later
+// without waiting for the GPU: it equals the synchronous capture, whatever the
+// front buffer holds by the time it is taken.
+void run_samples(auto& backend, std::string_view backend_name) {
+  const Case c{"samples", 6, 64, 40, true, Endian::Swap8In32, 0x60A, 64, 40};
+  constexpr std::uint32_t kBase = 0x00400000u;
+  TextureDescriptor descriptor{};
+  descriptor.base_address = kBase;
+  descriptor.width = c.width;
+  descriptor.height = c.height;
+  descriptor.pitch = c.width;
+  descriptor.format = c.format;
+  descriptor.endian = c.endian;
+  descriptor.swizzle = c.swizzle;
+  descriptor.dimension = TextureDimension::TwoDOrStacked;
+  descriptor.tiled = c.tiled;
+  descriptor.valid = true;
+  const auto layout = build_texture_layout(descriptor);
+  assert(layout.valid);
+  const auto encode = [&](const std::vector<std::byte>& linear) {
+    std::vector<std::byte> physical(kBase + layout.base_extent_bytes);
+    std::string error;
+    assert(encode_texture(descriptor, linear, physical, &error));
+    return std::vector<std::byte>(physical.begin() + kBase, physical.end());
+  };
+  auto linear = make_linear(c, layout);
+  const auto first_bytes = encode(linear);
+  for (auto& byte : linear) byte = ~byte;
+  const auto second_bytes = encode(linear);
+
+  xenon::memory::AddressSpace memory;
+  assert(memory.initialize());
+  Edram edram;
+  edram.reset();
+  PresentationFrame frame{};
+  frame.texture = descriptor;
+  const auto request = [&](std::uint64_t tag) {
+    return backend.request_scanout_sample(frame, c.target_width, c.target_height, tag);
+  };
+
+  assert(memory.write_physical(kBase, first_bytes));
+  backend.begin_submission(memory, edram);
+  PreparedPresentationFrame first{};
+  assert(backend.capture_scanout(frame, c.target_width, c.target_height, first));
+  assert(!backend.take_scanout_sample() && "nothing was requested");
+  assert(request(11u));
+  backend.end_submission();
+
+  assert(memory.write_physical(kBase, second_bytes));
+  backend.begin_submission(memory, edram);
+  assert(request(12u) && request(13u) && request(14u));
+  assert(!request(15u) && "every slot is waiting to be taken");
+  PreparedPresentationFrame second{};
+  assert(backend.capture_scanout(frame, c.target_width, c.target_height, second));
+  backend.end_submission();
+  assert(first.rgba8 != second.rgba8);
+
+  const auto take = [&] {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (;;) {
+      if (auto sample = backend.take_scanout_sample()) return *sample;
+      assert(std::chrono::steady_clock::now() < deadline && "the sample never completed");
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  };
+  for (const std::uint64_t tag : {11u, 12u, 13u, 14u}) {
+    const auto sample = take();
+    assert(sample.tag == tag && "oldest first");
+    assert(sample.image.valid && sample.image.width == c.target_width &&
+           sample.image.height == c.target_height);
+    assert(sample.image.rgba8 == (tag == 11u ? first.rgba8 : second.rgba8));
+  }
+  assert(!backend.take_scanout_sample());
+
+  // A taken slot serves again, at another size too. Timed against the
+  // synchronous capture it replaces (printed, not asserted).
+  double capture_us = 0.0;
+  double request_us = 0.0;
+  constexpr int kRounds = 20;
+  for (int i = 0; i < kRounds; ++i) {
+    backend.begin_submission(memory, edram);
+    PreparedPresentationFrame timed{};
+    auto start = std::chrono::steady_clock::now();
+    assert(backend.capture_scanout(frame, 640u, 360u, timed));
+    capture_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start)
+                      .count();
+    start = std::chrono::steady_clock::now();
+    assert(backend.request_scanout_sample(frame, 640u, 360u, 100u + i));
+    request_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start)
+                      .count();
+    backend.end_submission();
+    const auto sample = take();
+    assert(sample.tag == 100u + i && sample.image.rgba8 == timed.rgba8);
+  }
+  std::cout << backend_name << " scan-out samples: ok (640x360 capture "
+            << capture_us / kRounds << " us, sample request " << request_us / kRounds << " us)\n";
+}
+
 void run_all(auto& backend, std::string_view name) {
   const Case cases[] = {
       // AC6's front buffer: tiled k_8_8_8_8, 8-in-32 swap, red/blue swizzle,
@@ -170,6 +270,7 @@ void run_all(auto& backend, std::string_view name) {
   Edram edram;
   edram.reset();
   for (const auto& c : cases) run_case(backend, name, memory, edram, c);
+  run_samples(backend, name);
 }
 
 }  // namespace

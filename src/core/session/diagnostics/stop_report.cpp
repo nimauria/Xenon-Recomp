@@ -60,7 +60,10 @@ std::vector<std::string> XenonSession::describe_pump_state() {
         << " delivered=" << gpu_interrupts_delivered_.load()
         << " failed=" << gpu_interrupts_failed_.load()
         << " display_locked_vblanks=" << gpu_vblanks_display_locked_.load()
-        << " scanout_latch_timeouts=" << scanout_latch_timeouts_.load();
+        << " scanout_latch_timeouts=" << scanout_latch_timeouts_.load()
+        << " new_frame_vblanks=" << scanout_new_frame_vblanks_.load()
+        << " repeated_vblanks=" << scanout_repeated_vblanks_.load()
+        << " frames_skipped=" << scanout_frames_skipped_.load();
   lines.push_back(vsync.str());
   if (input_) {
     // Whether a controller reached the guest: a pad that was never enumerated,

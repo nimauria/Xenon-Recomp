@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <deque>
+#include <optional>
 #include <mutex>
 #include <vector>
 
@@ -36,18 +38,27 @@ Clock::time_point g_window_start{};
 std::mutex g_last_line_mutex;
 std::string g_last_line;
 
-// The newest presented frame's timeline line, held until the frame's mean
-// luminance is known (the frame is read back after it is presented) or the
-// next frame, or a quarter second, passes; then it is written.
+// Presented frames' timeline lines, oldest first, each held until its mean
+// luminance is known (the frame is read back after it is presented) or given
+// up on; then written, in frame order.
+struct HeldLine {
+  std::uint64_t frame{};
+  std::string line;
+  Clock::time_point since{};
+  std::optional<double> luma;  // set once known; negative: not measured
+};
 std::mutex g_pending_mutex;
-std::string g_pending_line;
-Clock::time_point g_pending_since{};
+std::deque<HeldLine> g_pending;
 
-void write_pending_locked(double luma) {
-  if (g_pending_line.empty()) return;
-  const auto line = with_frame_luminance(g_pending_line, luma);
+void write_front_locked() {
+  const auto& held = g_pending.front();
+  const auto line = with_frame_luminance(held.line, held.luma.value_or(-1.0));
   logging::append_run_log("frame_timeline.log", "%s", line.c_str());
-  g_pending_line.clear();
+  g_pending.pop_front();
+}
+void write_ready_locked() {
+  while (!g_pending.empty() && (g_pending.front().luma || g_pending.size() > kHeldTimelineLines))
+    write_front_locked();
 }
 
 std::mutex g_window_summary_mutex;
@@ -105,7 +116,9 @@ void set_frame_timeline(bool enabled) noexcept {
 
 bool frame_timeline_enabled() noexcept { return g_frame_timeline.load(std::memory_order_relaxed); }
 
-std::string take_frame_timeline_line(Clock::time_point when) {
+namespace {
+
+std::string take_numbered_timeline_line(Clock::time_point when, std::uint64_t& number) {
   std::scoped_lock lock(g_timeline_mutex);
   std::array<std::uint64_t, static_cast<std::size_t>(Counter::Count)> now{};
   for (std::size_t i = 0; i < now.size(); ++i) now[i] = lifetime(static_cast<Counter>(i));
@@ -140,8 +153,15 @@ std::string take_frame_timeline_line(Clock::time_point when) {
       static_cast<unsigned long long>(delta(Counter::EdramGpuStores)));
   g_timeline_previous = now;
   g_timeline_last = when;
-  ++g_timeline_frames;
+  number = g_timeline_frames++;
   return line;
+}
+
+}  // namespace
+
+std::string take_frame_timeline_line(Clock::time_point when) {
+  std::uint64_t number = 0;
+  return take_numbered_timeline_line(when, number);
 }
 
 std::uint64_t peek(Counter counter) noexcept {
@@ -159,7 +179,7 @@ void note_draw_run(std::uint64_t draws) noexcept {
   add(bucket, 1u);
 }
 
-void note_presented_frame(Clock::time_point when) {
+std::uint64_t note_presented_frame(Clock::time_point when) {
   {
     std::scoped_lock lock(g_frames_mutex);
     if (g_last_frame != Clock::time_point{})
@@ -168,15 +188,16 @@ void note_presented_frame(Clock::time_point when) {
   }
   // Every frame's line is kept (a hitch report quotes the slow frame's);
   // frame_timeline.log gets them all only when the timeline is on.
-  auto line = take_frame_timeline_line(when);
+  std::uint64_t number = 0;
+  auto line = take_numbered_timeline_line(when, number);
   if (frame_timeline_enabled()) {
     std::scoped_lock pending(g_pending_mutex);
-    write_pending_locked(-1.0);  // the previous frame never got its luminance
-    g_pending_line = line;
-    g_pending_since = when;
+    g_pending.push_back({number, line, when, std::nullopt});
+    write_ready_locked();
   }
   std::scoped_lock lock(g_last_line_mutex);
   g_last_line = std::move(line);
+  return number;
 }
 
 std::string with_frame_luminance(std::string line, double luma) {
@@ -190,17 +211,20 @@ std::string with_frame_luminance(std::string line, double luma) {
   return line;
 }
 
-void note_frame_luminance(double luma) {
+void note_frame_luminance(std::uint64_t frame, double luma) {
   if (!frame_timeline_enabled()) return;
   std::scoped_lock lock(g_pending_mutex);
-  write_pending_locked(luma);
+  for (auto& held : g_pending)
+    if (held.frame == frame) held.luma = luma;
+  write_ready_locked();
 }
 
 void flush_pending_frame_timeline(Clock::time_point now, bool force) {
   std::scoped_lock lock(g_pending_mutex);
-  if (g_pending_line.empty()) return;
-  if (!force && now - g_pending_since < std::chrono::milliseconds(250)) return;
-  write_pending_locked(-1.0);
+  while (!g_pending.empty() &&
+         (force || g_pending.front().luma ||
+          now - g_pending.front().since >= std::chrono::milliseconds(250)))
+    write_front_locked();
 }
 
 std::string last_frame_timeline_line() {

@@ -35,6 +35,9 @@ class Backend final : public xenon::gpu::Backend {
   // RGBA8 image and reads it back, as presentation would show it.
   [[nodiscard]] bool capture_scanout(const PresentationFrame& frame, std::uint32_t width,
                                      std::uint32_t height, PreparedPresentationFrame& output) override;
+  [[nodiscard]] bool request_scanout_sample(const PresentationFrame& frame, std::uint32_t width,
+                                            std::uint32_t height, std::uint64_t tag) override;
+  [[nodiscard]] std::optional<ScanoutSample> take_scanout_sample() override;
   [[nodiscard]] bool capture_scanout_overlay(const PresentationFrame& frame, std::uint32_t width,
                                              std::uint32_t height, const OverlayFrame* overlay,
                                              bool srgb_target,

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -163,6 +164,12 @@ struct GpuShaderCoverage {
 // Host graphics backends consume Xenon graphics IR, never PM4 directly. Vulkan
 // and D3D12 implementations therefore remain replaceable without changing the
 // Xenos frontend or Project Gracemeria.
+// A finished scan-out sample (Backend::take_scanout_sample()).
+struct ScanoutSample {
+  std::uint64_t tag{};
+  PreparedPresentationFrame image{};
+};
+
 class Backend {
  public:
   virtual ~Backend() = default;
@@ -203,6 +210,26 @@ class Backend {
     static_cast<void>(height);
     output.error = "this backend cannot capture scan-out";
     return false;
+  }
+  // A small scan-out readback that does not wait for the GPU (per-frame
+  // diagnostics). Records the scan-out of `frame` as it is now, in order with
+  // the work recorded so far, into one of a few persistent staging slots and
+  // returns; `tag` comes back with the pixels. False when no sample was taken:
+  // every slot is still waiting to be taken, recording failed (last_error()),
+  // or the backend cannot sample.
+  [[nodiscard]] virtual bool request_scanout_sample(const PresentationFrame& frame,
+                                                    std::uint32_t width, std::uint32_t height,
+                                                    std::uint64_t tag) {
+    static_cast<void>(frame);
+    static_cast<void>(width);
+    static_cast<void>(height);
+    static_cast<void>(tag);
+    return false;
+  }
+  // The oldest requested sample the GPU has finished, if any. Never waits. A
+  // sample whose GPU work failed comes back with image.valid false.
+  [[nodiscard]] virtual std::optional<ScanoutSample> take_scanout_sample() {
+    return std::nullopt;
   }
   // Scan-out followed by `overlay` (null: none), as presentation draws them,
   // into an offscreen RGBA8 image. With `srgb_target` the image is an sRGB

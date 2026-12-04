@@ -1,16 +1,22 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
 #include <vulkan/vulkan.h>
 
+#include "xenon/gpu/backend.hpp"
 #include "xenon/gpu/presentation.hpp"
 #include "xenon/gpu/scanout.hpp"
 #include "xenon/gpu/vulkan/command_queue.hpp"
 #include "xenon/gpu/vulkan/guest_memory_mirror.hpp"
+#include "xenon/gpu/vulkan/memory.hpp"
 
 namespace xenon::gpu::vulkan {
 
@@ -44,11 +50,46 @@ class ScanoutRenderer {
                              const ScanoutConstants& constants,
                              PreparedPresentationFrame& output,
                              const AfterScanout& after_scanout = {}, bool srgb_target = false);
+  // Backend::request_scanout_sample() / take_scanout_sample(): capture()
+  // without the wait, into persistent staging slots. The queue must be idle
+  // when the renderer is reset or destroyed.
+  [[nodiscard]] bool request_sample(VkPhysicalDevice physical_device, VkDevice device,
+                                    CommandQueue& queue, GuestMemoryMirror& mirror,
+                                    const ScanoutConstants& constants, std::uint64_t tag);
+  [[nodiscard]] std::optional<ScanoutSample> take_sample(CommandQueue& queue);
+  static constexpr std::size_t kSampleSlots = 4;
   void reset() noexcept;
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
  private:
   [[nodiscard]] bool create_layouts(VkDevice device);
+  // An offscreen RGBA8 image with the buffer its pixels are read back from.
+  struct CaptureTarget {
+    VkImage image{VK_NULL_HANDLE};
+    VkDeviceMemory memory{VK_NULL_HANDLE};
+    VkImageView view{VK_NULL_HANDLE};
+    std::unique_ptr<Buffer> readback{};
+    std::uint32_t width{};
+    std::uint32_t height{};
+    bool srgb{};
+  };
+  [[nodiscard]] bool create_target(VkPhysicalDevice physical_device, VkDevice device,
+                                   std::uint32_t width, std::uint32_t height, bool srgb_target,
+                                   CaptureTarget& target);
+  void destroy_target(VkDevice device, CaptureTarget& target) noexcept;
+  // Scan-out into the target's image and its copy to the readback buffer.
+  void record_capture(VkCommandBuffer command, GuestMemoryMirror& mirror,
+                      const CaptureTarget& target, const ScanoutConstants& constants,
+                      const AfterScanout& after_scanout);
+  [[nodiscard]] bool read_target(CaptureTarget& target, PreparedPresentationFrame& output);
+  struct SampleSlot {
+    CaptureTarget target{};
+    std::uint64_t value{};
+    std::uint64_t tag{};
+    std::uint64_t order{};  // 0: free
+  };
+  std::array<SampleSlot, kSampleSlots> samples_{};
+  std::uint64_t sample_order_{};
 
   VkDevice device_{VK_NULL_HANDLE};
   VkDescriptorSetLayout set_layout_{VK_NULL_HANDLE};

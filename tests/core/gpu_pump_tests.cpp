@@ -123,6 +123,15 @@ struct SessionExecutionTestAccess {
   [[nodiscard]] static std::uint64_t scanout_latch_timeouts(const XenonSession& session) noexcept {
     return session.scanout_latch_timeouts_.load();
   }
+  [[nodiscard]] static std::uint64_t scanout_new_frame_vblanks(const XenonSession& session) noexcept {
+    return session.scanout_new_frame_vblanks_.load();
+  }
+  [[nodiscard]] static std::uint64_t scanout_repeated_vblanks(const XenonSession& session) noexcept {
+    return session.scanout_repeated_vblanks_.load();
+  }
+  [[nodiscard]] static std::uint64_t scanout_frames_skipped(const XenonSession& session) noexcept {
+    return session.scanout_frames_skipped_.load();
+  }
   [[nodiscard]] static std::string present_results(XenonSession& session) {
     return session.describe_present_results();
   }
@@ -1114,6 +1123,89 @@ void test_vblank_interrupt_waits_for_a_long_present() {
          "no vblank interrupt is delivered while a present is still under way");
 }
 
+// Holds the GPU worker inside a call it makes on every wake, as a long drain
+// or guest callback does.
+std::atomic<bool> g_hold_worker{false};
+std::atomic<bool> g_worker_held{false};
+std::atomic<int> g_stallable_presents{0};
+
+class StallableBackend final : public gpu::Backend {
+ public:
+  void begin_submission(memory::AddressSpace&, gpu::Edram&) override {}
+  void consume(const gpu::ir::Command&) override {}
+  void end_submission() override {}
+  bool make_guest_memory_cpu_visible(std::uint32_t, std::uint32_t) override { return true; }
+  bool make_edram_canonical() override { return true; }
+  bool invalidate_edram_native_state() override { return true; }
+  gpu::PresentStatus present(const gpu::PresentationFrame&) override {
+    g_stallable_presents.fetch_add(1);
+    return gpu::PresentStatus::Success;
+  }
+  bool resize_presentation(std::uint32_t, std::uint32_t) override { return true; }
+  bool presentation_ready() const noexcept override { return true; }
+  std::uint64_t overlay_revision() const noexcept override {
+    while (g_hold_worker.load()) {
+      g_worker_held.store(true);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return gpu::Backend::overlay_revision();
+  }
+};
+
+// Regression (AC6 counted 3022 scan-out latch timeouts in one run): a vblank
+// whose front buffer was already on screen waited for a busy GPU worker anyway,
+// holding the interrupt back and counting a missed scan-out. Such a vblank
+// repeats the frame; only a flip still waiting for the screen can miss it, and
+// flips replaced before they reached it are counted as skipped.
+void test_a_busy_worker_only_misses_flips_not_repeats() {
+  using Access = xenon::core::SessionExecutionTestAccess;
+  const xenon::kernel::HostTimerResolution timer_resolution{};
+  g_hold_worker.store(false);
+  g_worker_held.store(false);
+  g_stallable_presents.store(0);
+  GpuPumpHarness harness;
+  Access::set_backend(harness.session, std::make_unique<StallableBackend>());
+  assert(Access::create_guest_process(harness.session));
+  auto* kernel_process = harness.session.kernel_process();
+  const std::array<std::uint32_t, 6> fetch{0x80000002u | 2u << 22, 0x3000u | 2u << 6 | 6u,
+                                           63u | 63u << 13, 0u, 0u, 0x200u};
+  const auto flip = [&] {
+    kernel_process->set_gpu_front_buffer(0x3000u, 64u, 64u, 256u, 6u, fetch);
+  };
+  const auto wait_for = [](const auto& condition) {
+    for (int i = 0; i < 1000 && !condition(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return condition();
+  };
+  flip();
+  assert(wait_for([] { return g_stallable_presents.load() == 1; }));
+  assert(wait_for([&] { return Access::scanout_new_frame_vblanks(harness.session) >= 1u; }));
+
+  g_hold_worker.store(true);
+  assert(wait_for([] { return g_worker_held.load(); }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));  // a vblank already under way
+  const auto timeouts = Access::scanout_latch_timeouts(harness.session);
+  const auto repeated = Access::scanout_repeated_vblanks(harness.session);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  assert(Access::scanout_latch_timeouts(harness.session) == timeouts &&
+         "nothing was waiting for the screen");
+  assert(Access::scanout_repeated_vblanks(harness.session) >= repeated + 5u);
+
+  flip();
+  flip();
+  flip();
+  assert(wait_for([&] { return Access::scanout_latch_timeouts(harness.session) > timeouts; }) &&
+         "a flip the worker cannot present is a missed scan-out");
+  assert(Access::scanout_frames_skipped(harness.session) == 0u);
+  g_hold_worker.store(false);
+  assert(wait_for([] { return g_stallable_presents.load() == 2; }));
+  assert(wait_for([&] { return Access::scanout_frames_skipped(harness.session) == 2u; }) &&
+         "of the three flips only the last reached the screen");
+  const bool shutdown_completed = run_with_timeout(
+      [&] { harness.session.shutdown(); }, std::chrono::milliseconds(5000));
+  assert(shutdown_completed);
+}
+
 }  // namespace
 
 // A present counter for the swap-in-the-ring test, readable from the
@@ -1222,6 +1314,7 @@ int main() {
   test_overlay_refresh_is_not_a_game_frame();
   test_vblank_interrupt_follows_the_scanout_it_ends();
   test_vblank_interrupt_waits_for_a_long_present();
+  test_a_busy_worker_only_misses_flips_not_repeats();
 
   std::cout << "All GPU pump thread tests passed!\n";
   return 0;

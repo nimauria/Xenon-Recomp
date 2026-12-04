@@ -158,6 +158,64 @@ void test_timeline_line_carries_luminance() {
   assert(perf::with_frame_luminance("x", 0.0) == "x | luma 0.0\n");
 }
 
+// A frame's timeline line waits for its luminance, which the GPU reports frames
+// later and not necessarily in order. Every line is written once, in frame
+// order; a line that has waited too long, or behind too many others, is written
+// without one.
+void test_timeline_lines_wait_for_their_luminance() {
+  const auto directory = std::filesystem::temp_directory_path() / "xenon_perf_timeline_test";
+  std::filesystem::remove_all(directory);
+  xenon::logging::set_probe_logs_enabled(false);
+  xenon::logging::set_probe_log_directory(directory.string());
+  perf::flush_pending_frame_timeline(Clock::now(), true);
+  perf::set_frame_timeline(true);
+  const auto lines = [&] {
+    std::vector<std::string> result;
+    std::ifstream file(directory / "frame_timeline.log");
+    for (std::string line; std::getline(file, line);) result.push_back(line);
+    return result;
+  };
+  const auto names = [](const std::string& line, std::uint64_t frame) {
+    return line.rfind("frame " + std::to_string(frame) + " at ", 0) == 0;
+  };
+  auto t = Clock::now() + 300s;
+  const auto first = perf::note_presented_frame(t += 16ms);
+  const auto second = perf::note_presented_frame(t += 16ms);
+  assert(second == first + 1u);
+  perf::note_frame_luminance(second, 20.0);  // waits behind the first
+  assert(lines().empty());
+  perf::note_frame_luminance(first, 10.0);
+  auto written = lines();
+  assert(written.size() == 2u);
+  assert(names(written[0], first) && contains(written[0], "| luma 10.0"));
+  assert(names(written[1], second) && contains(written[1], "| luma 20.0"));
+
+  const auto third = perf::note_presented_frame(t += 16ms);
+  perf::flush_pending_frame_timeline(t + 100ms, false);
+  assert(lines().size() == 2u);
+  perf::flush_pending_frame_timeline(t + 250ms, false);
+  written = lines();
+  assert(written.size() == 3u && names(written[2], third) && contains(written[2], "luma n/a"));
+  perf::note_frame_luminance(third, 99.0);  // too late: not written twice
+  assert(lines().size() == 3u);
+
+  std::vector<std::uint64_t> held;
+  for (std::size_t i = 0; i < perf::kHeldTimelineLines + 2u; ++i)
+    held.push_back(perf::note_presented_frame(t += 16ms));
+  perf::note_presented_frame(t += 16ms);  // writes what is over the bound
+  assert(lines().size() >= 5u && names(lines()[3], held[0]) && names(lines()[4], held[1]));
+  perf::flush_pending_frame_timeline(t, true);
+  written = lines();
+  assert(written.size() == 3u + held.size() + 1u);
+  for (std::size_t i = 0; i < held.size(); ++i) assert(names(written[3 + i], held[i]));
+
+  perf::set_frame_timeline(false);
+  xenon::logging::set_probe_log_directory("");
+  (void)perf::take_line(1.0);
+  std::error_code ignored;
+  std::filesystem::remove_all(directory, ignored);
+}
+
 // Backend queue depth: the window's deepest queue and the mean depth at post.
 void test_queue_depth_columns() {
   (void)perf::take_line(1.0);
@@ -338,6 +396,8 @@ int main() {
   test_frame_timeline_reports_each_frames_work();
   std::cerr << "timeline_line_carries_luminance\n";
   test_timeline_line_carries_luminance();
+  std::cerr << "timeline_lines_wait_for_their_luminance\n";
+  test_timeline_lines_wait_for_their_luminance();
   std::cerr << "queue_depth_columns\n";
   test_queue_depth_columns();
   std::cerr << "scoped_time_counts_one_and_adds_its_duration\n";
