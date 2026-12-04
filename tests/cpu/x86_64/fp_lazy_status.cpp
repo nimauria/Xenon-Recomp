@@ -269,6 +269,9 @@ void test_integer_conversions() {
       bits = (bits & 0x800FFFFFFFFFFFFFull) | (e << 52);
     }
     const double d = std::bit_cast<double>(bits);
+    // Cleared right before the conversion: the checks below may raise flags of
+    // their own (GCC's isnan raises invalid for a signalling NaN).
+    discard.fp_sync();
     const std::uint32_t got = aot::fp_double_to_single_bits(bits);
     assert(csr_flags() == 0);
     if (std::isnan(d)) {
@@ -284,6 +287,7 @@ void test_integer_conversions() {
   for (int i = 0; i < 400000; ++i) {
     const std::uint32_t w = static_cast<std::uint32_t>(rng());
     const float f = std::bit_cast<float>(w);
+    discard.fp_sync();
     const std::uint64_t got = aot::fp_single_to_double_bits(w);
     assert(csr_flags() == 0);
     if (std::isnan(f)) {
