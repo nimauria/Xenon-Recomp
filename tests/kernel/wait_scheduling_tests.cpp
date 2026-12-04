@@ -113,12 +113,46 @@ unsigned last_allowed_processor() {
 #endif
 }
 
+// The calling thread's processors, given back when this goes out of scope.
+// Whatever runs after a pinned measurement - the threads it starts included,
+// which inherit the mask on Linux - must not stay on one processor.
+class KeepAffinity {
+ public:
+  KeepAffinity() {
+#if defined(_WIN32)
+    DWORD_PTR process_mask = 0, system_mask = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask))
+      mask_ = process_mask;
+#elif defined(__linux__)
+    saved_ = pthread_getaffinity_np(pthread_self(), sizeof(set_), &set_) == 0;
+#endif
+  }
+  ~KeepAffinity() {
+#if defined(_WIN32)
+    if (mask_) assert(SetThreadAffinityMask(GetCurrentThread(), mask_) != 0);
+#elif defined(__linux__)
+    if (saved_) assert(pthread_setaffinity_np(pthread_self(), sizeof(set_), &set_) == 0);
+#endif
+  }
+  KeepAffinity(const KeepAffinity&) = delete;
+  KeepAffinity& operator=(const KeepAffinity&) = delete;
+
+ private:
+#if defined(_WIN32)
+  DWORD_PTR mask_{};
+#elif defined(__linux__)
+  cpu_set_t set_{};
+  bool saved_{};
+#endif
+};
+
 // With a partner thread ready on the same processor, a call that yields lets
 // it run; one that returns at once does not (the partner only runs when this
 // thread's quantum ends). Returns how many of `calls` let the partner run.
 template <typename Call>
 int partner_progress_across(Call call, int calls) {
   const unsigned processor = last_allowed_processor();
+  const KeepAffinity affinity;
   std::atomic<bool> stop{false};
   std::atomic<std::uint64_t> partner_steps{0};
   std::atomic<bool> partner_pinned{false};
@@ -140,9 +174,6 @@ int partner_progress_across(Call call, int calls) {
   }
   stop.store(true);
   partner.join();
-#if defined(_WIN32)
-  SetThreadAffinityMask(GetCurrentThread(), ~DWORD_PTR{0} >> 1);
-#endif
   return progressed;
 }
 
