@@ -2229,15 +2229,18 @@ class BackendCore {
     return line;
   }
 
-  // XENON_PROBE_LOGS only: full-frame (>= 1280x720) colour resolves go to
-  // frontbuffer_diag.log with the route that produced them and a hash of the
-  // guest bytes at their destination afterwards, on the steady clock the
-  // presented-frame dump uses, so a stale presented frame can be traced to
-  // the resolve (or its source image) that wrote it.
+  // XENON_PROBE_FRONTBUFFER_HASH (with XENON_PROBE_LOGS) only: full-frame
+  // (>= 1280x720) colour resolves go to frontbuffer_diag.log with the route
+  // that produced them and a hash of the guest bytes at their destination
+  // afterwards, on the steady clock the presented-frame dump uses, so a stale
+  // presented frame can be traced to the resolve (or its source image) that
+  // wrote it. Copying and hashing 3.7 MB per resolve was about a sixth of the
+  // backend thread's running time in a probe-log run, which is why probe logs
+  // alone leave it off.
   void probe_full_frame_resolve(const char* route, std::uint32_t destination,
                                 const ResolveRectangle& rectangle, std::uint64_t source_key,
                                 std::uint32_t source_height) {
-    if (!xenon::logging::probe_logs_enabled() || !memory) return;
+    if (!xenon::logging::frontbuffer_hash_probes_enabled() || !memory) return;
     if (rectangle.right - rectangle.left < 1280 || rectangle.bottom - rectangle.top < 720) return;
     constexpr std::uint32_t kHashedBytes = 1280u * 720u * 4u;
     std::vector<std::byte> bytes(kHashedBytes);

@@ -104,13 +104,14 @@ only while that client has **callback credits**:
 
 ## Diagnostics
 
-Three opt-in switches, all off by default. Set them in the environment of the
+Opt-in switches, all off by default. Set them in the environment of the
 process that runs the game (the runtime host).
 
 | Variable | Effect |
 |----------|--------|
 | `XENON_DIAG_EVENTS=1` | Records every guest wait, signal, spin-lock and critical-section acquire/release, and every pump callback's begin and end, in a bounded in-memory ring (`xenon/logging/diagnostic_events.hpp`). The stop report then lists each thread still waiting, the object it waits on, and the thread that last signalled that object, including whether that signal came after the wait began. |
 | `XENON_PROBE_LOGS=1` | Writes the `*_diag.log` investigation probes listed below to the working directory. Each file is replaced by its first record in a run and capped at 4 MiB per run. |
+| `XENON_PROBE_FRONTBUFFER_HASH=1` | With `XENON_PROBE_LOGS=1`, also copies and hashes every full-screen colour resolve and every dumped frame into `frontbuffer_diag.log`. It costs about a sixth of the backend thread's running time, so do not set it in a run that measures performance. |
 | `XENON_WRITE_TRAP=<hex>[,<hex>...]` | Reports every 32-bit guest store to up to four guest addresses in `signal_write_trap_diag.log`, with the host stack on Windows. Needs `XENON_PROBE_LOGS=1`. The two handshake events' `SignalState` words are `XENON_WRITE_TRAP=0x62D78,0x62DC8`. The kernel's own `SignalState` write-backs are reported too. |
 
 These replaced unconditional files: `ke_wait_diag.log` (35 MB in one test

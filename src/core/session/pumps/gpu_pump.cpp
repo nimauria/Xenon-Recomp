@@ -283,11 +283,11 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame) {
     }
   }
   if (directory.empty() || index % every != 0u) return;
-  // With probe logs on, the guest bytes behind the dumped frame are hashed
-  // the same way full-frame resolves are (frontbuffer_diag.log), so a stale
-  // dump can be told apart: a hash no resolve produced means the scan-out
-  // read something other than guest memory.
-  if (logging::probe_logs_enabled() && memory_) {
+  // With the front-buffer hash probes on, the guest bytes behind the dumped
+  // frame are hashed the same way full-frame resolves are
+  // (frontbuffer_diag.log), so a stale dump can be told apart: a hash no
+  // resolve produced means the scan-out read something other than guest memory.
+  if (logging::frontbuffer_hash_probes_enabled() && memory_) {
     constexpr std::uint32_t kHashedBytes = 1280u * 720u * 4u;
     std::vector<std::byte> bytes(kHashedBytes);
     std::uint64_t hash = 0;

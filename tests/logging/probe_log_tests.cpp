@@ -24,12 +24,41 @@ void test_disabled_probes_write_nothing(const std::filesystem::path& file) {
   assert(!std::filesystem::exists(file));
 }
 
+// Regression: probe logs alone must not turn on the probes that copy and hash
+// whole front buffers; in AC6 they were a sixth of the backend thread's time in
+// every probe-log run, distorting what the run measured.
+void test_frontbuffer_hash_probes_need_their_own_switch() {
+  xenon::logging::set_probe_logs_enabled(true);
+  assert(!xenon::logging::frontbuffer_hash_probes_enabled());
+  xenon::logging::set_frontbuffer_hash_probes(true);
+  assert(xenon::logging::frontbuffer_hash_probes_enabled());
+  xenon::logging::set_probe_logs_enabled(false);
+  assert(!xenon::logging::frontbuffer_hash_probes_enabled());
+  xenon::logging::set_frontbuffer_hash_probes(false);
+}
+
 void test_first_record_of_a_run_replaces_an_earlier_file(const std::filesystem::path& file) {
   { std::ofstream(file) << "left over from an earlier run\n"; }
   xenon::logging::set_probe_logs_enabled(true);
   xenon::logging::append_probe_log(file.string().c_str(), "first %s\n", "record");
   xenon::logging::append_probe_log(file.string().c_str(), "second %d\n", 2);
   assert(read_file(file) == "first record\nsecond 2\n");
+}
+
+// Regression: records were cut at 1023 characters, so a longer one lost its end
+// and its newline. AC6's 23 Nov diagnostic run left perf_frame.log as one line
+// of half a million characters.
+void test_long_records_are_written_whole(const std::filesystem::path& directory) {
+  xenon::logging::set_probe_logs_enabled(true);
+  const auto file = (directory / "long_record.log").string();
+  std::string expected;
+  for (const std::size_t length : {1022u, 1023u, 1024u, 5000u}) {
+    const std::string text(length, 'z');
+    xenon::logging::append_run_log(file.c_str(), "%s end\n", text.c_str());
+    xenon::logging::append_probe_log(file.c_str(), "%s end %d\n", text.c_str(), 7);
+    expected += text + " end\n" + text + " end 7\n";
+  }
+  assert(read_file(file) == expected);
 }
 
 void test_each_file_is_capped(const std::filesystem::path& file) {
@@ -169,7 +198,9 @@ int main() {
   std::filesystem::remove_all(directory);
   std::filesystem::create_directories(directory);
   test_disabled_probes_write_nothing(directory / "disabled_diag.log");
+  test_frontbuffer_hash_probes_need_their_own_switch();
   test_first_record_of_a_run_replaces_an_earlier_file(directory / "fresh_diag.log");
+  test_long_records_are_written_whole(directory);
   test_each_file_is_capped(directory / "capped_diag.log");
   test_per_file_limit(directory);
   test_limit_from_megabytes_text();

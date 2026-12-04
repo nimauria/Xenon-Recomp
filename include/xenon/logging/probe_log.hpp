@@ -45,6 +45,12 @@ void set_probe_log_limit(const char* file_name, std::uint64_t bytes);
 
 [[nodiscard]] bool probe_logs_enabled() noexcept;
 void set_probe_logs_enabled(bool enabled) noexcept;
+// Probes that copy and hash whole front buffers (every full-screen resolve,
+// every dumped frame) cost enough to distort the run they are measuring: they
+// need XENON_PROBE_FRONTBUFFER_HASH=1 (or set_frontbuffer_hash_probes(true))
+// as well as probe logs.
+[[nodiscard]] bool frontbuffer_hash_probes_enabled() noexcept;
+void set_frontbuffer_hash_probes(bool enabled) noexcept;
 
 // Where probe files are written; empty means the working directory. A file
 // written before the change is truncated again by its first record after it.

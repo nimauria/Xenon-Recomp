@@ -25,6 +25,13 @@ bool enabled_from_environment() {
 
 std::atomic<bool> g_enabled{enabled_from_environment()};
 
+bool hash_probes_from_environment() {
+  const char* value = std::getenv("XENON_PROBE_FRONTBUFFER_HASH");
+  return value != nullptr && *value != '\0' && std::string_view(value) != "0";
+}
+
+std::atomic<bool> g_frontbuffer_hashes{hash_probes_from_environment()};
+
 // One probe file of this run: kept open from its first record (which
 // truncates it) until the run's directory changes, its cap is reached or
 // probe logging is turned off (then it reopens for appending on the next
@@ -72,6 +79,14 @@ std::FILE* open_shared(const std::filesystem::path& path, bool truncate) {
 }  // namespace
 
 bool probe_logs_enabled() noexcept { return g_enabled.load(std::memory_order_relaxed); }
+
+bool frontbuffer_hash_probes_enabled() noexcept {
+  return probe_logs_enabled() && g_frontbuffer_hashes.load(std::memory_order_relaxed);
+}
+
+void set_frontbuffer_hash_probes(bool enabled) noexcept {
+  g_frontbuffer_hashes.store(enabled, std::memory_order_relaxed);
+}
 
 void set_probe_logs_enabled(bool enabled) noexcept {
   g_enabled.store(enabled, std::memory_order_relaxed);
@@ -137,11 +152,22 @@ std::uint64_t byte_limit_from_megabytes_text(const char* text,
 namespace {
 
 void append_record(const char* file_name, const char* format, va_list arguments) {
-  char record[1024];
-  const int formatted = std::vsnprintf(record, sizeof(record), format, arguments);
+  // Most records fit the stack buffer; a longer one (a perf_frame.log line) is
+  // formatted again into one its size. Cutting it lost its last fields and its
+  // newline, running every following record into the same line.
+  char small[1024];
+  va_list again;
+  va_copy(again, arguments);
+  const int formatted = std::vsnprintf(small, sizeof(small), format, arguments);
+  std::string large;
+  if (formatted >= static_cast<int>(sizeof(small))) {
+    large.resize(static_cast<std::size_t>(formatted) + 1u);
+    static_cast<void>(std::vsnprintf(large.data(), large.size(), format, again));
+  }
+  va_end(again);
   if (formatted < 0) return;
-  const auto length =
-      std::min<std::size_t>(static_cast<std::size_t>(formatted), sizeof(record) - 1);
+  const char* record = large.empty() ? small : large.data();
+  const auto length = static_cast<std::size_t>(formatted);
 
   std::scoped_lock lock(g_mutex);
   const auto [entry, first] = g_files.try_emplace(file_name);
