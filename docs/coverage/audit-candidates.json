@@ -2,23 +2,10 @@
   "content_digest": "sha256:4ac77c7121c58cb449438b61f8ac1a365313aaa111df67395e9efb4c99278413",
   "description": "Audit candidates and validation problems. Candidates are suggestions for review; they are never applied to tools/coverage/coverage.json automatically.",
   "metadata": {
-    "assessed_commit": "93b9fdeba1237294e53a3895bfad5231c0c077d7",
+    "assessed_commit": "a070c3728a319fa6dea714a9da046d7b38fac097",
     "worktree": "clean"
   },
-  "problems": [
-    {
-      "detail": "linux results come from cfb0e8a5b3c7, not the assessed revision 93b9fdeba123",
-      "id": null,
-      "kind": "ci_stale",
-      "severity": "warning"
-    },
-    {
-      "detail": "windows results come from cfb0e8a5b3c7, not the assessed revision 93b9fdeba123",
-      "id": null,
-      "kind": "ci_stale",
-      "severity": "warning"
-    }
-  ],
+  "problems": [],
   "schema": 1,
   "candidates": [
     {"category": "kernel", "detail": "registration declares partial", "id": "kernel:registered:ExRegisterTitleTerminateNotification", "kind": "declared_limitation"},
