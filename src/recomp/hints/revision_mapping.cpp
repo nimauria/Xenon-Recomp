@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <map>
 #include <sstream>
 #include <unordered_map>
 
@@ -10,52 +11,6 @@ namespace xenon::recomp {
 namespace {
 
 using CodeStream = RevisionAddressMap::Code;
-
-CodeStream code_stream(const xbox::XexImage& image) {
-  CodeStream stream;
-  std::vector<const xbox::XexSection*> sections;
-  for (const auto& section : image.sections)
-    if (section.executable) sections.push_back(&section);
-  std::sort(sections.begin(), sections.end(),
-            [](const auto* a, const auto* b) { return a->virtual_address < b->virtual_address; });
-  for (const auto* section_ptr : sections) {
-    const auto& section = *section_ptr;
-    const auto words = std::min<std::size_t>(section.bytes.size(), section.virtual_size) / 4u;
-    for (std::size_t i = 0; i < words; ++i) {
-      const auto* b = &section.bytes[i * 4u];
-      const auto word = (std::to_integer<std::uint32_t>(b[0]) << 24) |
-                        (std::to_integer<std::uint32_t>(b[1]) << 16) |
-                        (std::to_integer<std::uint32_t>(b[2]) << 8) |
-                        std::to_integer<std::uint32_t>(b[3]);
-      stream.raw.push_back(word);
-      stream.normalized.push_back(relocation_insensitive_word(word));
-      stream.address.push_back(static_cast<std::uint32_t>(section.virtual_address + i * 4u));
-    }
-  }
-  return stream;
-}
-
-std::uint64_t window_hash(const std::vector<std::uint32_t>& words, std::size_t at, std::size_t length) {
-  std::uint64_t hash = 0xCBF29CE484222325ull;
-  for (std::size_t i = 0; i < length; ++i) {
-    hash ^= words[at + i];
-    hash *= 0x100000001B3ull;
-  }
-  return hash;
-}
-
-// A padding or all-zero window anchors nothing meaningful.
-bool informative(const std::vector<std::uint32_t>& words, std::size_t at, std::size_t length) {
-  for (std::size_t i = 1; i < length; ++i)
-    if (words[at + i] != words[at]) return true;
-  return false;
-}
-
-std::optional<std::size_t> index_of(const CodeStream& code, std::uint32_t address) {
-  const auto it = std::lower_bound(code.address.begin(), code.address.end(), address);
-  if (it == code.address.end() || *it != address) return std::nullopt;
-  return static_cast<std::size_t>(it - code.address.begin());
-}
 
 // The destination of a direct b/bl or bc at `address`.
 std::optional<std::uint32_t> direct_branch_target(std::uint32_t word, std::uint32_t address) {
@@ -77,6 +32,103 @@ std::optional<std::uint32_t> direct_branch_target(std::uint32_t word, std::uint3
 // blr, bctr or an unlinked b: control never falls past it.
 bool ends_function_body(std::uint32_t word) {
   return word == 0x4E800020u || word == 0x4E800420u || ((word >> 26u) == 18u && (word & 1u) == 0u);
+}
+
+std::optional<std::size_t> index_of(const CodeStream& code, std::uint32_t address) {
+  const auto it = std::lower_bound(code.address.begin(), code.address.end(), address);
+  if (it == code.address.end() || *it != address) return std::nullopt;
+  return static_cast<std::size_t>(it - code.address.begin());
+}
+
+// Where functions certainly begin: after alignment padding, at a link-register
+// prologue following a terminator, and wherever a call lands. A terminator
+// alone proves nothing - functions branch and return from their middles.
+void mark_function_starts(CodeStream& code) {
+  constexpr std::uint32_t kMflrR12 = 0x7D8802A6u;
+  code.starts.assign(code.raw.size(), 0u);
+  for (std::size_t i = 0; i < code.raw.size(); ++i) {
+    if (code.raw[i] != 0u &&
+        (i == 0 || code.raw[i - 1] == 0u || (code.raw[i] == kMflrR12 && ends_function_body(code.raw[i - 1]))))
+      code.starts[i] = 1u;
+    if ((code.raw[i] >> 26u) != 18u || (code.raw[i] & 1u) == 0u) continue;
+    const auto destination = direct_branch_target(code.raw[i], code.address[i]);
+    if (!destination || *destination == code.address[i] + 4u) continue;
+    if (const auto index = index_of(code, *destination)) code.starts[*index] = 1u;
+  }
+}
+
+std::uint32_t big_endian_word(const std::byte* b) {
+  return (std::to_integer<std::uint32_t>(b[0]) << 24) | (std::to_integer<std::uint32_t>(b[1]) << 16) |
+         (std::to_integer<std::uint32_t>(b[2]) << 8) | std::to_integer<std::uint32_t>(b[3]);
+}
+
+// A function reached only through a pointer - a virtual method, a dispatch
+// table entry - may follow the previous one with no padding and no prologue.
+// The pointers in data (the unwind table among them) say where it begins. Code
+// before a function never falls into it, which leaves out most data words that
+// merely look like code addresses.
+void mark_pointed_to_starts(CodeStream& code, const xbox::XexImage& image) {
+  for (const auto& section : image.sections) {
+    if (section.executable) continue;
+    const auto words = std::min<std::size_t>(section.bytes.size(), section.virtual_size) / 4u;
+    for (std::size_t i = 0; i < words; ++i) {
+      const auto index = index_of(code, big_endian_word(&section.bytes[i * 4u]));
+      if (!index || code.raw[*index] == 0u) continue;
+      if (*index == 0 || code.raw[*index - 1] == 0u || ends_function_body(code.raw[*index - 1]))
+        code.starts[*index] = 1u;
+    }
+  }
+}
+
+// The start of the function holding `index`.
+std::size_t function_begin(const CodeStream& code, std::size_t index) {
+  while (index > 0 && !code.starts[index]) --index;
+  return index;
+}
+
+// Words from `start` to the next function's start, padding included.
+std::size_t function_length(const CodeStream& code, std::size_t start) {
+  auto end = start + 1;
+  while (end < code.raw.size() && !code.starts[end]) ++end;
+  return end - start;
+}
+
+CodeStream code_stream(const xbox::XexImage& image) {
+  CodeStream stream;
+  std::vector<const xbox::XexSection*> sections;
+  for (const auto& section : image.sections)
+    if (section.executable) sections.push_back(&section);
+  std::sort(sections.begin(), sections.end(),
+            [](const auto* a, const auto* b) { return a->virtual_address < b->virtual_address; });
+  for (const auto* section_ptr : sections) {
+    const auto& section = *section_ptr;
+    const auto words = std::min<std::size_t>(section.bytes.size(), section.virtual_size) / 4u;
+    for (std::size_t i = 0; i < words; ++i) {
+      const auto word = big_endian_word(&section.bytes[i * 4u]);
+      stream.raw.push_back(word);
+      stream.normalized.push_back(relocation_insensitive_word(word));
+      stream.address.push_back(static_cast<std::uint32_t>(section.virtual_address + i * 4u));
+    }
+  }
+  mark_function_starts(stream);
+  mark_pointed_to_starts(stream, image);
+  return stream;
+}
+
+std::uint64_t window_hash(const std::vector<std::uint32_t>& words, std::size_t at, std::size_t length) {
+  std::uint64_t hash = 0xCBF29CE484222325ull;
+  for (std::size_t i = 0; i < length; ++i) {
+    hash ^= words[at + i];
+    hash *= 0x100000001B3ull;
+  }
+  return hash;
+}
+
+// A padding or all-zero window anchors nothing meaningful.
+bool informative(const std::vector<std::uint32_t>& words, std::size_t at, std::size_t length) {
+  for (std::size_t i = 1; i < length; ++i)
+    if (words[at + i] != words[at]) return true;
+  return false;
 }
 
 // A function body compared strictly: only immediates that can be
@@ -113,6 +165,34 @@ std::vector<std::uint32_t> body_keys(const std::vector<std::uint32_t>& raw, std:
     }
   }
   return keys;
+}
+
+// The relocation-insensitive form ignores struct offsets, so it cannot say
+// that code on two sides of a function boundary belongs together: epilogues
+// and prologues are shared by thousands of functions, and sibling functions
+// differ only in such offsets. A function a run only reaches into from a
+// neighbour must therefore be the same, all of it, in both revisions.
+
+// Whether the source's words [begin, end) are whole functions that the target
+// has, strictly equal (body_keys), from `target_begin`.
+bool same_whole_functions(const CodeStream& source, std::size_t begin, std::size_t end,
+                          const CodeStream& target, std::size_t target_begin) {
+  const auto length = end - begin;
+  if (target_begin + length > target.raw.size() || !target.starts[target_begin]) return false;
+  return body_keys(source.raw, begin, length) == body_keys(target.raw, target_begin, length);
+}
+
+// True for a window of `length` words, equal after masking, that lies within
+// one function, or whose functions are all strictly the same.
+bool trustworthy_window(const CodeStream& source, std::size_t s, const CodeStream& target, std::size_t t,
+                        std::size_t length) {
+  bool crosses = false;
+  for (std::size_t k = 1; k < length && !crosses; ++k) crosses = source.starts[s + k] != 0u;
+  if (!crosses) return true;
+  const auto begin = function_begin(source, s);
+  const auto last = function_begin(source, s + length - 1);
+  const auto lead = s - begin;
+  return lead <= t && same_whole_functions(source, begin, last + function_length(source, last), target, t - lead);
 }
 
 struct Run {
@@ -185,7 +265,8 @@ RevisionAddressMap RevisionAddressMap::build(const xbox::XexImage& source, const
     if (o.source_count == 1u && o.target_count == 1u &&
         std::equal(src.normalized.begin() + static_cast<std::ptrdiff_t>(o.source),
                    src.normalized.begin() + static_cast<std::ptrdiff_t>(o.source + anchor_words),
-                   dst.normalized.begin() + static_cast<std::ptrdiff_t>(o.target)))
+                   dst.normalized.begin() + static_cast<std::ptrdiff_t>(o.target)) &&
+        trustworthy_window(src, o.source, dst, o.target, anchor_words))
       anchors.emplace_back(o.source, o.target);
   windows.clear();
   std::sort(anchors.begin(), anchors.end());
@@ -223,22 +304,41 @@ RevisionAddressMap RevisionAddressMap::build(const xbox::XexImage& source, const
   }
 
   // Extend each run over equal unclaimed neighbours, then split it wherever
-  // the guest addresses stop being contiguous (a section boundary).
+  // the guest addresses stop being contiguous (a section boundary). Within
+  // the functions the run already reaches, masked equality is enough; the next
+  // one on either side is entered only if it is strictly the same.
   for (auto& run : chosen) {
-    while (run.source > 0 && run.target > 0 && !source_claimed[run.source - 1] &&
-           !target_claimed[run.target - 1] &&
-           src.normalized[run.source - 1] == dst.normalized[run.target - 1]) {
+    const auto take = [&](std::size_t s, std::size_t t) {
+      if (source_claimed[s] || target_claimed[t] || src.normalized[s] != dst.normalized[t]) return false;
+      source_claimed[s] = target_claimed[t] = 1u;
+      ++run.words;
+      return true;
+    };
+    // Backwards.
+    auto lowest = function_begin(src, run.source);
+    while (run.source > 0 && run.target > 0) {
+      const auto s = run.source - 1, t = run.target - 1;
+      if (s < lowest) {
+        const auto begin = function_begin(src, s);
+        if (s - begin > t || !same_whole_functions(src, begin, s + 1, dst, t - (s - begin))) break;
+        lowest = begin;
+      }
+      if (!take(s, t)) break;
       --run.source;
       --run.target;
-      ++run.words;
-      source_claimed[run.source] = target_claimed[run.target] = 1u;
     }
+    // Forwards.
+    const auto last = function_begin(src, run.source + run.words - 1);
+    auto limit = last + function_length(src, last);
     while (run.source + run.words < src.normalized.size() &&
-           run.target + run.words < dst.normalized.size() &&
-           !source_claimed[run.source + run.words] && !target_claimed[run.target + run.words] &&
-           src.normalized[run.source + run.words] == dst.normalized[run.target + run.words]) {
-      source_claimed[run.source + run.words] = target_claimed[run.target + run.words] = 1u;
-      ++run.words;
+           run.target + run.words < dst.normalized.size()) {
+      const auto s = run.source + run.words, t = run.target + run.words;
+      if (s >= limit) {
+        const auto length = function_length(src, s);
+        if (!same_whole_functions(src, s, s + length, dst, t)) break;
+        limit = s + length;
+      }
+      if (!take(s, t)) break;
     }
   }
   const auto emit_segments = [&] {
@@ -375,6 +475,50 @@ std::optional<std::uint32_t> RevisionAddressMap::translate_by_callers(std::size_
   return agreed;
 }
 
+std::optional<std::uint32_t> RevisionAddressMap::translate_unique_function(std::size_t source_index,
+                                                                           std::size_t length) const {
+  constexpr std::size_t kMinBody = 6u;
+  if (length < kMinBody || !source_.starts[source_index]) return std::nullopt;
+  const auto keys = body_keys(source_.raw, source_index, length);
+  // The one function start in `code` whose first `length` words are these,
+  // leaving out those the alignment already accounts for.
+  const auto only = [&](const Code& code, const auto& accounted) -> std::optional<std::size_t> {
+    std::optional<std::size_t> found;
+    for (std::size_t j = 0; j + length <= code.raw.size(); ++j) {
+      if (!code.starts[j] || code.normalized[j] != source_.normalized[source_index]) continue;
+      if (code.address[j + length - 1] != code.address[j] + (length - 1) * 4u) continue;
+      if (body_keys(code.raw, j, length) != keys || accounted(code.address[j])) continue;
+      if (found) return std::nullopt;
+      found = j;
+    }
+    return found;
+  };
+  const auto here = only(source_, [&](std::uint32_t address) { return translate(address).has_value(); });
+  if (here != source_index) return std::nullopt;
+  const auto there = only(target_, [&](std::uint32_t address) {
+    return std::any_of(segments_.begin(), segments_.end(), [&](const Segment& s) {
+      return address >= s.target && address - s.target < s.words * 4ull;
+    });
+  });
+  if (!there) return std::nullopt;
+  return target_.address[*there];
+}
+
+std::optional<std::uint32_t> RevisionAddressMap::translate_site(std::uint32_t source_address) const {
+  if (const auto aligned = translate(source_address)) return aligned;
+  const auto index = index_of(source_, source_address);
+  if (!index) return std::nullopt;
+  const auto begin = function_begin(source_, *index);
+  auto length = function_length(source_, begin);
+  while (length > 0 && source_.raw[begin + length - 1] == 0u) --length;  // padding
+  if (*index - begin >= length) return std::nullopt;
+  const auto entry = translate_entry(source_.address[begin]);
+  if (!entry) return std::nullopt;
+  const auto there = index_of(target_, *entry);
+  if (!there || !same_whole_functions(source_, begin, begin + length, target_, *there)) return std::nullopt;
+  return *entry + static_cast<std::uint32_t>((*index - begin) * 4u);
+}
+
 std::optional<std::uint32_t> RevisionAddressMap::translate_by_body(std::size_t source_index) const {
   constexpr std::size_t kMaxBody = 64u;
   const auto begin = source_.address[source_index];
@@ -404,7 +548,11 @@ std::optional<std::uint32_t> RevisionAddressMap::translate_by_body(std::size_t s
     if (!mapped) return std::nullopt;
     outbound.push_back({k, *mapped});
   }
-  if (outbound.empty()) return std::nullopt;  // nothing to tell repeats apart
+  // With no branch to tie it to aligned code, only a function that is the one
+  // of its kind the alignment leaves over in both revisions, struct offsets
+  // and constants included, can be placed; shorter bodies repeat too readily
+  // for that to mean anything.
+  if (outbound.empty()) return translate_unique_function(source_index, length);
 
   // Where the neighbouring aligned code puts the entry: between the target of
   // the segment ending before it and the segment starting after it. Settles
@@ -444,6 +592,23 @@ std::optional<std::uint32_t> RevisionAddressMap::translate_by_body(std::size_t s
     in_gap = candidate;
   }
   return in_gap;
+}
+
+bool RevisionAddressMap::same_function(std::uint32_t first, std::uint32_t second) const {
+  const auto a = index_of(source_, first), b = index_of(source_, second);
+  if (!a || !b) return false;
+  const auto length = function_length(source_, *a);
+  if (length != function_length(source_, *b)) return false;
+  if (body_keys(source_.raw, *a, length) != body_keys(source_.raw, *b, length)) return false;
+  // body_keys masks branch displacements: the destinations must match too.
+  for (std::size_t k = 0; k < length; ++k) {
+    const auto x = direct_branch_target(source_.raw[*a + k], source_.address[*a + k]);
+    const auto y = direct_branch_target(source_.raw[*b + k], source_.address[*b + k]);
+    if (!x) continue;
+    const bool inside = *x >= first && *x < first + length * 4u;
+    if (inside ? *x - first != *y - second : *x != *y) return false;
+  }
+  return true;
 }
 
 std::size_t RevisionAddressMap::mapped_words() const noexcept {
@@ -490,6 +655,17 @@ analysis::AnalysisHintSetV2 port_hint_set(const analysis::AnalysisHintSetV2& sou
                                 (address == key ? std::string() : " (field " + hex(address) + ")"));
       return 0;
     }
+    // An instruction: the alignment, or failing that its place in a function
+    // that references place and that is the same, all of it, there.
+    std::uint32_t site(std::uint32_t address) {
+      if (!ok) return 0;
+      if (const auto mapped = map.translate(address)) return *mapped;
+      if (const auto mapped = map.translate_site(address)) {
+        ++report.by_reference;
+        return *mapped;
+      }
+      return fail(address);
+    }
     // An exclusive end is the instruction before it, plus one.
     std::uint32_t end(std::uint32_t exclusive_end) { return (*this)(exclusive_end - 4u) + 4u; }
     bool done() {
@@ -498,6 +674,9 @@ analysis::AnalysisHintSetV2 port_hint_set(const analysis::AnalysisHintSetV2& sou
     }
   };
 
+  // Where each ported function hint landed: its source address.
+  std::map<std::uint32_t, std::uint32_t> landed;
+  std::vector<std::uint32_t> contested;
   for (const auto& hint : source.functions) {
     Batch t{map, report, "function", hint.address};
     auto ported = hint;
@@ -505,7 +684,28 @@ analysis::AnalysisHintSetV2 port_hint_set(const analysis::AnalysisHintSetV2& sou
     if (hint.end) ported.end = t.end(*hint.end);
     if (hint.size) ported.size = t.end(hint.address + *hint.size) - ported.address;
     if (hint.parent_function) ported.parent_function = t.entry(*hint.parent_function);
+    if (!t.ok) continue;
+    if (const auto [first, fresh] = landed.emplace(ported.address, hint.address); !fresh) {
+      // Identical functions a later link folded together are one function
+      // there. Different ones cannot both be it, and nothing says which is.
+      if (!map.same_function(first->second, hint.address)) {
+        t.ok = false;
+        report.unmapped.push_back("function " + hex(hint.address) + " (lands on " + hex(ported.address) +
+                                  " like " + hex(first->second) + ")");
+        contested.push_back(ported.address);
+        continue;
+      }
+      t.done();
+      continue;
+    }
     if (t.done()) out.functions.push_back(ported);
+  }
+  for (const auto address : contested) {
+    const auto dropped = std::erase_if(out.functions, [&](const auto& f) { return f.address == address; });
+    if (dropped == 0u) continue;
+    --report.mapped;
+    report.unmapped.push_back("function " + hex(landed.at(address)) + " (lands on " + hex(address) +
+                              " like another)");
   }
   for (const auto& chunk : source.chunks) {
     Batch t{map, report, "chunk", chunk.start};
@@ -528,7 +728,7 @@ analysis::AnalysisHintSetV2 port_hint_set(const analysis::AnalysisHintSetV2& sou
   for (const auto& call : source.indirect_calls) {
     Batch t{map, report, "indirect-call", call.callsite};
     auto ported = call;
-    ported.callsite = t(call.callsite);
+    ported.callsite = t.site(call.callsite);
     for (auto& target : ported.targets) target = t.entry(target);
     if (t.done()) out.indirect_calls.push_back(ported);
   }
