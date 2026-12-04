@@ -123,7 +123,8 @@ bool Context::initialize(const ContextConfig& config) {
     vkGetPhysicalDeviceFeatures2(candidate, &candidate_features);
     if (!candidate12.timelineSemaphore || !candidate13.synchronization2 ||
         !candidate13.dynamicRendering ||
-        !candidate_features.features.sampleRateShading) {
+        !candidate_features.features.sampleRateShading ||
+        !candidate_features.features.shaderSampledImageArrayDynamicIndexing) {
       continue;
     }
     std::uint32_t queue_count = 0;
@@ -176,6 +177,9 @@ bool Context::initialize(const ContextConfig& config) {
   features13.dynamicRendering = VK_TRUE;
   VkPhysicalDeviceFeatures enabled_features{};
   enabled_features.samplerAnisotropy = features.features.samplerAnisotropy;
+  // Translated shaders pick a sampler by the draw's binding table (fetches of
+  // one fetch constant with different filters have their own samplers).
+  enabled_features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
   // Needed for Xenos dual polygon point/line modes. If unsupported, ordinary
   // filled rendering remains available and non-solid pipeline creation will
   // fail explicitly rather than being silently rendered as fill.

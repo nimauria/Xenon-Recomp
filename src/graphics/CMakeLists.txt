@@ -38,6 +38,7 @@ if(XENON_ENABLE_GRAPHICS)
     common/overlay_shader.cpp
     common/perf_stats.cpp
     common/readback_publisher.cpp
+    common/sampler_state.cpp
     common/texture_replacement.cpp
   )
   target_link_libraries(xenon_graphics PUBLIC xenon_memory xenon_logging)

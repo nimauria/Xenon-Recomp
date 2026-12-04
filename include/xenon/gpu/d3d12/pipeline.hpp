@@ -17,6 +17,13 @@
 
 namespace xenon::gpu::d3d12 {
 
+// The host factors of a guest blend factor in the colour and alpha equations.
+// Without `alpha_factor_supported` the constant-alpha colour factors use
+// BLEND_FACTOR, whose constant the backend sets (shared_blend_factor_constant()).
+[[nodiscard]] D3D12_BLEND native_color_blend_factor(BlendFactor factor,
+                                                    bool alpha_factor_supported) noexcept;
+[[nodiscard]] D3D12_BLEND native_alpha_blend_factor(BlendFactor factor) noexcept;
+
 class GraphicsPipeline {
  public:
   [[nodiscard]] bool initialize(ID3D12Device* device,

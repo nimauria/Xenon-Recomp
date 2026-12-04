@@ -91,21 +91,26 @@ void test_texture_fetch_filter_overrides() {
   const auto& first = agreed.instructions[0].texture_fetch;
   assert(first.mag_filter == 1 && first.min_filter == 1 && first.mip_filter == 3 &&
          first.aniso_filter == 7);
-  const auto& filters = agreed.reflection.texture_filter_overrides;
+  const auto& filters = agreed.reflection.sampler_bindings;
   assert(filters.size() == 2);
-  assert(filters[0].fetch_constant == 2 && filters[0].overrides() && !filters[0].conflicting);
+  assert(filters[0].fetch_constant == 2 && filters[0].overrides());
   assert(filters[0].mag_filter == 1 && filters[0].min_filter == 1 &&
          filters[0].mip_filter == kTextureFilterUseFetchConstant &&
          filters[0].aniso_filter == kAnisoFilterUseFetchConstant);
-  assert(filters[1].fetch_constant == 5 && !filters[1].overrides() && !filters[1].conflicting);
+  assert(filters[1].fetch_constant == 5 && !filters[1].overrides());
+  assert(agreed.instructions[0].texture_fetch.sampler_binding == 0 &&
+         agreed.instructions[1].texture_fetch.sampler_binding == 0 &&
+         agreed.instructions[2].texture_fetch.sampler_binding == 1);
 
-  // Point and linear fetches of one constant disagree; a setTextureLod (24)
-  // carries no filter and is not counted.
+  // Point and linear fetches of one constant each get a sampler binding of
+  // their own; a setTextureLod (24) samples nothing and gets none.
   const auto disagreeing = program({fetch(1, 2, 1, 1, 3, 7), fetch(1, 2, 0, 0, 3, 7),
                                     fetch(24, 5, 0, 0, 0, 0)});
-  const auto& mixed = disagreeing.reflection.texture_filter_overrides;
-  assert(mixed.size() == 1 && mixed[0].fetch_constant == 2 && mixed[0].conflicting);
-  assert(mixed[0].mag_filter == 1);  // the first fetch's
+  const auto& mixed = disagreeing.reflection.sampler_bindings;
+  assert(mixed.size() == 2 && mixed[0].fetch_constant == 2 && mixed[1].fetch_constant == 2);
+  assert(mixed[0].mag_filter == 1 && mixed[1].mag_filter == 0);
+  assert(disagreeing.instructions[0].texture_fetch.sampler_binding == 0 &&
+         disagreeing.instructions[1].texture_fetch.sampler_binding == 1);
   assert((disagreeing.reflection.texture_fetch_constants == std::vector<std::uint8_t>{2, 5}));
 }
 

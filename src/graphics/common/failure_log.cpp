@@ -64,4 +64,25 @@ std::uint64_t GpuResolveCensus::unlisted() const {
   return unlisted_;
 }
 
+const char* gpu_unsupported_kind_name(GpuUnsupportedKind kind) noexcept {
+  switch (kind) {
+    case GpuUnsupportedKind::SamplerBehavior: return "sampler";
+    case GpuUnsupportedKind::FallbackShader: return "fallback shader";
+    case GpuUnsupportedKind::BlendState: return "blend";
+    case GpuUnsupportedKind::DepthStencilPath: return "depth/stencil";
+  }
+  return "unknown";
+}
+
+std::vector<GpuUnsupportedConfiguration> GpuUnsupportedCensus::configurations() const {
+  std::scoped_lock lock(mutex_);
+  return entries_;
+}
+
+std::uint64_t GpuUnsupportedCensus::unlisted(GpuUnsupportedKind kind) const {
+  std::scoped_lock lock(mutex_);
+  const auto index = static_cast<std::size_t>(kind);
+  return index < unlisted_.size() ? unlisted_[index] : 0u;
+}
+
 }  // namespace xenon::gpu

@@ -23,37 +23,6 @@ VkSampleCountFlagBits native_samples(MsaaSamples samples) {
   return VK_SAMPLE_COUNT_1_BIT;
 }
 
-VkBlendFactor native_blend_factor(BlendFactor factor) {
-  switch (factor) {
-    case BlendFactor::Zero: return VK_BLEND_FACTOR_ZERO;
-    case BlendFactor::One: return VK_BLEND_FACTOR_ONE;
-    case BlendFactor::SrcColor: return VK_BLEND_FACTOR_SRC_COLOR;
-    case BlendFactor::InvSrcColor: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-    case BlendFactor::SrcAlpha: return VK_BLEND_FACTOR_SRC_ALPHA;
-    case BlendFactor::InvSrcAlpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    case BlendFactor::DestColor: return VK_BLEND_FACTOR_DST_COLOR;
-    case BlendFactor::InvDestColor: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-    case BlendFactor::DestAlpha: return VK_BLEND_FACTOR_DST_ALPHA;
-    case BlendFactor::InvDestAlpha: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-    case BlendFactor::ConstantColor: return VK_BLEND_FACTOR_CONSTANT_COLOR;
-    case BlendFactor::InvConstantColor: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
-    case BlendFactor::ConstantAlpha: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
-    case BlendFactor::InvConstantAlpha: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
-    case BlendFactor::SrcAlphaSaturate: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-  }
-  return VK_BLEND_FACTOR_ONE;
-}
-
-VkBlendFactor native_alpha_blend_factor(BlendFactor factor) {
-  switch (factor) {
-    case BlendFactor::SrcColor: return VK_BLEND_FACTOR_SRC_ALPHA;
-    case BlendFactor::InvSrcColor: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    case BlendFactor::DestColor: return VK_BLEND_FACTOR_DST_ALPHA;
-    case BlendFactor::InvDestColor: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-    default: return native_blend_factor(factor);
-  }
-}
-
 VkBlendOp native_blend_operation(BlendOperation operation) {
   switch (operation) {
     case BlendOperation::Add: return VK_BLEND_OP_ADD;
@@ -91,6 +60,38 @@ VkStencilOpState native_stencil_face(const StencilFaceState& face,
 }
 
 }  // namespace
+
+VkBlendFactor native_color_blend_factor(BlendFactor factor) noexcept {
+  switch (factor) {
+    case BlendFactor::Zero: return VK_BLEND_FACTOR_ZERO;
+    case BlendFactor::One: return VK_BLEND_FACTOR_ONE;
+    case BlendFactor::SrcColor: return VK_BLEND_FACTOR_SRC_COLOR;
+    case BlendFactor::InvSrcColor: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case BlendFactor::SrcAlpha: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case BlendFactor::InvSrcAlpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case BlendFactor::DestColor: return VK_BLEND_FACTOR_DST_COLOR;
+    case BlendFactor::InvDestColor: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+    case BlendFactor::DestAlpha: return VK_BLEND_FACTOR_DST_ALPHA;
+    case BlendFactor::InvDestAlpha: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case BlendFactor::ConstantColor: return VK_BLEND_FACTOR_CONSTANT_COLOR;
+    case BlendFactor::InvConstantColor: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+    case BlendFactor::ConstantAlpha: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
+    case BlendFactor::InvConstantAlpha: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+    case BlendFactor::SrcAlphaSaturate: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+  }
+  return VK_BLEND_FACTOR_ONE;
+}
+
+VkBlendFactor native_alpha_blend_factor(BlendFactor factor) noexcept {
+  switch (factor) {
+    case BlendFactor::SrcColor: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case BlendFactor::InvSrcColor: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case BlendFactor::DestColor: return VK_BLEND_FACTOR_DST_ALPHA;
+    case BlendFactor::InvDestColor: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    default: return native_color_blend_factor(factor);
+  }
+}
+
 
 GraphicsPipeline::~GraphicsPipeline() { reset(); }
 
@@ -248,8 +249,8 @@ bool GraphicsPipeline::initialize(VkDevice device, VkPipelineLayout layout,
   std::array<VkPipelineColorBlendAttachmentState, 4> attachments{};
   for (std::size_t i = 0; i < color_formats.size(); ++i) {
     attachments[i].blendEnable = blend_states[i].enabled;
-    attachments[i].srcColorBlendFactor = native_blend_factor(blend_states[i].color_source);
-    attachments[i].dstColorBlendFactor = native_blend_factor(blend_states[i].color_destination);
+    attachments[i].srcColorBlendFactor = native_color_blend_factor(blend_states[i].color_source);
+    attachments[i].dstColorBlendFactor = native_color_blend_factor(blend_states[i].color_destination);
     attachments[i].colorBlendOp = native_blend_operation(blend_states[i].color_operation);
     attachments[i].srcAlphaBlendFactor = native_alpha_blend_factor(blend_states[i].alpha_source);
     attachments[i].dstAlphaBlendFactor = native_alpha_blend_factor(blend_states[i].alpha_destination);

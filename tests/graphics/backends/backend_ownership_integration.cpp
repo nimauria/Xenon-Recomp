@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <bit>
 #include <cassert>
 #include <filesystem>
@@ -2110,6 +2112,178 @@ void run_canonical_gpu_loads(Backend& backend, std::string_view name) {
 
 }  // namespace
 
+// Regressions (sampler fidelity): two fetches of one texture constant with
+// different filters shared one host sampler, and the Xenos clamp modes no host
+// has - clamp halfway (GL_CLAMP) and mirror once to border - were sampled with
+// the nearest host mode. One pixel shader point- and linear-samples texture
+// constant 1 at c1.xy; a row of the 64x32 gray texture holds 40, 80, 160, 200
+// then 100, ending in 220, and the border is white.
+template <typename Backend>
+void run_texture_fetches_use_their_own_samplers(Backend& backend, std::string_view name) {
+  constexpr std::uint32_t kPitch = 80, kWidth = 32, kHeight = 16;
+  constexpr std::uint32_t kVertices = 0x80000, kTexture = 0x00600000u, kDestination = 0x00500000u;
+  xenon::memory::AddressSpace memory;
+  assert(memory.initialize());
+  const std::array<float, 12> corners{-0.5f, -0.5f, 0.0f, 1.0f, float(kWidth) - 0.5f, -0.5f, 0.0f,
+                                      1.0f, -0.5f, float(kHeight) - 0.5f, 0.0f, 1.0f};
+  write_guest_bytes(memory, kVertices, corners.data(), sizeof(corners));
+  const std::array<float, 6> resolve_rectangle{-0.5f, -0.5f, float(kWidth) - 0.5f,
+                                               -0.5f, -0.5f, float(kHeight) - 0.5f};
+  write_guest_bytes(memory, kResolveVertices, resolve_rectangle.data(), sizeof(resolve_rectangle));
+  std::vector<std::uint32_t> texels(64u * 32u);
+  for (std::uint32_t y = 0; y < 32u; ++y)
+    for (std::uint32_t x = 0; x < 64u; ++x) {
+      constexpr std::array<std::uint32_t, 4> first{40u, 80u, 160u, 200u};
+      const std::uint32_t value = x < 4u ? first[x] : (x == 63u ? 220u : 100u);
+      texels[y * 64u + x] = value * 0x01010101u;
+    }
+  write_guest_bytes(memory, kTexture, texels.data(), texels.size() * sizeof(std::uint32_t));
+  Edram edram;
+  edram.reset();
+
+  // r0 = c1; r1 = tfetch1 r0.xy, point; r2 = tfetch1 r0.xy, linear;
+  // oC0.xy = r1; oC0.zw = r2.
+  DecodedShader pixel{};
+  {
+    DecodedControlFlow cf{};
+    cf.opcode = ControlFlowOpcode::ExecEnd;
+    cf.count = 5;
+    pixel.control_flow = {cf};
+    DecodedInstruction move{};
+    move.alu.vector_opcode = 2;
+    move.alu.scalar_opcode = 50;
+    move.alu.vector_write_mask = 0xF;
+    for (auto& source : move.alu.sources) source = {1u, 0xE4u, false};
+    DecodedInstruction point{};
+    point.kind = ShaderInstructionKind::TextureFetch;
+    point.texture_fetch.address = 1;
+    point.texture_fetch.opcode = 1;
+    point.texture_fetch.fetch_constant = 1;
+    point.texture_fetch.dimension = 1;
+    point.texture_fetch.source_swizzle = 0x24;
+    point.texture_fetch.destination_register = 1;
+    point.texture_fetch.destination_swizzle = 0x688;
+    point.texture_fetch.mag_filter = 0;
+    point.texture_fetch.min_filter = 0;
+    auto linear = point;
+    linear.texture_fetch.address = 2;
+    linear.texture_fetch.destination_register = 2;
+    linear.texture_fetch.mag_filter = 1;
+    linear.texture_fetch.min_filter = 1;
+    linear.texture_fetch.sampler_binding = 1;
+    DecodedInstruction low{};
+    low.alu.address = 3;
+    low.alu.vector_opcode = 2;
+    low.alu.scalar_opcode = 50;
+    low.alu.vector_write_mask = 0x3;
+    low.alu.export_data = true;
+    for (auto& source : low.alu.sources) source = {1u, 0xE4u, true};
+    auto high = low;
+    high.alu.address = 4;
+    high.alu.vector_write_mask = 0xC;
+    for (auto& source : high.alu.sources) source = {2u, 0xE4u, true};
+    pixel.instructions = {move, point, linear, low, high};
+    pixel.reflection.float_constants = {1};
+    pixel.reflection.texture_fetch_constants = {1};
+    pixel.reflection.sampler_bindings = {
+        {1, 0, 0, kTextureFilterUseFetchConstant, kAnisoFilterUseFetchConstant},
+        {1, 1, 1, kTextureFilterUseFetchConstant, kAnisoFilterUseFetchConstant}};
+    pixel.reflection.exports = {0};
+    pixel.reflection.color_exports = 1;
+    pixel.reflection.temporary_register_count = 3;
+  }
+  const auto vertex_load =
+      decoded_shader_load(ShaderStage::Vertex, 71, fetch_position_vertex_shader());
+  const auto pixel_load = decoded_shader_load(ShaderStage::Pixel, 72, std::move(pixel));
+
+  backend.begin_submission(memory, edram);
+  assert_backend_ok(backend, "begin_submission");
+  backend.consume(ir::Command{vertex_load});
+  backend.consume(ir::Command{pixel_load});
+  const auto fetch_base = ResourceStateTracker::kFetchConstantBase;
+  std::uint32_t destination = kDestination;
+  const auto sample = [&](std::uint32_t clamp_x, float u, int point_value, int linear_value) {
+    write_register(backend, 0x2000, kPitch);
+    write_register(backend, 0x200E, 0u);
+    write_register(backend, 0x200F, kPitch | (kHeight << 16u));
+    write_register(backend, 0x2081, 1u << 31u);
+    write_register(backend, 0x2082, kPitch | (kHeight << 16u));
+    write_register(backend, 0x2001,
+                   0u | (static_cast<std::uint32_t>(ColorRenderTargetFormat::R8G8B8A8) << 16u));
+    write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::ColorDepth));
+    write_register(backend, 0x2104, 0xFu);
+    write_register(backend, 0x2200, 0u);
+    write_register(backend, 0x2201, 0x00010001u);
+    write_register(backend, 0x2204, 1u << 16u);
+    write_register(backend, 0x2206, 1u << 10u);
+    write_register(backend, 0x2100, 0xFFFFFFu);
+    write_register(backend, fetch_base, 3u | kVertices);
+    write_register(backend, fetch_base + 1u,
+                   static_cast<std::uint32_t>(Endian::None) | (12u << 2u));
+    // Texture constant 1: 64x32 linear 8_8_8_8, identity swizzle, base map
+    // only, white border.
+    write_register(backend, fetch_base + 6u,
+                   2u | (clamp_x << 10u) | (2u << 13u) | (2u << 16u) | (2u << 22u));
+    write_register(backend, fetch_base + 7u, 6u | kTexture);
+    write_register(backend, fetch_base + 8u, 63u | (31u << 13u));
+    write_register(backend, fetch_base + 9u, (0x688u << 1u) | (2u << 23u));
+    write_register(backend, fetch_base + 10u, 0u);
+    write_register(backend, fetch_base + 11u, 1u | (1u << 9u));
+    const std::array<float, 4> coordinate{u, 8.5f / 32.0f, 0.0f, 0.0f};
+    for (std::uint32_t i = 0; i < 4; ++i)
+      write_register(backend, 0x4404u + i, std::bit_cast<std::uint32_t>(coordinate[i]));
+    ir::DrawPacket draw{};
+    draw.opcode = Type3Opcode::DrawIndx2;
+    draw.primitive_type = PrimitiveType::RectangleList;
+    draw.source = DrawSource::AutoIndex;
+    draw.index_count = 3;
+    draw.vertex_shader = {true, vertex_load.program.hash(), 0};
+    draw.pixel_shader = {true, pixel_load.program.hash(), 0};
+    backend.consume(ir::Command{std::move(draw)});
+    assert_backend_ok(backend, "textured draw");
+
+    set_resolve_fetch(backend);
+    write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::Copy));
+    write_register(backend, 0x2318, static_cast<std::uint32_t>(CopyCommand::Raw) << 20u);
+    write_register(backend, 0x2319, destination);
+    write_register(backend, 0x231A, 32u | (kHeight << 16u));
+    write_register(backend, 0x231B, static_cast<std::uint32_t>(Endian128::None) | (6u << 7u));
+    issue_dummy_draw(backend);
+    guest_observes_resolve(backend);
+    assert_backend_ok(backend, "textured draw resolve");
+    const auto word = read_guest_word(memory, destination);
+    destination += 0x2000u;
+    std::array<int, 4> lanes{};
+    for (unsigned b = 0; b < 4; ++b) lanes[b] = int((word >> (b * 8u)) & 0xFFu);
+    std::array<int, 4> expected{point_value, point_value, linear_value, linear_value};
+    std::sort(lanes.begin(), lanes.end());
+    std::sort(expected.begin(), expected.end());
+    for (unsigned b = 0; b < 4; ++b)
+      if (std::abs(lanes[b] - expected[b]) > 2) {
+        std::cerr << name << ": clamp " << clamp_x << " at u=" << u << " resolved 0x" << std::hex
+                  << word << std::dec << ", expected point " << point_value << " and linear "
+                  << linear_value << '\n';
+        assert(false);
+      }
+  };
+  // Between texels 1 and 2: each fetch samples with its own filters.
+  sample(2u, 2.0f / 64.0f, 160, 120);
+  // Clamp to edge and to border beyond the image.
+  sample(2u, 2.0f, 220, 220);
+  sample(6u, 2.0f, 255, 255);
+  // Clamp halfway: the coordinate stops at 1, where linear filtering is half
+  // the last texel and half the border.
+  sample(4u, 2.0f, 255, 238);
+  // Mirror once to border: reflected inside [-1, 0], the border beyond.
+  sample(7u, -1.5f / 64.0f, 80, 80);
+  sample(7u, -1.25f, 255, 255);
+  assert(backend.performance_counters().extra_sampler_bindings > 0u);
+  assert(backend.unsupported_counters().unsupported_sampler_behaviors == 0u);
+  backend.end_submission();
+  assert_backend_ok(backend, "end_submission");
+  std::cout << name << " texture fetches use their own samplers and clamp modes: ok\n";
+}
+
 int main() {
   bool ran_backend = false;
 
@@ -2168,6 +2342,11 @@ int main() {
       xenon::gpu::vulkan::Backend keeps;
       assert(keeps.initialize({.enable_validation = false}));
       run_flush_keeps_tiles_it_does_not_own(keeps, "Vulkan", gpu_flush);
+    }
+    {
+      xenon::gpu::vulkan::Backend samplers;
+      assert(samplers.initialize({.enable_validation = false}));
+      run_texture_fetches_use_their_own_samplers(samplers, "Vulkan");
     }
     {
       xenon::gpu::vulkan::Backend dots;
@@ -2292,6 +2471,11 @@ int main() {
       xenon::gpu::d3d12::Backend keeps;
       assert(keeps.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
       run_flush_keeps_tiles_it_does_not_own(keeps, "D3D12", gpu_flush);
+    }
+    {
+      xenon::gpu::d3d12::Backend samplers;
+      assert(samplers.initialize({.enable_debug_layer = false, .allow_software_adapter = false}));
+      run_texture_fetches_use_their_own_samplers(samplers, "D3D12");
     }
     {
       xenon::gpu::d3d12::Backend dots;

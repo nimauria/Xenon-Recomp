@@ -340,6 +340,18 @@ void XenonSession::report_stop_diagnostics() {
             std::cout << "[XenonSession]   " << (reason.resolve ? "resolve" : "draw")
                       << " failed x" << reason.count << ": " << reason.message << std::endl;
           }
+          // Every distinct unsupported configuration behind the counters.
+          for (const auto& entry : gpu_->unsupported_configurations()) {
+            std::cout << "[XenonSession]   unsupported " << gpu::gpu_unsupported_kind_name(entry.kind)
+                      << " x" << entry.count << ": " << entry.description << std::endl;
+          }
+          for (std::size_t kind = 0; kind < gpu::kGpuUnsupportedKindCount; ++kind) {
+            const auto which = static_cast<gpu::GpuUnsupportedKind>(kind);
+            if (const auto unlisted = gpu_->unlisted_unsupported_configurations(which))
+              std::cout << "[XenonSession]   unsupported " << gpu::gpu_unsupported_kind_name(which)
+                        << ": x" << unlisted << " more in configurations past the table"
+                        << std::endl;
+          }
           // Which passes resolved to nothing: a black frame with no failed
           // draws is traced from here.
           for (const auto& kind : gpu_->resolve_census()) {

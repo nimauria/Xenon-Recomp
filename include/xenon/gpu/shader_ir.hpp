@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -99,6 +100,9 @@ struct VertexFetchInstruction {
 // the fetch constant's" overrides the fetch constant for that fetch.
 inline constexpr std::uint8_t kTextureFilterUseFetchConstant = 3;
 inline constexpr std::uint8_t kAnisoFilterUseFetchConstant = 7;
+// Distinct (fetch constant, filters) pairs one shader may sample with
+// (ShaderReflection::sampler_bindings): the host has 32 sampler slots.
+inline constexpr std::size_t kMaxSamplerBindings = 32;
 
 struct TextureFilterOverride {
   std::uint8_t fetch_constant{};
@@ -106,9 +110,6 @@ struct TextureFilterOverride {
   std::uint8_t min_filter{kTextureFilterUseFetchConstant};
   std::uint8_t mip_filter{kTextureFilterUseFetchConstant};
   std::uint8_t aniso_filter{kAnisoFilterUseFetchConstant};
-  // Fetches of one constant asking for different filters: one host sampler
-  // per slot cannot give each its own.
-  bool conflicting{};
 
   [[nodiscard]] bool overrides() const noexcept {
     return mag_filter != kTextureFilterUseFetchConstant ||
@@ -145,6 +146,10 @@ struct TextureFetchInstruction {
   std::uint8_t min_filter{kTextureFilterUseFetchConstant};
   std::uint8_t mip_filter{kTextureFilterUseFetchConstant};
   std::uint8_t aniso_filter{kAnisoFilterUseFetchConstant};
+  // For the fetches that sample (tfetch, getCompTexLOD, getWeights): the
+  // shader's sampler binding (ShaderReflection::sampler_bindings) holding
+  // its fetch constant and filters.
+  std::uint8_t sampler_binding{};
   Predicate predicate{};
 };
 
@@ -165,11 +170,13 @@ struct ShaderReflection {
   // (three 2-dword vertex fetch constants share each 6-dword slot).
   std::vector<std::uint8_t> vertex_fetches{};
   std::vector<std::uint8_t> texture_fetch_constants{};
-  // The filters each fetch constant's sampling fetches (tfetch,
-  // getCompTexLOD, getWeights) ask for, one entry per constant sampled -
-  // "use the fetch constant's" included, so another shader's override of the
-  // same constant shows up as a disagreement.
-  std::vector<TextureFilterOverride> texture_filter_overrides{};
+  // The shader's sampler bindings: each distinct (fetch constant, filters)
+  // pair its sampling fetches (tfetch, getCompTexLOD, getWeights) use, in
+  // first-use order, "use the fetch constant's" included;
+  // TextureFetchInstruction::sampler_binding indexes it. Fetches of one
+  // constant with different filters get bindings of their own, which a draw
+  // gives separate host samplers (plan_sampler_bindings()). At most 32.
+  std::vector<TextureFilterOverride> sampler_bindings{};
   std::vector<std::uint8_t> exports{};
   // Float-constant indices used by the conventional Xenos eA memexport
   // address setup pattern (mad eA, r#, const0100, c#). Stage selection is

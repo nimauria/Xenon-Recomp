@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "xenon/gpu/blend_constant.hpp"
+#include "xenon/gpu/failure_log.hpp"
 
 using xenon::gpu::BlendFactor;
 using xenon::gpu::BlendState;
@@ -64,6 +65,42 @@ void test_both_constant_factors_are_reported() {
   std::cout << "  [PASS] constant colour and alpha together are reported as inexact\n";
 }
 
+// GpuUnsupportedCensus keys: distinct blend configurations stay distinct, and
+// separate front/back stencil state is a conflict only where the host cannot
+// express it.
+void test_census_keys_and_stencil_conflicts() {
+  using namespace xenon::gpu;
+  const std::array<BlendState, 1> a{blend(BlendFactor::ConstantAlpha, BlendFactor::ConstantColor)};
+  const std::array<BlendState, 1> b{blend(BlendFactor::ConstantColor, BlendFactor::ConstantAlpha)};
+  assert(blend_census_key(a) != blend_census_key(b));
+  assert(!describe_inexact_blend(a).empty());
+  GpuUnsupportedCensus census;
+  for (int i = 0; i < 3; ++i)
+    census.record(GpuUnsupportedKind::BlendState, blend_census_key(a),
+                  [&] { return describe_inexact_blend(a); });
+  census.record(GpuUnsupportedKind::BlendState, blend_census_key(b),
+                [&] { return describe_inexact_blend(b); });
+  const auto entries = census.configurations();
+  assert(entries.size() == 2 && entries[0].count == 3 && entries[1].count == 1);
+  for (std::uint64_t i = 0; i < GpuUnsupportedCensus::kMaxConfigurations + 5; ++i)
+    census.record(GpuUnsupportedKind::SamplerBehavior, {i, 0}, [] { return "x"; });
+  assert(census.configurations().size() == GpuUnsupportedCensus::kMaxConfigurations);
+  assert(census.unlisted(GpuUnsupportedKind::SamplerBehavior) == 7);
+  assert(census.unlisted(GpuUnsupportedKind::BlendState) == 0);
+
+  DepthTargetDescriptor depth{};
+  depth.stencil_enabled = true;
+  depth.stencil_back_reference = 1;
+  assert(stencil_face_conflict(depth, false) == 0);  // back face state off: front applies
+  depth.backface_stencil_enabled = true;
+  assert(stencil_face_conflict(depth, false) == kStencilReferencesDiffer);
+  assert(stencil_face_conflict(depth, true) == 0);
+  depth.stencil_back_write_mask = 0x0F;
+  assert(stencil_face_conflict(depth, false) ==
+         (kStencilReferencesDiffer | kStencilWriteMasksDiffer));
+  std::cout << "  [PASS] distinct configurations are counted apart; stencil conflicts\n";
+}
+
 }  // namespace
 
 int main() {
@@ -71,5 +108,6 @@ int main() {
   test_constant_alpha_broadcasts_alpha();
   test_constant_colour_and_other_factors_pass_through();
   test_both_constant_factors_are_reported();
+  test_census_keys_and_stencil_conflicts();
   return 0;
 }

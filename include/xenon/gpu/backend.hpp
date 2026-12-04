@@ -78,6 +78,31 @@ struct GpuPerformanceCounters {
   // Command batches submitted early because their transient index arena
   // could not take the next draw's indices.
   std::uint64_t transient_upload_flushes{};
+  // Draws of Xenos rectangle lists, whose fourth corner the host makes in the
+  // rectangle-list geometry shader (fixed-function Xenos behaviour the host
+  // lacks; the title's own vertex and pixel shaders still run).
+  std::uint64_t rectangle_list_expansions{};
+  // Fetches of one fetch constant with different filters in one draw, each
+  // given its own host sampler (plan_sampler_bindings()).
+  std::uint64_t extra_sampler_bindings{};
+};
+
+// Optional host features the backend found, each of which an exact Xenos
+// mapping depends on. Reported so a capability report states what the host
+// actually implements rather than what the backend could do on another
+// device.
+struct GpuHostFeatures {
+  bool known{};  // False for a backend that reports none (NullBackend).
+  // Separate front and back stencil references and masks (D3D12 OPTIONS14;
+  // core in Vulkan).
+  bool independent_front_back_stencil{};
+  // A colour blend factor reading the blend constant's alpha (D3D12
+  // OPTIONS13 ALPHA_FACTOR; core in Vulkan).
+  bool constant_alpha_blend_factor{};
+  bool sampler_anisotropy{};
+  // Anisotropic minification with point mip selection (D3D12 OPTIONS19;
+  // core in Vulkan).
+  bool anisotropy_with_point_mip{};
 };
 
 // Part 7 of the AC6 Runtime Readiness pass ("GPU capability / silent
@@ -94,15 +119,18 @@ struct GpuUnsupportedCounters {
   std::uint64_t unknown_registers{};                // Xenos register index outside the known register file.
   std::uint64_t unsupported_fetch_formats{};        // Vertex/texture fetch format the shader lowerer rejects.
   std::uint64_t unsupported_texture_formats{};      // Guest texture format with no host equivalent.
-  std::uint64_t unsupported_sampler_behaviors{};    // Sampler state (address mode, filter, ...) with no host mapping.
+  // The four below are occurrence counts (per draw); Backend::
+  // unsupported_configurations() lists each distinct configuration behind
+  // them with its own count.
+  std::uint64_t unsupported_sampler_behaviors{};    // Bound sampler state with no exact host mapping (see sampler_limitations()).
   std::uint64_t unsupported_shader_instructions{};  // Xenos ALU/CF opcode the translator does not lower.
   std::uint64_t unsupported_shader_features{};      // A recognized-but-unimplemented shader capability.
   std::uint64_t unhandled_resolve_modes{};          // EDRAM->texture resolve configuration with no host path.
   std::uint64_t unhandled_depth_stencil_paths{};    // Depth/stencil format or transfer with no host path.
   std::uint64_t unexpected_ownership_transitions{}; // EDRAM/render-target ownership handoff the planner rejected.
   std::uint64_t failed_resource_barriers{};         // A requested resource barrier/transition that could not be satisfied.
-  std::uint64_t fallback_shader_uses{};             // Draws that ran through a generic fallback shader, not the title's own.
-  std::uint64_t unsupported_blend_states{};         // Draws whose blend the host cannot express exactly (constant colour and alpha together).
+  std::uint64_t fallback_shader_uses{};             // Draws that ran a host substitute instead of the title's own vertex or pixel shader. No production path substitutes one today (failures fail the draw).
+  std::uint64_t unsupported_blend_states{};         // Draws whose blend the host cannot express exactly (constant colour and alpha together without an alpha blend factor).
 
   [[nodiscard]] std::uint64_t total() const noexcept {
     return unknown_packets + unknown_registers + unsupported_fetch_formats +
@@ -232,6 +260,18 @@ class Backend {
   [[nodiscard]] virtual GpuUnsupportedCounters unsupported_counters() const noexcept {
     return {};
   }
+  // Each distinct configuration behind the occurrence counters above (see
+  // GpuUnsupportedCensus), with its count.
+  [[nodiscard]] virtual std::vector<GpuUnsupportedConfiguration> unsupported_configurations()
+      const {
+    return {};
+  }
+  [[nodiscard]] virtual std::uint64_t unlisted_unsupported_configurations(
+      GpuUnsupportedKind kind) const {
+    static_cast<void>(kind);
+    return 0u;
+  }
+  [[nodiscard]] virtual GpuHostFeatures host_features() const noexcept { return {}; }
   // See GpuShaderCoverage's doc comment.
   [[nodiscard]] virtual GpuShaderCoverage shader_coverage() const noexcept {
     return {};

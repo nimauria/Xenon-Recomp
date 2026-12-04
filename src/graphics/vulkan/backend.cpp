@@ -65,8 +65,6 @@ struct BackendApi {
   }
   // VK_CULL_MODE_FRONT_AND_BACK is native.
   static constexpr bool kEmulatesFrontAndBackCull = false;
-  // VK_BLEND_FACTOR_CONSTANT_ALPHA is native.
-  static constexpr bool kSharedBlendFactorConstant = false;
   static constexpr bool kSupportsDirectColorTransfer = true;
   static constexpr bool kSupportsDirectDepthTransfer = true;
   static constexpr bool kSupportsCanonicalGpuLoad = true;
@@ -389,16 +387,32 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
   SamplerCache samplers{};
   bool bind_texture(std::uint32_t slot, const TextureDescriptor& descriptor,
                     TextureImage& image) {
-    const auto unsupported_before = samplers.unsupported_sampler_behaviors();
-    const auto sampler = samplers.get(descriptor);
-    // A sampler can be made while substituting an unsupported clamp mode.
-    unsupported.unsupported_sampler_behaviors +=
-        samplers.unsupported_sampler_behaviors() - unsupported_before;
+    return resources.bind_texture(slot, descriptor.dimension, image.view());
+  }
+  bool bind_sampler(std::uint32_t slot, const TextureDescriptor& state) {
+    const auto sampler = samplers.get(state);
     if (!sampler) {
       error = named(samplers.error());
       return false;
     }
-    return resources.bind_texture(slot, descriptor.dimension, image.view(), sampler);
+    if (resources.bind_sampler(slot, sampler)) return true;
+    error = named(resources.error());
+    return false;
+  }
+  HostSamplerFeatures host_sampler_features() const {
+    // Anisotropy with point mip selection is core in Vulkan.
+    return {samplers.anisotropy_supported(), true};
+  }
+  // Vulkan has per-face stencil reference and masks and a constant-alpha
+  // blend factor in core.
+  GpuHostFeatures host_features() const noexcept {
+    GpuHostFeatures result{};
+    result.known = resources.ready();
+    result.independent_front_back_stencil = true;
+    result.constant_alpha_blend_factor = true;
+    result.sampler_anisotropy = samplers.anisotropy_supported();
+    result.anisotropy_with_point_mip = true;
+    return result;
   }
   VkPipelineLayout pipeline_root() { return resources.pipeline_layout(); }
   std::uint32_t color_render_width(const DrawResourceState& state,
@@ -881,6 +895,16 @@ std::vector<GpuFailureReason> Backend::failure_reasons() const {
 std::vector<GpuResolveKind> Backend::resolve_census() const {
   return impl_->resolve_census.kinds();
 }
+
+std::vector<GpuUnsupportedConfiguration> Backend::unsupported_configurations() const {
+  return impl_->unsupported_census.configurations();
+}
+
+std::uint64_t Backend::unlisted_unsupported_configurations(GpuUnsupportedKind kind) const {
+  return impl_->unsupported_census.unlisted(kind);
+}
+
+GpuHostFeatures Backend::host_features() const noexcept { return impl_->host_features(); }
 
 GpuUnsupportedCounters Backend::unsupported_counters() const noexcept {
   return impl_->unsupported_counters();

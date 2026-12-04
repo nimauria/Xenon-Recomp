@@ -373,6 +373,7 @@ void emit_fetch(std::ostringstream& out, const DecodedInstruction& instruction) 
     const float lod_bias = float(fetch.lod_bias_sixteenths) / 16.0f;
     if (fetch.opcode == 1) {
       out << "          float4 fetched = xenon_texture_fetch(" << unsigned(fetch.fetch_constant)
+          << ", " << unsigned(fetch.sampler_binding)
           << ", " << unsigned(fetch.dimension) << ", coord, " << lod_bias << ", "
           << (fetch.use_computed_lod ? "true" : "false") << ", "
           << (fetch.use_register_lod ? "true" : "false") << ", "
@@ -384,7 +385,8 @@ void emit_fetch(std::ostringstream& out, const DecodedInstruction& instruction) 
           << unsigned(fetch.fetch_constant) << ", fetched);\n";
     } else if (fetch.opcode == 17) {
       out << "          float4 fetched = xenon_texture_computed_lod("
-          << unsigned(fetch.fetch_constant) << ", " << unsigned(fetch.dimension)
+          << unsigned(fetch.fetch_constant) << ", " << unsigned(fetch.sampler_binding) << ", "
+          << unsigned(fetch.dimension)
           << ", coord, " << lod_bias << ", "
           << (fetch.unnormalized_coordinates ? "true" : "false") << ");\n";
     } else if (fetch.opcode == 18) {
@@ -731,13 +733,42 @@ float4 xenon_vertex_decode(uint2 base, int offset, uint format, bool is_signed,
   return is_signed ? float4(s) : float4(u);
 }
 // Texture fetch constant scalars packed by the host into .y: the signed
-// result exponent adjustment (low 16 bits) and the fetch-constant LOD bias in
-// 1/32 units (high 16 bits).
+// result exponent adjustment (bits 0-5), the coordinate transforms of the
+// clamp modes no host has (bits 6-11, two bits per axis) and the
+// fetch-constant LOD bias in 1/32 units (bits 16-31). Host samplers carry no
+// LOD bias: it is applied here only.
 int xenon_texture_exp_adjust(uint fetch_constant) {
-  return (asint(XenonVertexFetchConstants[fetch_constant & 31].y) << 16) >> 16;
+  return (asint(XenonVertexFetchConstants[fetch_constant & 31].y) << 26) >> 26;
 }
 float xenon_texture_constant_lod_bias(uint fetch_constant) {
   return float(asint(XenonVertexFetchConstants[fetch_constant & 31].y) >> 16) / 32.0;
+}
+uint xenon_texture_coordinate_transforms(uint fetch_constant) {
+  return (asuint(XenonVertexFetchConstants[fetch_constant & 31].y) >> 6) & 63u;
+}
+// Xenos clamp modes neither host has, applied to a normalized coordinate
+// before the host samples it with the address mode its sampler was given
+// (xenos_axis_addressing()): 1 clamp halfway (GL_CLAMP, sampled with the
+// border), 2 mirror once halfway (GL_MIRROR_CLAMP), 3 mirror once (to the
+// edge or to the border, sampled clamped to either).
+float xenon_transform_coordinate(float c, uint transform) {
+  if (transform == 1u) return saturate(c);
+  if (transform == 2u) return min(abs(c), 1.0);
+  if (transform == 3u) return abs(c);
+  return c;
+}
+// The host sampler slot of the shader's sampler binding `binding` (one
+// distinct fetch constant and filters): the draw writes slot ^ fetch constant
+// as one byte per binding in XenonDrawState words 48-55 (vertex) and 56-63
+// (pixel), so zeros mean every fetch uses its own constant's slot.
+uint xenon_sampler_slot(uint binding, uint fetch_constant) {
+#ifdef XENON_PIXEL_SHADER
+  uint word = 56u + (binding >> 2u);
+#else
+  uint word = 48u + (binding >> 2u);
+#endif
+  uint slot_bytes = XenonDrawState[word >> 2u][word & 3u];
+  return ((slot_bytes >> ((binding & 3u) * 8u)) ^ fetch_constant) & 31u;
 }
 // Xenos texel offsets are in texel units, so for normalized coordinates they
 // are divided by the size. The small epsilon (1.5/1024 of a texel, as in
@@ -745,12 +776,18 @@ float xenon_texture_constant_lod_bias(uint fetch_constant) {
 // texels.
 static const float XENON_TEXEL_ROUNDING = 1.5 / 1024.0;
 
-float4 xenon_texture_fetch(uint fetch_constant, uint dimension, float4 coord,
+)hlsl"  // MSVC limits one literal to 16 KB (C2026); adjacent literals join.
+R"hlsl(// With a coordinate transform, a computed-LOD fetch takes its gradients
+// from the coordinates before the transform, as the hardware selects the mip
+// from the incoming coordinates (a clamped coordinate has none).
+float4 xenon_texture_fetch(uint fetch_constant, uint binding, uint dimension, float4 coord,
                            float instruction_lod_bias, bool computed_lod,
                            bool register_lod, bool register_gradients,
                            float4 grad_h, float4 grad_v, float register_lod_value,
                            bool unnormalized, float3 offset) {
   uint slot=fetch_constant & 31;
+  SamplerState fetch_sampler=XenonSamplers[xenon_sampler_slot(binding, fetch_constant)];
+  uint transforms=xenon_texture_coordinate_transforms(fetch_constant);
   // Explicit LOD sources, in D3D order: fetch constant + instruction + register.
   float lod=xenon_texture_constant_lod_bias(fetch_constant) + instruction_lod_bias +
             (register_lod ? register_lod_value : 0.0);
@@ -766,79 +803,90 @@ float4 xenon_texture_fetch(uint fetch_constant, uint dimension, float4 coord,
     float size=max(width,1);
     float t=offset.x + XENON_TEXEL_ROUNDING;
     float c=unnormalized ? (coord.x + t) / size : coord.x + t / size;
+    float a=xenon_transform_coordinate(c, transforms & 3u);
     float gh=grad_h.x, gv=grad_v.x;
     if (unnormalized) { gh/=size; gv/=size; }
     if (gradients) {
-      if (register_gradients) return XenonTextures1D[slot].SampleGrad(XenonSamplers[slot],c,gh*scale,gv*scale);
+      if (register_gradients) return XenonTextures1D[slot].SampleGrad(fetch_sampler,a,gh*scale,gv*scale);
 #ifdef XENON_PIXEL_SHADER
-      return XenonTextures1D[slot].SampleBias(XenonSamplers[slot],c,lod);
+      if (transforms != 0u) return XenonTextures1D[slot].SampleGrad(fetch_sampler,a,ddx(c)*scale,ddy(c)*scale);
+      return XenonTextures1D[slot].SampleBias(fetch_sampler,a,lod);
 #endif
     }
-    return XenonTextures1D[slot].SampleLevel(XenonSamplers[slot],c,lod);
+    return XenonTextures1D[slot].SampleLevel(fetch_sampler,a,lod);
   }
   if (dimension==1) {
     uint width,height,levels; XenonTextures2D[slot].GetDimensions(0,width,height,levels);
     float2 size=max(float2(width,height),1.0);
     float2 t=offset.xy + XENON_TEXEL_ROUNDING;
     float2 c=unnormalized ? (coord.xy + t) / size : coord.xy + t / size;
+    float2 a=float2(xenon_transform_coordinate(c.x, transforms & 3u),
+                    xenon_transform_coordinate(c.y, (transforms >> 2u) & 3u));
     float2 gh=grad_h.xy, gv=grad_v.xy;
     if (unnormalized) { gh/=size; gv/=size; }
     if (gradients) {
-      if (register_gradients) return XenonTextures2D[slot].SampleGrad(XenonSamplers[slot],c,gh*scale,gv*scale);
+      if (register_gradients) return XenonTextures2D[slot].SampleGrad(fetch_sampler,a,gh*scale,gv*scale);
 #ifdef XENON_PIXEL_SHADER
-      return XenonTextures2D[slot].SampleBias(XenonSamplers[slot],c,lod);
+      if (transforms != 0u) return XenonTextures2D[slot].SampleGrad(fetch_sampler,a,ddx(c)*scale,ddy(c)*scale);
+      return XenonTextures2D[slot].SampleBias(fetch_sampler,a,lod);
 #endif
     }
-    return XenonTextures2D[slot].SampleLevel(XenonSamplers[slot],c,lod);
+    return XenonTextures2D[slot].SampleLevel(fetch_sampler,a,lod);
   }
   if (dimension==2) {
     uint width,height,depth,levels; XenonTextures3D[slot].GetDimensions(0,width,height,depth,levels);
     float3 size=max(float3(width,height,depth),1.0);
     float3 t=offset + XENON_TEXEL_ROUNDING;
     float3 c=unnormalized ? (coord.xyz + t) / size : coord.xyz + t / size;
+    float3 a=float3(xenon_transform_coordinate(c.x, transforms & 3u),
+                    xenon_transform_coordinate(c.y, (transforms >> 2u) & 3u),
+                    xenon_transform_coordinate(c.z, (transforms >> 4u) & 3u));
     float3 gh=grad_h.xyz, gv=grad_v.xyz;
     if (unnormalized) { gh/=size; gv/=size; }
     if (gradients) {
-      if (register_gradients) return XenonTextures3D[slot].SampleGrad(XenonSamplers[slot],c,gh*scale,gv*scale);
+      if (register_gradients) return XenonTextures3D[slot].SampleGrad(fetch_sampler,a,gh*scale,gv*scale);
 #ifdef XENON_PIXEL_SHADER
-      return XenonTextures3D[slot].SampleBias(XenonSamplers[slot],c,lod);
+      if (transforms != 0u) return XenonTextures3D[slot].SampleGrad(fetch_sampler,a,ddx(c)*scale,ddy(c)*scale);
+      return XenonTextures3D[slot].SampleBias(fetch_sampler,a,lod);
 #endif
     }
-    return XenonTextures3D[slot].SampleLevel(XenonSamplers[slot],c,lod);
+    return XenonTextures3D[slot].SampleLevel(fetch_sampler,a,lod);
   }
-  // Cube: register gradients are already in cube space.
+  // Cube: register gradients are already in cube space. Cube maps address
+  // across faces, so the clamp modes do not apply.
   float3 cube_coord=coord.xyz;
   if (gradients) {
-    if (register_gradients) return XenonTexturesCube[slot].SampleGrad(XenonSamplers[slot],cube_coord,grad_h.xyz*scale,grad_v.xyz*scale);
+    if (register_gradients) return XenonTexturesCube[slot].SampleGrad(fetch_sampler,cube_coord,grad_h.xyz*scale,grad_v.xyz*scale);
 #ifdef XENON_PIXEL_SHADER
-    return XenonTexturesCube[slot].SampleBias(XenonSamplers[slot],cube_coord,lod);
+    return XenonTexturesCube[slot].SampleBias(fetch_sampler,cube_coord,lod);
 #endif
   }
-  return XenonTexturesCube[slot].SampleLevel(XenonSamplers[slot],cube_coord,lod);
+  return XenonTexturesCube[slot].SampleLevel(fetch_sampler,cube_coord,lod);
 }
 
 // getTextureComputedLod: the LOD a computed-LOD fetch at these coordinates
 // would use (implicit derivatives, so pixel shaders only - lowering rejects it
 // elsewhere), including the fetch-constant and instruction biases.
-float4 xenon_texture_computed_lod(uint fetch_constant, uint dimension, float4 coord,
+float4 xenon_texture_computed_lod(uint fetch_constant, uint binding, uint dimension, float4 coord,
                                   float instruction_lod_bias, bool unnormalized) {
   float lod=0.0;
 #ifdef XENON_PIXEL_SHADER
   uint slot=fetch_constant & 31;
+  SamplerState fetch_sampler=XenonSamplers[xenon_sampler_slot(binding, fetch_constant)];
   if (dimension==0) {
     uint width,levels; XenonTextures1D[slot].GetDimensions(0,width,levels);
     float c=unnormalized ? coord.x / max(width,1) : coord.x;
-    lod=XenonTextures1D[slot].CalculateLevelOfDetailUnclamped(XenonSamplers[slot],c);
+    lod=XenonTextures1D[slot].CalculateLevelOfDetailUnclamped(fetch_sampler,c);
   } else if (dimension==1) {
     uint width,height,levels; XenonTextures2D[slot].GetDimensions(0,width,height,levels);
     float2 c=unnormalized ? coord.xy / max(float2(width,height),1.0) : coord.xy;
-    lod=XenonTextures2D[slot].CalculateLevelOfDetailUnclamped(XenonSamplers[slot],c);
+    lod=XenonTextures2D[slot].CalculateLevelOfDetailUnclamped(fetch_sampler,c);
   } else if (dimension==2) {
     uint width,height,depth,levels; XenonTextures3D[slot].GetDimensions(0,width,height,depth,levels);
     float3 c=unnormalized ? coord.xyz / max(float3(width,height,depth),1.0) : coord.xyz;
-    lod=XenonTextures3D[slot].CalculateLevelOfDetailUnclamped(XenonSamplers[slot],c);
+    lod=XenonTextures3D[slot].CalculateLevelOfDetailUnclamped(fetch_sampler,c);
   } else {
-    lod=XenonTexturesCube[slot].CalculateLevelOfDetailUnclamped(XenonSamplers[slot],coord.xyz);
+    lod=XenonTexturesCube[slot].CalculateLevelOfDetailUnclamped(fetch_sampler,coord.xyz);
   }
 #endif
   lod+=xenon_texture_constant_lod_bias(fetch_constant) + instruction_lod_bias;

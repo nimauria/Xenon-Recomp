@@ -64,9 +64,6 @@ struct BackendApi {
   }
   // D3D12 has no FRONT_AND_BACK cull mode.
   static constexpr bool kEmulatesFrontAndBackCull = true;
-  // BLEND_FACTOR reads the blend constant's RGB; guest CONSTANT_ALPHA needs
-  // its alpha (shared_blend_factor_constant).
-  static constexpr bool kSharedBlendFactorConstant = true;
   static constexpr bool kSupportsDirectColorTransfer = true;
   static constexpr bool kSupportsDirectDepthTransfer = true;
   static constexpr bool kSupportsCanonicalGpuLoad = true;
@@ -381,6 +378,24 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
                                   image.format(), descriptor.mip_max_level + 1u,
                                   descriptor);
   }
+  bool bind_sampler(std::uint32_t slot, const TextureDescriptor& state) {
+    if (resources.bind_sampler(slot, state)) return true;
+    error = named(resources.error());
+    return false;
+  }
+  HostSamplerFeatures host_sampler_features() const {
+    return d3d12::host_sampler_features(resources.features());
+  }
+  GpuHostFeatures host_features() const noexcept {
+    const auto& features = resources.features();
+    GpuHostFeatures result{};
+    result.known = resources.ready();
+    result.independent_front_back_stencil = features.independent_front_back_stencil;
+    result.constant_alpha_blend_factor = features.alpha_blend_factor;
+    result.sampler_anisotropy = true;
+    result.anisotropy_with_point_mip = features.anisotropy_with_point_mip;
+    return result;
+  }
   ID3D12RootSignature* pipeline_root() { return resources.root_signature(); }
   std::uint32_t color_render_width(const DrawResourceState&,
                                    const RenderTargetImage* target) {
@@ -399,10 +414,7 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
                                        memory::kPhysicalMemorySize);
   }
   std::uint64_t pipeline_cache_misses() const { return pipeline_states.size(); }
-  void add_backend_unsupported_counters(GpuUnsupportedCounters& counters) const {
-    counters.unsupported_sampler_behaviors +=
-        resources.unsupported_sampler_behaviors();
-  }
+  void add_backend_unsupported_counters(GpuUnsupportedCounters&) const {}
   // Diagnostic (the GPU trace's draw probe): the next recorded draw is wrapped
   // in a pipeline statistics query, so a draw that leaves its targets
   // untouched shows whether its vertices ran, its primitives survived
@@ -580,7 +592,11 @@ class Backend::Impl : public detail::BackendCore<Backend::Impl, BackendApi> {
     std::copy(draw.blend_constant.begin(), draw.blend_constant.end(),
               prepared.blend_factor.begin());
     prepared.stencil = draw.depth && draw.state.depth_target.stencil_enabled;
-    prepared.separate_back_stencil = draw.state.depth_target.backface_stencil_enabled;
+    // OMSetFrontAndBackStencilRef needs OPTIONS14, not merely the interface;
+    // without it back faces use the front's reference, which the draw's
+    // census records (stencil_face_conflict()).
+    prepared.separate_back_stencil = draw.state.depth_target.backface_stencil_enabled &&
+                                     resources.features().independent_front_back_stencil;
     prepared.stencil_reference = draw.state.depth_target.stencil_reference;
     prepared.stencil_back_reference = draw.state.depth_target.stencil_back_reference;
     prepared.statistics = statistics_requested;
@@ -886,6 +902,16 @@ std::vector<GpuFailureReason> Backend::failure_reasons() const {
 std::vector<GpuResolveKind> Backend::resolve_census() const {
   return impl_->resolve_census.kinds();
 }
+
+std::vector<GpuUnsupportedConfiguration> Backend::unsupported_configurations() const {
+  return impl_->unsupported_census.configurations();
+}
+
+std::uint64_t Backend::unlisted_unsupported_configurations(GpuUnsupportedKind kind) const {
+  return impl_->unsupported_census.unlisted(kind);
+}
+
+GpuHostFeatures Backend::host_features() const noexcept { return impl_->host_features(); }
 
 GpuUnsupportedCounters Backend::unsupported_counters() const noexcept {
   return impl_->unsupported_counters();

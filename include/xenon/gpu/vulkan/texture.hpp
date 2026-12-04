@@ -10,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "xenon/gpu/sampler_state.hpp"
 #include "xenon/gpu/staging_ring.hpp"
 #include "xenon/gpu/texture.hpp"
 #include "xenon/gpu/vulkan/command_queue.hpp"
@@ -74,11 +75,10 @@ class TextureImage {
 
 // The VkSamplerCreateInfo for the sampling state a draw binds: the fetch
 // constant with the shader's per-fetch filter overrides, or a texture mod's
-// mip range. Matches the D3D12 backend's sampler field for field. Address
-// modes the host lacks are counted in `unsupported_counter`.
+// mip range. Matches the D3D12 backend's sampler field for field. What the
+// host cannot reproduce is reported by sampler_limitations().
 [[nodiscard]] VkSamplerCreateInfo describe_sampler(const TextureDescriptor& state,
-                                                   bool anisotropy_supported,
-                                                   std::uint64_t& unsupported_counter) noexcept;
+                                                   bool anisotropy_supported) noexcept;
 
 // Host samplers made at bind time from the bound sampling state (XEN-004:
 // they used to be made once per texture image from its fetch constant, so a
@@ -98,16 +98,16 @@ class SamplerCache {
   // device's sampler limit would be exceeded or creation fails.
   [[nodiscard]] VkSampler get(const TextureDescriptor& state);
   [[nodiscard]] std::size_t size() const noexcept { return samplers_.size(); }
-  [[nodiscard]] std::uint64_t unsupported_sampler_behaviors() const noexcept { return unsupported_; }
+  [[nodiscard]] bool anisotropy_supported() const noexcept { return anisotropy_; }
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
  private:
-  using Key = std::array<std::uint8_t, 12>;
+  // sampler_state_key().
+  using Key = std::uint64_t;
   VkDevice device_{VK_NULL_HANDLE};
   bool anisotropy_{};
   std::uint32_t limit_{};
   std::map<Key, VkSampler> samplers_{};
-  std::uint64_t unsupported_{};
   std::string error_{};
 };
 

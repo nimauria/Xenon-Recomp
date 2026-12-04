@@ -25,11 +25,10 @@ findings remain below; resolved findings record the observed cause and fix.
    Windows CI (runs 37967218940, 37968759726). The same applies to every test
    that builds a generated project.
 
-4. **The D3D12 stencil-reference path checks an interface, not the
-   capability.** `src/graphics/d3d12/backend.cpp` sets separate front/back
-   stencil references whenever `ID3D12GraphicsCommandList8` is available;
-   `OMSetFrontAndBackStencilRef` requires the same `OPTIONS14` capability the
-   pipeline stream now checks. Not yet observed failing.
+4. **Resolved: the D3D12 stencil-reference path checked an interface, not the
+   capability.** Separate front/back references now require the same
+   `OPTIONS14` capability the pipeline stream checks; a draw that needs them
+   on a device without it is counted in `unhandledDepthStencilPaths`.
 
 5. **Unverified: the reservation commit handshake relies on x86 ordering.**
    Plain writers increment `active_coherency_writers` and then load the commit
@@ -62,9 +61,6 @@ open:
   height is permitted).
 - **`pipeline_cache_misses`.** Vulkan reports the number of native pipelines;
   D3D12 reports the number of distinct guest pipeline-state hashes.
-- **`unsupported_sampler_behaviors`.** Vulkan adds a texture's count each time
-  the texture image is created; D3D12 reports the count accumulated by its
-  descriptor layout across `bind_texture()` calls.
 
 These are API differences rather than open questions: D3D12 binds dummy render
 targets for unused color slots where Vulkan leaves them undefined, and it

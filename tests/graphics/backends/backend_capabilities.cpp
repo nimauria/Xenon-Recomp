@@ -454,7 +454,98 @@ void report_debug_layer_messages(const char* step) {
 #endif
 }  // namespace
 
+#if defined(XENON_TEST_D3D12) && defined(XENON_TEST_VULKAN)
+// The two backends give one Xenos sampling state and blend factor the same
+// host meaning.
+void test_sampler_and_blend_mappings_agree() {
+  using namespace xenon::gpu;
+  const d3d12::D3D12HostFeatures features{true, true, true};
+  for (std::uint8_t clamp = 0; clamp < 8; ++clamp) {
+    TextureDescriptor state{};
+    state.clamps = {clamp, clamp, clamp};
+    state.border_color = clamp & 1u;
+    state.mag_filter = clamp & 1u;
+    state.min_filter = (clamp >> 1u) & 1u;
+    state.mip_filter = clamp % 3u;
+    state.mip_min_level = 1;
+    state.mip_max_level = 5;
+    state.lod_bias = -40;
+    state.aniso_filter = clamp > 5 ? 3 : 0;
+    const auto d = d3d12::describe_sampler(state, features);
+    const auto v = vulkan::describe_sampler(state, true);
+    // D3D12_TEXTURE_ADDRESS_MODE is 1 wrap, 2 mirror, 3 clamp, 4 border;
+    // VkSamplerAddressMode is 0, 1, 2, 3 for the same.
+    assert(static_cast<int>(d.AddressU) == static_cast<int>(v.addressModeU) + 1);
+    assert(static_cast<int>(d.AddressV) == static_cast<int>(v.addressModeV) + 1);
+    assert(static_cast<int>(d.AddressW) == static_cast<int>(v.addressModeW) + 1);
+    assert((d.BorderColor[0] == 1.0f) == (v.borderColor == VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE));
+    assert(d.MinLOD == v.minLod && d.MaxLOD == v.maxLod);
+    assert(d.MipLODBias == 0.0f && v.mipLodBias == 0.0f);
+    if (state.aniso_filter) {
+      assert(v.anisotropyEnable && float(d.MaxAnisotropy) == v.maxAnisotropy);
+    } else {
+      assert(!v.anisotropyEnable);
+      assert((D3D12_DECODE_MAG_FILTER(d.Filter) == D3D12_FILTER_TYPE_LINEAR) ==
+             (v.magFilter == VK_FILTER_LINEAR));
+      assert((D3D12_DECODE_MIN_FILTER(d.Filter) == D3D12_FILTER_TYPE_LINEAR) ==
+             (v.minFilter == VK_FILTER_LINEAR));
+      assert((D3D12_DECODE_MIP_FILTER(d.Filter) == D3D12_FILTER_TYPE_LINEAR) ==
+             (v.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR));
+    }
+  }
+  struct Pair {
+    D3D12_BLEND d3d;
+    VkBlendFactor vk;
+  };
+  constexpr std::array<Pair, 15> pairs{{
+      {D3D12_BLEND_ZERO, VK_BLEND_FACTOR_ZERO},
+      {D3D12_BLEND_ONE, VK_BLEND_FACTOR_ONE},
+      {D3D12_BLEND_SRC_COLOR, VK_BLEND_FACTOR_SRC_COLOR},
+      {D3D12_BLEND_INV_SRC_COLOR, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR},
+      {D3D12_BLEND_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA},
+      {D3D12_BLEND_INV_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA},
+      {D3D12_BLEND_DEST_COLOR, VK_BLEND_FACTOR_DST_COLOR},
+      {D3D12_BLEND_INV_DEST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR},
+      {D3D12_BLEND_DEST_ALPHA, VK_BLEND_FACTOR_DST_ALPHA},
+      {D3D12_BLEND_INV_DEST_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA},
+      {D3D12_BLEND_BLEND_FACTOR, VK_BLEND_FACTOR_CONSTANT_COLOR},
+      {D3D12_BLEND_INV_BLEND_FACTOR, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR},
+      {D3D12_BLEND_ALPHA_FACTOR, VK_BLEND_FACTOR_CONSTANT_ALPHA},
+      {D3D12_BLEND_INV_ALPHA_FACTOR, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA},
+      {D3D12_BLEND_SRC_ALPHA_SAT, VK_BLEND_FACTOR_SRC_ALPHA_SATURATE},
+  }};
+  constexpr std::array factors{
+      BlendFactor::Zero,          BlendFactor::One,           BlendFactor::SrcColor,
+      BlendFactor::InvSrcColor,   BlendFactor::SrcAlpha,      BlendFactor::InvSrcAlpha,
+      BlendFactor::DestColor,     BlendFactor::InvDestColor,  BlendFactor::DestAlpha,
+      BlendFactor::InvDestAlpha,  BlendFactor::ConstantColor, BlendFactor::InvConstantColor,
+      BlendFactor::ConstantAlpha, BlendFactor::InvConstantAlpha,
+      BlendFactor::SrcAlphaSaturate};
+  for (std::size_t i = 0; i < factors.size(); ++i) {
+    assert(d3d12::native_color_blend_factor(factors[i], true) == pairs[i].d3d);
+    assert(vulkan::native_color_blend_factor(factors[i]) == pairs[i].vk);
+    // In the alpha equation a colour factor reads alpha, and either constant
+    // factor reads the constant's alpha.
+    const auto d = d3d12::native_alpha_blend_factor(factors[i]);
+    const auto v = vulkan::native_alpha_blend_factor(factors[i]);
+    assert(d != D3D12_BLEND_SRC_COLOR && d != D3D12_BLEND_DEST_COLOR &&
+           d != D3D12_BLEND_ALPHA_FACTOR);
+    assert(v != VK_BLEND_FACTOR_SRC_COLOR && v != VK_BLEND_FACTOR_DST_COLOR);
+  }
+  // Without ALPHA_FACTOR the constant-alpha colour factors use BLEND_FACTOR
+  // with a broadcast constant (shared_blend_factor_constant()).
+  assert(d3d12::native_color_blend_factor(BlendFactor::ConstantAlpha, false) ==
+         D3D12_BLEND_BLEND_FACTOR);
+  assert(d3d12::native_color_blend_factor(BlendFactor::InvConstantAlpha, false) ==
+         D3D12_BLEND_INV_BLEND_FACTOR);
+  std::cout << "D3D12 and Vulkan sampler and blend mappings agree" << std::endl;
+}
+#else
+void test_sampler_and_blend_mappings_agree() {}
+#endif
+
 int main() {
+  test_sampler_and_blend_mappings_agree();
   // Flush every line: a GPU runtime that ends the process abnormally must not
   // take the record of how far the test got with it.
   std::cout << std::unitbuf;
@@ -629,25 +720,30 @@ int main() {
     overridden.mag_filter = overridden.mag_filter ? 0u : 1u;  // a tfetch filter override
     const auto other = vulkan_samplers.get(overridden);
     assert(other != VK_NULL_HANDLE && other != vulkan_sampler && vulkan_samplers.size() == 2u);
-    std::uint64_t unsupported = 0;
-    const auto info = xenon::gpu::vulkan::describe_sampler(overridden, true, unsupported);
+    const auto info = xenon::gpu::vulkan::describe_sampler(overridden, true);
     assert(info.magFilter == (overridden.mag_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST));
+    // The fetch constant's LOD bias is the shader's: a sampler bias would
+    // add it twice, and states differing only in it share a sampler.
+    auto biased = overridden;
+    biased.lod_bias = 64;
+    assert(xenon::gpu::vulkan::describe_sampler(biased, true).mipLodBias == 0.0f);
+    assert(vulkan_samplers.get(biased) == other && vulkan_samplers.size() == 2u);
     // Base-map mip filtering samples only the fetch's minimum level.
     auto base_map = vulkan_texture_descriptor;
     base_map.mip_filter = 2u;
     base_map.mip_min_level = 1u;
     base_map.mip_max_level = 4u;
-    const auto base_info = xenon::gpu::vulkan::describe_sampler(base_map, true, unsupported);
+    const auto base_info = xenon::gpu::vulkan::describe_sampler(base_map, true);
     assert(base_info.minLod == 1.0f && base_info.maxLod == 1.0f);
     assert(base_info.mipmapMode == VK_SAMPLER_MIPMAP_MODE_NEAREST);
     base_map.mip_filter = 1u;
-    const auto linear_info = xenon::gpu::vulkan::describe_sampler(base_map, true, unsupported);
+    const auto linear_info = xenon::gpu::vulkan::describe_sampler(base_map, true);
     assert(linear_info.minLod == 1.0f && linear_info.maxLod == 4.0f);
     assert(linear_info.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR);
-    assert(unsupported == 0u);
   }
   assert(vulkan_resources.bind_texture(0, xenon::gpu::TextureDimension::TwoDOrStacked,
-                                       vulkan_texture.view(), vulkan_sampler));
+                                       vulkan_texture.view()));
+  assert(vulkan_resources.bind_sampler(0, vulkan_sampler));
   // Regression (AC6 on Vulkan ran its menus at 17 fps): resolve readbacks
   // were read by the CPU from uncached host-visible memory, ~40 ms each. A
   // buffer the CPU reads back takes cached memory wherever the device has it.
@@ -693,12 +789,15 @@ int main() {
     assert(vulkan_resources.prepare_draw(1, 3).constants_offset == changed.constants_offset);
     assert(vulkan_resources.constants_uploaded() == uploaded_before + 2u);
     assert(vulkan_resources.constants_reused() == reused_before + 2u);
+    // Binding the same view and sampler again changes nothing.
     assert(vulkan_resources.bind_texture(0, xenon::gpu::TextureDimension::TwoDOrStacked,
-                                         vulkan_texture.view(), vulkan_sampler));
+                                         vulkan_texture.view()));
+    assert(vulkan_resources.bind_sampler(0, vulkan_sampler));
     const auto third = vulkan_resources.prepare_draw(1, 4);
     assert(third.set == first.set);
     assert(vulkan_resources.bind_texture(1, xenon::gpu::TextureDimension::TwoDOrStacked,
-                                         vulkan_texture.view(), vulkan_sampler));
+                                         vulkan_texture.view()));
+    assert(vulkan_resources.bind_sampler(1, vulkan_sampler));
     const auto fourth = vulkan_resources.prepare_draw(1, 5);
     assert(fourth.set != VK_NULL_HANDLE && fourth.set != first.set);
     assert(vulkan_resources.prepare_draw(1, 6).set == fourth.set);
@@ -1218,6 +1317,7 @@ int main() {
     assert(resources.bind_texture(0, xenon::gpu::TextureDimension::TwoDOrStacked,
                                   texture.resource(), texture.format(), 1,
                                   texture_descriptor));
+    assert(resources.bind_sampler(0, texture_descriptor));
     // GPU V3: a frame's descriptor tables live in one heap pair, bound once
     // per command list. A draw with nothing rebound since an earlier draw of
     // the same batch reuses that draw's tables; a rebinding gets a fresh copy
@@ -1241,6 +1341,7 @@ int main() {
       assert(resources.bind_texture(0, xenon::gpu::TextureDimension::TwoDOrStacked,
                                     texture.resource(), texture.format(), 1,
                                     texture_descriptor));
+      assert(resources.bind_sampler(0, texture_descriptor));
       const auto third = resources.prepare_draw(1, 2, kBatch);
       assert(third.resources.ptr == first.resources.ptr);
       // A new binding (slot 1's view and sampler) is copied into the batch's
@@ -1248,6 +1349,7 @@ int main() {
       assert(resources.bind_texture(1, xenon::gpu::TextureDimension::TwoDOrStacked,
                                     texture.resource(), texture.format(), 1,
                                     texture_descriptor));
+      assert(resources.bind_sampler(1, texture_descriptor));
       assert(third.constants == first.constants);
       // A constant change gets a slot of its own; draws before it keep theirs.
       resources.constants()[0] = std::byte{0x5A};
@@ -1291,9 +1393,13 @@ int main() {
       bool exhausted = false;
       for (std::uint32_t draw = 0;
            draw <= xenon::gpu::d3d12::ResourceLayout::kSamplerRegions; ++draw) {
-        varied.lod_bias = static_cast<std::int16_t>(draw + 1);  // a new sampler state
-        assert(resources.bind_texture(0, xenon::gpu::TextureDimension::TwoDOrStacked,
-                                      texture.resource(), texture.format(), 1, varied));
+        // A new sampler state each draw.
+        varied.mip_min_level = static_cast<std::uint8_t>(draw % 16u);
+        varied.mip_max_level = 15u;
+        varied.mag_filter = static_cast<std::uint8_t>((draw / 16u) & 1u);
+        varied.min_filter = static_cast<std::uint8_t>((draw / 32u) & 1u);
+        varied.clamps[0] = static_cast<std::uint8_t>(draw / 64u * 2u);
+        assert(resources.bind_sampler(0, varied));
         const auto tables = resources.prepare_draw(0, slot++, kFullBatch);
         if (draw < xenon::gpu::d3d12::ResourceLayout::kSamplerRegions) {
           assert(tables.valid && !tables.exhausted);

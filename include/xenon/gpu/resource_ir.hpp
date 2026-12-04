@@ -516,13 +516,6 @@ struct HostDepthTransform {
 [[nodiscard]] TextureDescriptor with_filter_override(TextureDescriptor descriptor,
                                                      const TextureFilterOverride& filters) noexcept;
 
-// The filters one fetch constant is sampled with across a draw's shaders,
-// `pixel` first: its own when they agree; otherwise marked conflicting, the
-// pixel shader's kept (a host sampler per slot gives every fetch the same).
-[[nodiscard]] std::optional<TextureFilterOverride> merge_texture_filters(
-    const std::optional<TextureFilterOverride>& pixel,
-    const std::optional<TextureFilterOverride>& vertex) noexcept;
-
 // Decodes a texture fetch constant (six dwords, as in the fetch-constant
 // registers or a Direct3D texture header in memory). Nullopt when the
 // constant is not a texture fetch.

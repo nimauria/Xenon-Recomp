@@ -153,16 +153,25 @@ bool ResourceLayout::bind_guest_memory(VkBuffer buffer, VkDeviceSize size) {
 }
 
 bool ResourceLayout::bind_texture(std::uint32_t slot, TextureDimension dimension,
-                                  VkImageView view, VkSampler sampler) {
-  if (!device_ || slot >= texture_bindings_.size() || !view || !sampler) {
-    error_ = "Vulkan texture binding requires a valid slot, image view and sampler";
+                                  VkImageView view) {
+  if (!device_ || slot >= texture_bindings_.size() || !view) {
+    error_ = "Vulkan texture binding requires a valid slot and image view";
     return false;
   }
   auto& binding = texture_bindings_[slot];
-  if (!binding.valid || binding.dimension != dimension || binding.view != view ||
-      binding.sampler != sampler)
+  if (!binding.valid || binding.dimension != dimension || binding.view != view)
     ++binding_generation_;
-  binding = {true, dimension, view, sampler};
+  binding = {true, dimension, view};
+  return true;
+}
+
+bool ResourceLayout::bind_sampler(std::uint32_t slot, VkSampler sampler) {
+  if (!device_ || slot >= sampler_bindings_.size() || !sampler) {
+    error_ = "Vulkan sampler binding requires a valid slot and sampler";
+    return false;
+  }
+  if (sampler_bindings_[slot] != sampler) ++binding_generation_;
+  sampler_bindings_[slot] = sampler;
   return true;
 }
 
@@ -205,7 +214,7 @@ ResourceLayout::DrawBinding ResourceLayout::prepare_draw(std::uint32_t frame_ind
 
 void ResourceLayout::write_set(VkDescriptorSet descriptor_set, VkBuffer constants) {
   std::vector<VkWriteDescriptorSet> writes;
-  writes.reserve(3 + texture_bindings_.size() * 2);
+  writes.reserve(4 + texture_bindings_.size() + 2u * segmentation_.count);
   std::vector<VkDescriptorBufferInfo> buffers;
   buffers.reserve(1u + 2u * segmentation_.count);
   buffers.push_back({constants, 0, kConstantBufferBytes});
@@ -245,7 +254,7 @@ void ResourceLayout::write_set(VkDescriptorSet descriptor_set, VkBuffer constant
   std::vector<VkDescriptorImageInfo> images;
   std::vector<VkDescriptorImageInfo> samplers;
   images.reserve(texture_bindings_.size());
-  samplers.reserve(texture_bindings_.size());
+  samplers.reserve(sampler_bindings_.size());
   for (std::uint32_t slot = 0; slot < texture_bindings_.size(); ++slot) {
     const auto& binding = texture_bindings_[slot];
     if (!binding.valid) continue;
@@ -267,14 +276,27 @@ void ResourceLayout::write_set(VkDescriptorSet descriptor_set, VkBuffer constant
     image_write.pImageInfo = &images.back();
     writes.push_back(image_write);
 
-    samplers.push_back({binding.sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED});
+  }
+
+  // The translated shader indexes the sampler array by a value from the
+  // draw's constants, so every element must be valid: slots the draw gives
+  // no sampler repeat one it does.
+  VkSampler any_sampler = VK_NULL_HANDLE;
+  for (const auto sampler : sampler_bindings_)
+    if (sampler) {
+      any_sampler = sampler;
+      break;
+    }
+  if (any_sampler) {
+    for (const auto sampler : sampler_bindings_)
+      samplers.push_back({sampler ? sampler : any_sampler, VK_NULL_HANDLE,
+                          VK_IMAGE_LAYOUT_UNDEFINED});
     VkWriteDescriptorSet sampler_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     sampler_write.dstSet = descriptor_set;
     sampler_write.dstBinding = kSamplerBinding;
-    sampler_write.dstArrayElement = slot;
-    sampler_write.descriptorCount = 1;
+    sampler_write.descriptorCount = static_cast<std::uint32_t>(samplers.size());
     sampler_write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    sampler_write.pImageInfo = &samplers.back();
+    sampler_write.pImageInfo = samplers.data();
     writes.push_back(sampler_write);
   }
 
@@ -294,6 +316,7 @@ void ResourceLayout::write_set(VkDescriptorSet descriptor_set, VkBuffer constant
 
 void ResourceLayout::reset() noexcept {
   texture_bindings_.fill({});
+  sampler_bindings_.fill(VK_NULL_HANDLE);
   guest_memory_buffer_ = VK_NULL_HANDLE;
   guest_memory_size_ = 0;
   last_set_ = {};

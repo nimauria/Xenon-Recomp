@@ -331,15 +331,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
   mark_used(draw->vertex_shader);
   // A DepthOnly draw's pixel shader does not run: its textures are not read.
   if (pixel_shader_runs(state)) mark_used(draw->pixel_shader);
-  // The filters each slot's fetches ask for, over both shaders.
-  const auto slot_filters = [&](const ir::ShaderReference& shader, std::uint32_t slot) {
-    std::optional<TextureFilterOverride> result;
-    const auto found = shader_texture_filters.find(shader.hash);
-    if (!shader.valid || found == shader_texture_filters.end()) return result;
-    for (const auto& filters : found->second)
-      if (filters.fetch_constant == slot) result = filters;
-    return result;
-  };
+  // The sampling state each fetch constant's texture is bound with (before
+  // per-fetch filter overrides), for the sampler bindings below.
+  std::array<std::optional<TextureDescriptor>, 32> bound_slot_states{};
   if (memory) {
     // Textures are read as guest memory stood at the latest GPU/CPU sync point
     // (sync_guest_reads()): the hardware samples them microseconds after it,
@@ -481,15 +475,8 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       } else {
         guest_reads.reused(key);
       }
-      // The sampler takes the filters the shaders' fetches override; fetches
-      // that disagree on one slot share a host sampler, so that is counted.
-      const auto filters = merge_texture_filters(slot_filters(draw->pixel_shader, slot),
-                                                 slot_filters(draw->vertex_shader, slot));
-      if (filters && filters->conflicting) ++unsupported.unsupported_sampler_behaviors;
-      const auto sampler_state =
-          filters && filters->overrides() ? with_filter_override(descriptor, *filters) : descriptor;
       TextureImage* bound = textures.at(key).get();
-      auto bound_state = sampler_state;
+      auto bound_state = descriptor;
       if (!replaced_texture_keys.empty()) {
         if (const auto replaced = replaced_texture_keys.find(key);
             replaced != replaced_texture_keys.end()) {
@@ -506,7 +493,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
         if (!resources.error().empty()) error = resources.error();
         return;
       }
+      bound_slot_states[slot] = bound_state;
     }
+    if (!bind_draw_samplers(*draw, state, bound_slot_states, constants)) return;
   }
   phases.at("textures");
 #ifdef XENON_HAS_DXC
@@ -709,11 +698,12 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       ++compiled_shader_count;
     }
     if (batch.requires_rectangle_expansion) {
-      // A host-only fallback geometry shader, not the title's own -
-      // Part 7 of the AC6 Runtime Readiness pass wants every draw that
-      // actually takes this path counted, not merely its (rare) compile
-      // failure.
-      ++unsupported.fallback_shader_uses;
+      // Xenos draws rectangle lists in fixed function; the host makes the
+      // fourth corner in a geometry shader between the title's own vertex
+      // and pixel shaders, which both still run. That is the hardware
+      // behaviour, not a substitute for the title's shaders (so not a
+      // fallback_shader_uses), but every such draw is counted.
+      ++performance.rectangle_list_expansions;
       if (!rectangle_list_shader) {
         ShaderCompileOptions options{};
         options = guest_shader_options();
@@ -899,14 +889,37 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
         self().request_draw_statistics();
     }
     auto blend_constant = state.blend_constant;
-    if constexpr (Api::kSharedBlendFactorConstant) {
+    // A host with a colour blend factor for the constant's alpha (Vulkan;
+    // D3D12 with ALPHA_FACTOR) takes the guest constant as it is.
+    if (!self().host_features().constant_alpha_blend_factor) {
       std::array<BlendState, 4> draw_blends{};
       for (std::size_t i = 0; i < color_count; ++i)
         if (active_targets[i]) draw_blends[i] = active_blends[i];
-      const auto host = shared_blend_factor_constant(
-          std::span<const BlendState>(draw_blends.data(), color_count), state.blend_constant);
+      const std::span<const BlendState> blends(draw_blends.data(), color_count);
+      const auto host = shared_blend_factor_constant(blends, state.blend_constant);
       blend_constant = host.value;
-      if (!host.exact) ++unsupported.unsupported_blend_states;
+      if (!host.exact) {
+        ++unsupported.unsupported_blend_states;
+        unsupported_census.record(GpuUnsupportedKind::BlendState, blend_census_key(blends),
+                                  [&] { return describe_inexact_blend(blends); });
+      }
+    }
+    if (active_depth) {
+      const auto conflict = stencil_face_conflict(state.depth_target,
+                                                  self().host_features().independent_front_back_stencil);
+      if (conflict) {
+        ++unsupported.unhandled_depth_stencil_paths;
+        const auto& depth = state.depth_target;
+        unsupported_census.record(
+            GpuUnsupportedKind::DepthStencilPath,
+            {conflict, std::uint64_t(depth.stencil_reference) |
+                           (std::uint64_t(depth.stencil_back_reference) << 8u) |
+                           (std::uint64_t(depth.stencil_read_mask) << 16u) |
+                           (std::uint64_t(depth.stencil_back_read_mask) << 24u) |
+                           (std::uint64_t(depth.stencil_write_mask) << 32u) |
+                           (std::uint64_t(depth.stencil_back_write_mask) << 40u)},
+            [&] { return describe_stencil_face_conflict(depth, conflict); });
+      }
     }
     if (!make_transient_upload_room(index_byte_size)) return;
     if (!self().record_draw(
@@ -944,6 +957,101 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     }
   }
 #endif
+}
+
+template <typename Derived, typename Api>
+bool BackendCore<Derived, Api>::bind_draw_samplers(
+    const ir::DrawPacket& draw, const DrawResourceState& state,
+    const std::array<std::optional<TextureDescriptor>, 32>& slot_states,
+    std::span<std::byte> constants) {
+  // Each shader's sampler bindings: its distinct fetch constants and
+  // filters. A DepthOnly draw's pixel shader does not run.
+  const auto bindings_of = [&](const ir::ShaderReference& shader)
+      -> const std::vector<TextureFilterOverride>* {
+    if (!shader.valid) return nullptr;
+    const auto found = shader_sampler_bindings.find(shader.hash);
+    return found == shader_sampler_bindings.end() ? nullptr : &found->second;
+  };
+  const auto* vertex_bindings = bindings_of(draw.vertex_shader);
+  const auto* pixel_bindings = pixel_shader_runs(state) ? bindings_of(draw.pixel_shader) : nullptr;
+  std::array<SamplerBindingRequest, kMaxShaderSamplerBindings> vertex_requests{};
+  std::array<SamplerBindingRequest, kMaxShaderSamplerBindings> pixel_requests{};
+  std::array<TextureDescriptor, kMaxShaderSamplerBindings> vertex_states{};
+  std::array<TextureDescriptor, kMaxShaderSamplerBindings> pixel_states{};
+  const auto build = [&](const std::vector<TextureFilterOverride>* bindings,
+                         std::array<SamplerBindingRequest, kMaxShaderSamplerBindings>& requests,
+                         std::array<TextureDescriptor, kMaxShaderSamplerBindings>& states) {
+    std::size_t count = 0;
+    if (!bindings) return count;
+    for (const auto& binding : *bindings) {
+      if (count == requests.size()) break;
+      auto& request = requests[count];
+      request.fetch_constant = binding.fetch_constant;
+      const auto& slot_state = slot_states[binding.fetch_constant & 31u];
+      if (slot_state) {
+        states[count] = with_filter_override(*slot_state, binding);
+        request.key = sampler_state_key(states[count]);
+        request.valid = true;
+      }
+      ++count;
+    }
+    return count;
+  };
+  const auto vertex_count = build(vertex_bindings, vertex_requests, vertex_states);
+  const auto pixel_count = build(pixel_bindings, pixel_requests, pixel_states);
+  const std::span<const SamplerBindingRequest> vertex(vertex_requests.data(), vertex_count);
+  const std::span<const SamplerBindingRequest> pixel(pixel_requests.data(), pixel_count);
+  const auto plan = plan_sampler_bindings(vertex, pixel);
+  performance.extra_sampler_bindings += plan.relocated;
+  const auto features = self().host_sampler_features();
+  const auto note_limitations = [&](const TextureDescriptor& sampler_state,
+                                    std::uint32_t limitations) {
+    if (!limitations) return;
+    ++unsupported.unsupported_sampler_behaviors;
+    unsupported_census.record(GpuUnsupportedKind::SamplerBehavior,
+                              {sampler_state_key(sampler_state), limitations}, [&] {
+                                return describe_sampler_limitations(sampler_state, limitations);
+                              });
+  };
+  for (std::uint32_t slot = 0; slot < kHostSamplerSlots; ++slot) {
+    const auto source = plan.source[slot];
+    if (source < 0) continue;
+    const auto index = static_cast<std::size_t>(source);
+    const auto& sampler_state =
+        index < pixel_count ? pixel_states[index] : vertex_states[index - pixel.size()];
+    note_limitations(sampler_state, sampler_limitations(sampler_state, features));
+    if (!self().bind_sampler(slot, sampler_state)) {
+      if (error.empty()) error = named("sampler binding failed");
+      return false;
+    }
+  }
+  if (plan.exhausted) {
+    // Every distinct state already holds a slot: the fetches left over sample
+    // with their fetch constant's slot. Counted per fetch.
+    for (std::size_t i = 0; i < pixel_count + vertex_count; ++i) {
+      const bool is_pixel = i < pixel_count;
+      const auto& request = is_pixel ? pixel_requests[i] : vertex_requests[i - pixel_count];
+      if (!request.valid) continue;
+      const auto slot = is_pixel ? plan.pixel_slots[i] : plan.vertex_slots[i - pixel_count];
+      const auto owner = plan.source[slot];
+      if (owner < 0) continue;
+      const auto owner_index = static_cast<std::size_t>(owner);
+      const auto& owner_request = owner_index < pixel_count
+                                      ? pixel_requests[owner_index]
+                                      : vertex_requests[owner_index - pixel_count];
+      if (owner_request.key == request.key) continue;
+      note_limitations(is_pixel ? pixel_states[i] : vertex_states[i - pixel_count],
+                       kSamplerSlotsExhausted);
+    }
+  }
+  std::array<std::uint32_t, 16> words{};
+  pack_sampler_binding_plan(plan, vertex, pixel, words);
+  if (constants.size() < kDrawStateOffset + 64u * 4u) {
+    error = named("shader constants have no room for the sampler binding table");
+    return false;
+  }
+  std::memcpy(constants.data() + kDrawStateOffset + 48u * 4u, words.data(), sizeof(words));
+  return true;
 }
 
 template <typename Derived, typename Api>

@@ -473,7 +473,7 @@ void test_texture_state_and_query_opcodes() {
   assert(lowered.hlsl.find("xenon_register_lod = coord.x;") != std::string::npos);
   assert(lowered.hlsl.find("xenon_grad_h = float4(coord.xyz, 0.0);") != std::string::npos);
   assert(lowered.hlsl.find("xenon_grad_v = float4(coord.xyz, 0.0);") != std::string::npos);
-  assert(lowered.hlsl.find("xenon_texture_computed_lod(2, 1, coord") != std::string::npos);
+  assert(lowered.hlsl.find("xenon_texture_computed_lod(2, 0, 1, coord") != std::string::npos);
   assert(lowered.hlsl.find("ddx_coarse(coord.x), ddy_coarse(coord.x)") != std::string::npos);
   assert(lowered.hlsl.find("xenon_texture_weights(2, 1, coord") != std::string::npos);
   // The fetch-constant LOD bias is part of every explicit LOD.
@@ -489,6 +489,49 @@ void test_texture_state_and_query_opcodes() {
   ShaderCompileOptions spirv{};
   spirv.format = ShaderBinaryFormat::Spirv;
   assert(compiler.compile(lowered, spirv).succeeded);
+}
+
+// Regressions: fetches of one constant with different filters shared a
+// sampler, and the clamp modes no host has were sampled with the nearest host
+// mode. Each fetch names its sampler binding, the shader takes the host slot
+// from the draw state, and the fetch constant's coordinate transforms apply.
+void test_sampler_bindings_and_coordinate_transforms() {
+  using namespace xenon::gpu;
+  for (const auto stage : {ShaderStage::Pixel, ShaderStage::Vertex}) {
+    auto shader = make_shader(stage);
+    DecodedInstruction fetch{};
+    fetch.kind = ShaderInstructionKind::TextureFetch;
+    fetch.texture_fetch.address = 1;
+    fetch.texture_fetch.opcode = 1;
+    fetch.texture_fetch.fetch_constant = 4;
+    fetch.texture_fetch.dimension = 1;
+    fetch.texture_fetch.destination_register = 0;
+    fetch.texture_fetch.destination_swizzle = 0x688;
+    fetch.texture_fetch.use_computed_lod = true;
+    auto second = fetch;
+    second.texture_fetch.address = 2;
+    second.texture_fetch.sampler_binding = 1;
+    shader.instructions.insert(shader.instructions.begin(), {fetch, second});
+    shader.instructions[2].alu.address = 3;
+    shader.control_flow[0].count = 3;
+    shader.reflection.texture_fetch_constants = {4};
+    const auto lowered = HlslShaderLowerer::lower(shader);
+    assert(lowered.complete);
+    assert(lowered.hlsl.find("xenon_texture_fetch(4, 0, 1, ") != std::string::npos);
+    assert(lowered.hlsl.find("xenon_texture_fetch(4, 1, 1, ") != std::string::npos);
+    assert(lowered.hlsl.find("XenonSamplers[xenon_sampler_slot(binding, fetch_constant)]") !=
+           std::string::npos);
+    assert(lowered.hlsl.find("xenon_transform_coordinate(c.x, transforms & 3u)") !=
+           std::string::npos);
+    DxcShaderCompiler compiler;
+    const auto dxil = compiler.compile(lowered, {});
+    if (!dxil.succeeded)
+      for (const auto& diagnostic : dxil.diagnostics) std::cerr << diagnostic << '\n';
+    assert(dxil.succeeded);
+    ShaderCompileOptions spirv{};
+    spirv.format = ShaderBinaryFormat::Spirv;
+    assert(compiler.compile(lowered, spirv).succeeded);
+  }
 }
 
 // Regression: a vertex shader tfetch with use_computed_lod (common - the
@@ -1131,6 +1174,7 @@ int main() {
   test_vertex_fetch_index_tolerates_host_reciprocal_error();
   test_vertex_fetch_mini_reuses_the_full_fetch_address();
   test_texture_state_and_query_opcodes();
+  test_sampler_bindings_and_coordinate_transforms();
   test_vertex_shader_texture_fetch_uses_explicit_lod();
   test_rectangle_list_geometry_shader();
   test_sample_transfer_shaders();

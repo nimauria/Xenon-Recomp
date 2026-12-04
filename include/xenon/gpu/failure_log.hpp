@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -78,6 +79,64 @@ class GpuResolveCensus {
   mutable std::mutex mutex_{};
   std::vector<GpuResolveKind> kinds_{};
   std::uint64_t unlisted_{};
+};
+
+// The kinds of unsupported GPU work GpuUnsupportedCounters counts by
+// occurrence, for which GpuUnsupportedCensus also keeps each distinct
+// configuration behind the count.
+enum class GpuUnsupportedKind : std::uint8_t {
+  SamplerBehavior,   // GpuUnsupportedCounters::unsupported_sampler_behaviors
+  FallbackShader,    // GpuUnsupportedCounters::fallback_shader_uses
+  BlendState,        // GpuUnsupportedCounters::unsupported_blend_states
+  DepthStencilPath,  // GpuUnsupportedCounters::unhandled_depth_stencil_paths
+};
+inline constexpr std::size_t kGpuUnsupportedKindCount = 4;
+
+[[nodiscard]] const char* gpu_unsupported_kind_name(GpuUnsupportedKind kind) noexcept;
+
+// One distinct unsupported configuration: the state words that identify it
+// (a sampler state key, blend-control values, stencil references...), what
+// is wrong with it, and how many times it occurred.
+struct GpuUnsupportedConfiguration {
+  GpuUnsupportedKind kind{};
+  std::array<std::uint64_t, 2> key{};
+  std::string description{};
+  std::uint64_t count{};
+};
+
+// Every distinct configuration behind the unsupported-operation counters, so
+// one run shows exactly what is missing rather than an occurrence total
+// alone. Thread-safe (the GPU thread records while a report reads) and
+// bounded: once kMaxConfigurations are kept, occurrences of further new ones
+// are only counted, per kind (unlisted()). The description is built only the
+// first time a configuration is seen.
+class GpuUnsupportedCensus {
+ public:
+  static constexpr std::size_t kMaxConfigurations = 128;
+
+  // Counts one occurrence; returns its count so far (1 the first time), or 0
+  // when the configuration is not kept because the table is full.
+  template <typename Describe>
+  std::uint64_t record(GpuUnsupportedKind kind, std::array<std::uint64_t, 2> key,
+                       Describe&& describe) {
+    std::scoped_lock lock(mutex_);
+    for (auto& entry : entries_)
+      if (entry.kind == kind && entry.key == key) return ++entry.count;
+    if (entries_.size() >= kMaxConfigurations) {
+      ++unlisted_[static_cast<std::size_t>(kind)];
+      return 0u;
+    }
+    entries_.push_back(GpuUnsupportedConfiguration{kind, key, std::string(describe()), 1u});
+    return 1u;
+  }
+  [[nodiscard]] std::vector<GpuUnsupportedConfiguration> configurations() const;
+  // Occurrences of `kind` whose configuration was not kept (table full).
+  [[nodiscard]] std::uint64_t unlisted(GpuUnsupportedKind kind) const;
+
+ private:
+  mutable std::mutex mutex_{};
+  std::vector<GpuUnsupportedConfiguration> entries_{};
+  std::array<std::uint64_t, kGpuUnsupportedKindCount> unlisted_{};
 };
 
 }  // namespace xenon::gpu

@@ -14,6 +14,10 @@
 
 namespace xenon::gpu::vulkan {
 
+// The host factors of a guest blend factor in the colour and alpha equations.
+[[nodiscard]] VkBlendFactor native_color_blend_factor(BlendFactor factor) noexcept;
+[[nodiscard]] VkBlendFactor native_alpha_blend_factor(BlendFactor factor) noexcept;
+
 class GraphicsPipeline {
  public:
   // The VkPipelineCache initialize() creates through (the backend's

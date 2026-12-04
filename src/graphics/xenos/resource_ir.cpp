@@ -1,6 +1,7 @@
 #include "xenon/gpu/resource_ir.hpp"
 
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/sampler_address.hpp"
 #include "xenon/gpu/texture.hpp"
 #include "xenon/memory/types.hpp"
 
@@ -681,16 +682,6 @@ TextureDescriptor with_filter_override(TextureDescriptor descriptor,
   return descriptor;
 }
 
-std::optional<TextureFilterOverride> merge_texture_filters(
-    const std::optional<TextureFilterOverride>& pixel,
-    const std::optional<TextureFilterOverride>& vertex) noexcept {
-  if (!pixel) return vertex;
-  if (!vertex) return pixel;
-  auto merged = *pixel;
-  merged.conflicting = pixel->conflicting || vertex->conflicting || !pixel->same_filters(*vertex);
-  return merged;
-}
-
 std::optional<TextureDescriptor> decode_texture_fetch_constant(
     const std::array<std::uint32_t, 6>& words) noexcept {
   const auto [w0, w1, w2, w3, w4, w5] = words;
@@ -1134,9 +1125,12 @@ void ResourceStateTracker::pack_misc_constants(std::byte* destination) const noe
   // address:30 and word 1 starts with its 2-bit endian swap mode. Since the
   // base address is dword-aligned, each vertex fetch constant is packed as
   // (word0 & ~3) | endian, for selects 0/1/2 in .x/.z/.w respectively.
-  // .y holds the texture fetch's two signed scalars: the result exponent
-  // adjustment (word 3 bits 13:18) in its low 16 bits and the fetch-constant
-  // LOD bias (word 4 bits 12:21, in 1/32 units) in its high 16 bits.
+  // .y holds the texture fetch constant's scalars: the signed result
+  // exponent adjustment (word 3 bits 13:18) in bits 0-5, the coordinate
+  // transforms of the clamp modes no host has (xenos_coordinate_transforms()
+  // of word 0 bits 10:18) in bits 6-11, and the signed fetch-constant LOD
+  // bias (word 4 bits 12:21, in 1/32 units) in bits 16-31. The LOD bias is
+  // applied only here, in the shader: host samplers carry none.
   for (std::size_t i = 0; i < 32; ++i) {
     const auto slot = kFetchConstantBase + i * 6;
     const auto pack_vertex = [&](std::size_t select) -> std::uint32_t {
@@ -1147,7 +1141,12 @@ void ResourceStateTracker::pack_misc_constants(std::byte* destination) const noe
     const auto lod_bias = signed_bits(registers_[slot + 4], 12, 10);
     const std::array<std::uint32_t, 4> packed{
         pack_vertex(0u),
-        (static_cast<std::uint32_t>(exp_adjust) & 0xFFFFu) |
+        (static_cast<std::uint32_t>(exp_adjust) & 0x3Fu) |
+            (xenos_coordinate_transforms(
+                 {static_cast<std::uint8_t>(bits(registers_[slot], 10, 3)),
+                  static_cast<std::uint8_t>(bits(registers_[slot], 13, 3)),
+                  static_cast<std::uint8_t>(bits(registers_[slot], 16, 3))})
+             << 6u) |
             (static_cast<std::uint32_t>(lod_bias) << 16u),
         pack_vertex(1u), pack_vertex(2u)};
     std::memcpy(destination + 8832 + i * 16, packed.data(), sizeof(packed));

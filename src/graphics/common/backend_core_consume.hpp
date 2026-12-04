@@ -725,7 +725,7 @@ void BackendCore<Derived, Api>::consume_shader_load(
   if (!load->decoded || !handled_shader_loads.insert(load->program.hash()).second) return;
   const DecodedShader& decoded = *load->decoded;
   shader_textures[load->program.hash()] = decoded.reflection.texture_fetch_constants;
-  shader_texture_filters[load->program.hash()] = decoded.reflection.texture_filter_overrides;
+  shader_sampler_bindings[load->program.hash()] = decoded.reflection.sampler_bindings;
 #ifdef XENON_HAS_DXC
   decoded_shaders[load->program.hash()] = decoded;
   ShaderCompileOptions options{};

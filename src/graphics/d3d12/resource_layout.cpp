@@ -64,12 +64,73 @@ D3D12_FILTER basic_filter(const TextureDescriptor& state) {
   return D3D12_FILTER_MIN_MAG_MIP_POINT;
 }
 
-UINT max_anisotropy(std::uint8_t filter) {
-  if (!filter) return 1;
-  return (std::min)(16u, 1u << (std::min)(4u, std::uint32_t(filter - 1u)));
+D3D12_TEXTURE_ADDRESS_MODE address_mode(std::uint8_t clamp) {
+  switch (xenos_axis_addressing(clamp).host) {
+    case SamplerAddress::Wrap: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    case SamplerAddress::Mirror: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
+    case SamplerAddress::ClampToEdge: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    case SamplerAddress::ClampToBorder: return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+  }
+  return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
 }
 
 }  // namespace
+
+D3D12HostFeatures query_host_features(ID3D12Device* device) noexcept {
+  D3D12HostFeatures features{};
+  if (!device) return features;
+  D3D12_FEATURE_DATA_D3D12_OPTIONS13 options13{};
+  features.alpha_blend_factor =
+      SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS13, &options13,
+                                            sizeof(options13))) &&
+      options13.AlphaBlendFactorSupported;
+  D3D12_FEATURE_DATA_D3D12_OPTIONS14 options14{};
+  features.independent_front_back_stencil =
+      SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS14, &options14,
+                                            sizeof(options14))) &&
+      options14.IndependentFrontAndBackStencilRefMaskSupported;
+  D3D12_FEATURE_DATA_D3D12_OPTIONS19 options19{};
+  features.anisotropy_with_point_mip =
+      SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS19, &options19,
+                                            sizeof(options19))) &&
+      options19.AnisoFilterWithPointMipSupported;
+  return features;
+}
+
+D3D12_SAMPLER_DESC describe_sampler(const TextureDescriptor& state,
+                                    const D3D12HostFeatures& features) noexcept {
+  D3D12_SAMPLER_DESC sampler{};
+  if (state.aniso_filter) {
+    // A point mip filter with anisotropy needs OPTIONS19; without it the
+    // only anisotropic filter blends mips (sampler_limitations() reports it).
+    sampler.Filter = state.mip_filter == 0u && features.anisotropy_with_point_mip
+                         ? D3D12_FILTER_MIN_MAG_ANISOTROPIC_MIP_POINT
+                         : D3D12_FILTER_ANISOTROPIC;
+  } else {
+    sampler.Filter = basic_filter(state);
+  }
+  sampler.AddressU = address_mode(state.clamps[0]);
+  sampler.AddressV = address_mode(state.clamps[1]);
+  sampler.AddressW = address_mode(state.clamps[2]);
+  const float border = xenos_border_is_white(state.border_color) ? 1.0f : 0.0f;
+  for (auto& channel : sampler.BorderColor) channel = border;
+  // The fetch constant's LOD bias is applied in the shader (with the
+  // instruction's and the register LOD); a sampler bias would add it twice.
+  sampler.MipLODBias = 0.0f;
+  sampler.MaxAnisotropy = xenos_max_anisotropy(state.aniso_filter);
+  sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+  const auto lod = xenos_sampler_lod_range(state.mip_filter, state.mip_min_level,
+                                           state.mip_max_level);
+  sampler.MinLOD = lod.min_lod;
+  sampler.MaxLOD = lod.max_lod;
+  return sampler;
+}
+
+HostSamplerFeatures host_sampler_features(const D3D12HostFeatures& features) noexcept {
+  // Anisotropic filtering is core in D3D12.
+  return {true, features.anisotropy_with_point_mip};
+}
+
 
 bool ResourceLayout::initialize(ID3D12Device* device) {
   reset();
@@ -79,6 +140,7 @@ bool ResourceLayout::initialize(ID3D12Device* device) {
     return false;
   }
   device_ = device;
+  features_ = query_host_features(device);
 
   const D3D12_DESCRIPTOR_RANGE srv_range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
                                          kSrvCount, 0, 0, 0};
@@ -274,35 +336,15 @@ bool ResourceLayout::bind_texture(std::uint32_t slot, TextureDimension dimension
     ++resource_generation_;
   }
 
-  const auto address_mode = [this](std::uint8_t clamp) {
-    SamplerAddress address{};
-    if (!xenos_sampler_address(clamp, address)) {
-      ++unsupported_sampler_behaviors_;
-      return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
-    }
-    switch (address) {
-      case SamplerAddress::Wrap: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-      case SamplerAddress::Mirror: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
-      case SamplerAddress::ClampToEdge: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-      case SamplerAddress::MirrorOnceToEdge: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR_ONCE;
-      case SamplerAddress::ClampToBorder: return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
-    }
-    return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
-  };
-  D3D12_SAMPLER_DESC sampler{};
-  sampler.Filter = state.aniso_filter ? D3D12_FILTER_ANISOTROPIC
-                                      : basic_filter(state);
-  sampler.AddressU = address_mode(state.clamps[0]);
-  sampler.AddressV = address_mode(state.clamps[1]);
-  sampler.AddressW = address_mode(state.clamps[2]);
-  const float border = xenos_border_is_white(state.border_color) ? 1.0f : 0.0f;
-  for (auto& channel : sampler.BorderColor) channel = border;
-  sampler.MipLODBias = float(state.lod_bias) / 32.0f;
-  sampler.MaxAnisotropy = max_anisotropy(state.aniso_filter);
-  const auto lod = xenos_sampler_lod_range(state.mip_filter, state.mip_min_level,
-                                           state.mip_max_level);
-  sampler.MinLOD = lod.min_lod;
-  sampler.MaxLOD = lod.max_lod;
+  return true;
+}
+
+bool ResourceLayout::bind_sampler(std::uint32_t slot, const TextureDescriptor& state) {
+  if (!device_ || !staging_sampler_heap_ || slot >= kSamplerCount) {
+    error_ = "D3D12 sampler binding requires an initialized layout and a valid slot";
+    return false;
+  }
+  const auto sampler = describe_sampler(state, features_);
   if (sampler_known_[slot] &&
       std::memcmp(&bound_samplers_[slot], &sampler, sizeof(sampler)) == 0) {
     ++descriptor_writes_skipped_;

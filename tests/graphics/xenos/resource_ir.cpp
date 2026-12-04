@@ -1,3 +1,4 @@
+#include "xenon/gpu/sampler_state.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -373,8 +374,8 @@ void test_texture_descriptor() {
 
 // A draw samples a fetch constant's texture with the filters its shaders'
 // fetches override (each field "use the fetch constant's" keeps the
-// constant's), merged across the pixel and vertex shader; disagreeing shaders
-// are flagged, the pixel shader's filters kept.
+// constant's); fetches of one constant with different filters, in one shader
+// or across the vertex and pixel shaders, each sample with their own.
 void test_texture_filter_overrides_apply_to_the_sampler() {
   using namespace xenon::gpu;
   TextureDescriptor constant{};
@@ -398,20 +399,53 @@ void test_texture_filter_overrides_apply_to_the_sampler() {
   sampled = with_filter_override(constant, keep);
   assert(sampled.mag_filter == 0 && sampled.mip_filter == 1 && sampled.aniso_filter == 3);
 
-  assert(!merge_texture_filters(std::nullopt, std::nullopt));
-  auto merged = merge_texture_filters(linear, std::nullopt);
-  assert(merged && merged->same_filters(linear) && !merged->conflicting);
-  merged = merge_texture_filters(std::nullopt, linear);
-  assert(merged && merged->same_filters(linear) && !merged->conflicting);
-  merged = merge_texture_filters(linear, linear);
-  assert(merged && !merged->conflicting);
-  // The vertex shader keeps the constant's filters where the pixel shader
-  // overrides them: one host sampler cannot give both.
-  merged = merge_texture_filters(linear, keep);
-  assert(merged && merged->conflicting && merged->same_filters(linear));
-  auto inner = linear;
-  inner.conflicting = true;
-  assert(merge_texture_filters(inner, std::nullopt)->conflicting);
+  // The Xenos invariant: every fetch samples with its own filters. A host
+  // has one sampler per slot, so differing fetches of one constant get slots
+  // of their own (they used to share the pixel shader's sampler).
+  const auto request = [&](std::uint8_t constant_slot, const TextureFilterOverride& filters) {
+    return SamplerBindingRequest{constant_slot,
+                                 sampler_state_key(with_filter_override(constant, filters)), true};
+  };
+  const std::array<SamplerBindingRequest, 3> pixel{request(2, linear), request(2, all),
+                                                   request(2, linear)};
+  const std::array<SamplerBindingRequest, 2> vertex{request(2, keep), request(0, keep)};
+  const auto plan = plan_sampler_bindings(vertex, pixel);
+  assert(plan.exhausted == 0);
+  const auto state_of = [&](std::uint8_t host_slot) {
+    const auto source = plan.source[host_slot];
+    assert(source >= 0);
+    const auto index = static_cast<std::size_t>(source);
+    return index < pixel.size() ? pixel[index].key : vertex[index - pixel.size()].key;
+  };
+  for (std::size_t i = 0; i < pixel.size(); ++i)
+    assert(state_of(plan.pixel_slots[i]) == pixel[i].key);
+  for (std::size_t i = 0; i < vertex.size(); ++i)
+    assert(state_of(plan.vertex_slots[i]) == vertex[i].key);
+  // The first user of a constant keeps its own slot; equal states share one.
+  assert(plan.pixel_slots[0] == 2 && plan.pixel_slots[2] == 2 && plan.vertex_slots[1] == 0);
+  assert(plan.pixel_slots[1] != 2 && plan.vertex_slots[0] != 2 &&
+         plan.pixel_slots[1] != plan.vertex_slots[0]);
+  assert(plan.relocated == 2);
+  // The shader reads slot ^ fetch constant, one byte per binding: zero for a
+  // binding in its constant's own slot.
+  std::array<std::uint32_t, 16> words{};
+  pack_sampler_binding_plan(plan, vertex, pixel, words);
+  for (std::size_t i = 0; i < pixel.size(); ++i)
+    assert((((words[8 + i / 4] >> ((i % 4) * 8)) ^ pixel[i].fetch_constant) & 31u) ==
+           plan.pixel_slots[i]);
+  assert((words[0] & 0xFFu) == static_cast<std::uint32_t>(plan.vertex_slots[0] ^ 2u));
+  assert(((words[0] >> 8) & 0xFFu) == 0u);
+  // More distinct states than host slots are reported, never silently merged.
+  std::array<SamplerBindingRequest, 32> many{};
+  std::array<SamplerBindingRequest, 2> more{};
+  for (std::size_t i = 0; i < many.size(); ++i) many[i] = {1, 100 + i, true};
+  more = {SamplerBindingRequest{1, 500, true}, SamplerBindingRequest{1, 501, true}};
+  assert(plan_sampler_bindings(more, many).exhausted == 2);
+  // The fetch constant's LOD bias is applied in the shader alone, so states
+  // differing only in it share a host sampler.
+  auto biased = constant;
+  biased.lod_bias = 16;
+  assert(sampler_state_key(biased) == sampler_state_key(constant));
   std::cout << "  [PASS] texture fetch filter overrides reach the sampler" << std::endl;
 }
 
@@ -539,10 +573,14 @@ void test_constant_buffer_abi() {
   // Vertex fetch constants: dword-aligned base with the type bits replaced
   // by that constant's endian mode, selects 0/1/2 in .x/.z/.w.
   assert(word(8832) == (0xABCDEF00u | 2u));
-  // .y: texture exp_adjust (-3, word 3 bits 13:18) in the low 16 bits and
-  // the fetch-constant LOD bias (word 4 = 0x56780003, bits 12:21 = 0x380 =
-  // -128/32 as a signed 10-bit value) in the high 16 bits.
-  assert(word(8836) == ((static_cast<std::uint32_t>(-128) << 16) | 0xFFFDu));
+  // .y: texture exp_adjust (-3, word 3 bits 13:18) in bits 0-5, the
+  // coordinate transforms of word 0's clamp modes (0xABCDEF03: X 3 mirror
+  // once to edge -> 3, Y 7 mirror once to border -> 3, Z 5 mirror once
+  // halfway -> 2) in bits 6-11, and the fetch-constant LOD bias (word 4 =
+  // 0x56780003, bits 12:21 = 0x380 = -128/32 as a signed 10-bit value) in
+  // the high 16 bits.
+  assert(word(8836) ==
+         ((static_cast<std::uint32_t>(-128) << 16) | ((3u | (3u << 2) | (2u << 4)) << 6) | 0x3Du));
   assert(word(8840) == (0x12340000u | 0u));
   assert(word(8844) == (0x56780000u | 1u));
   assert(word(xenon::gpu::kDrawStateOffset) == 3u);

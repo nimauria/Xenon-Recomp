@@ -141,6 +141,34 @@ JsonValue XenonSession::capability_report() const {
     gpu_section.set("unsupportedBlendStates",
                     static_cast<std::int64_t>(unsupported.unsupported_blend_states));
     gpu_section.set("unsupportedOperationsTotal", static_cast<std::int64_t>(unsupported.total()));
+    // The distinct configurations behind the occurrence counts above, and
+    // the occurrences of each kind past the bounded table.
+    JsonValue configurations = JsonValue::make_array();
+    for (const auto& entry : gpu_->unsupported_configurations()) {
+      JsonValue item = JsonValue::make_object();
+      item.set("kind", std::string(gpu::gpu_unsupported_kind_name(entry.kind)));
+      std::ostringstream key;
+      key << std::hex << "0x" << entry.key[0] << " 0x" << entry.key[1];
+      item.set("key", key.str());
+      item.set("description", entry.description);
+      item.set("count", static_cast<std::int64_t>(entry.count));
+      configurations.append(std::move(item));
+    }
+    gpu_section.set("unsupportedConfigurations", std::move(configurations));
+    std::uint64_t unlisted = 0;
+    for (std::size_t kind = 0; kind < gpu::kGpuUnsupportedKindCount; ++kind)
+      unlisted += gpu_->unlisted_unsupported_configurations(
+          static_cast<gpu::GpuUnsupportedKind>(kind));
+    gpu_section.set("unlistedUnsupportedConfigurationUses", static_cast<std::int64_t>(unlisted));
+    // Only what this host actually implements.
+    if (const auto features = gpu_->host_features(); features.known) {
+      JsonValue host = JsonValue::make_object();
+      host.set("independentFrontBackStencil", features.independent_front_back_stencil);
+      host.set("constantAlphaBlendFactor", features.constant_alpha_blend_factor);
+      host.set("samplerAnisotropy", features.sampler_anisotropy);
+      host.set("anisotropyWithPointMip", features.anisotropy_with_point_mip);
+      gpu_section.set("hostFeatures", std::move(host));
+    }
 
     const auto performance = gpu_->performance_counters();
     gpu_section.set("submissions", static_cast<std::int64_t>(performance.submissions));
@@ -151,6 +179,10 @@ JsonValue XenonSession::capability_report() const {
                     static_cast<std::int64_t>(performance.texture_cache_invalidations));
     gpu_section.set("textureSyncCaptures",
                     static_cast<std::int64_t>(performance.texture_sync_captures));
+    gpu_section.set("rectangleListExpansions",
+                    static_cast<std::int64_t>(performance.rectangle_list_expansions));
+    gpu_section.set("extraSamplerBindings",
+                    static_cast<std::int64_t>(performance.extra_sampler_bindings));
 
     report.set_section("gpu", std::move(gpu_section));
 

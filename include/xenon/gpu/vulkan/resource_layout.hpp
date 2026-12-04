@@ -47,7 +47,11 @@ class ResourceLayout {
   void reset() noexcept;
   [[nodiscard]] bool bind_guest_memory(VkBuffer buffer, VkDeviceSize size);
   [[nodiscard]] bool bind_texture(std::uint32_t slot, TextureDimension dimension,
-                                  VkImageView view, VkSampler sampler);
+                                  VkImageView view);
+  // The sampler of host slot `slot` (plan_sampler_bindings()). Every slot
+  // of the sampler array is written to a set once any holds a sampler, the
+  // translated shader indexing the array dynamically.
+  [[nodiscard]] bool bind_sampler(std::uint32_t slot, VkSampler sampler);
   // Where a recorded draw finds its bindings: the descriptor set to bind and
   // the dynamic offset of its constants in the frame's constant buffer.
   struct DrawBinding {
@@ -105,7 +109,6 @@ class ResourceLayout {
     bool valid{};
     TextureDimension dimension{TextureDimension::TwoDOrStacked};
     VkImageView view{VK_NULL_HANDLE};
-    VkSampler sampler{VK_NULL_HANDLE};
   };
 
   VkDevice device_{VK_NULL_HANDLE};
@@ -113,6 +116,7 @@ class ResourceLayout {
   VkPipelineLayout pipeline_layout_{VK_NULL_HANDLE};
   std::array<FrameBindings, kFrameCount> frames_{};
   std::array<TextureBinding, 32> texture_bindings_{};
+  std::array<VkSampler, 32> sampler_bindings_{};
   std::array<std::byte, static_cast<std::size_t>(kConstantBufferBytes)>
       constants_staging_{};
   ConstantsSlotCache constants_cache_{};

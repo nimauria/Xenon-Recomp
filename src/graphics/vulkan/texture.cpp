@@ -47,17 +47,11 @@ VkImageType image_type(TextureDimension dimension) {
          dimension == TextureDimension::ThreeD ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
 }
 
-VkSamplerAddressMode address_mode(std::uint8_t clamp, std::uint64_t& unsupported_counter) {
-  SamplerAddress address{};
-  if (!xenos_sampler_address(clamp, address)) {
-    ++unsupported_counter;
-    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-  }
-  switch (address) {
+VkSamplerAddressMode address_mode(std::uint8_t clamp) {
+  switch (xenos_axis_addressing(clamp).host) {
     case SamplerAddress::Wrap: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
     case SamplerAddress::Mirror: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
     case SamplerAddress::ClampToEdge: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    case SamplerAddress::MirrorOnceToEdge: return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
     case SamplerAddress::ClampToBorder: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
   }
   return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
@@ -74,11 +68,6 @@ VkComponentSwizzle component_swizzle(std::uint16_t swizzle,
     case 5: return VK_COMPONENT_SWIZZLE_ONE;
     default: return VK_COMPONENT_SWIZZLE_IDENTITY;
   }
-}
-
-float max_anisotropy(std::uint8_t filter) {
-  if (!filter) return 1.0f;
-  return float(std::min(16u, 1u << std::min(4u, std::uint32_t(filter - 1u))));
 }
 
 }  // namespace
@@ -120,24 +109,26 @@ VkFormat host_texture_format(TextureHostFormat format) noexcept {
 
 TextureImage::~TextureImage() { reset(); }
 
-VkSamplerCreateInfo describe_sampler(const TextureDescriptor& state, bool anisotropy_supported,
-                                     std::uint64_t& unsupported_counter) noexcept {
+VkSamplerCreateInfo describe_sampler(const TextureDescriptor& state,
+                                     bool anisotropy_supported) noexcept {
   const auto lod = xenos_sampler_lod_range(state.mip_filter, state.mip_min_level,
                                            state.mip_max_level);
   VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
   info.magFilter = state.mag_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
   info.minFilter = state.min_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
   info.mipmapMode = lod.linear_mips ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-  info.addressModeU = address_mode(state.clamps[0], unsupported_counter);
-  info.addressModeV = address_mode(state.clamps[1], unsupported_counter);
-  info.addressModeW = address_mode(state.clamps[2], unsupported_counter);
+  info.addressModeU = address_mode(state.clamps[0]);
+  info.addressModeV = address_mode(state.clamps[1]);
+  info.addressModeW = address_mode(state.clamps[2]);
   info.borderColor = xenos_border_is_white(state.border_color) ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
                                                                : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-  info.mipLodBias = float(state.lod_bias) / 32.0f;
+  // The fetch constant's LOD bias is applied in the shader (with the
+  // instruction's and the register LOD); a sampler bias would add it twice.
+  info.mipLodBias = 0.0f;
   info.minLod = lod.min_lod;
   info.maxLod = lod.max_lod;
   info.anisotropyEnable = state.aniso_filter && anisotropy_supported;
-  info.maxAnisotropy = info.anisotropyEnable ? max_anisotropy(state.aniso_filter) : 1.0f;
+  info.maxAnisotropy = info.anisotropyEnable ? float(xenos_max_anisotropy(state.aniso_filter)) : 1.0f;
   return info;
 }
 
@@ -171,11 +162,7 @@ void SamplerCache::reset() noexcept {
 }
 
 VkSampler SamplerCache::get(const TextureDescriptor& state) {
-  const auto lod_bias = static_cast<std::uint16_t>(state.lod_bias);
-  const Key key{state.mag_filter,    state.min_filter,      state.mip_filter,
-                state.aniso_filter,  state.clamps[0],       state.clamps[1],
-                state.clamps[2],     state.border_color,    std::uint8_t(lod_bias & 0xFFu),
-                std::uint8_t(lod_bias >> 8u), state.mip_min_level, state.mip_max_level};
+  const Key key = sampler_state_key(state);
   if (const auto found = samplers_.find(key); found != samplers_.end()) return found->second;
   if (!device_) {
     error_ = "Vulkan sampler cache is not initialized";
@@ -186,7 +173,7 @@ VkSampler SamplerCache::get(const TextureDescriptor& state) {
              " distinct Xenos sampling states)";
     return VK_NULL_HANDLE;
   }
-  const auto info = describe_sampler(state, anisotropy_, unsupported_);
+  const auto info = describe_sampler(state, anisotropy_);
   VkSampler sampler = VK_NULL_HANDLE;
   if (vkCreateSampler(device_, &info, nullptr, &sampler) != VK_SUCCESS) {
     error_ = "vkCreateSampler failed for Xenos sampling state";

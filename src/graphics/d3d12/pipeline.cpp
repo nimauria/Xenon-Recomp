@@ -1,4 +1,5 @@
 #include "xenon/gpu/d3d12/pipeline.hpp"
+#include "xenon/gpu/d3d12/resource_layout.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -60,19 +61,6 @@ struct GraphicsPipelineStream {
 #pragma warning(pop)
 #endif
 
-// The DEPTH_STENCIL2 subobject (independent front/back stencil masks) is only
-// understood by runtimes that report OPTIONS14
-// IndependentFrontAndBackStencilRefMaskSupported: Agility SDK 1.610+ or the
-// Windows 11 24H2 inbox runtime. Windows 10 and Server 2022 expose
-// ID3D12Device2 but reject a stream that contains it, so the stream path must
-// be gated on this capability rather than on the device interface.
-bool independent_stencil_masks_supported(ID3D12Device* device) {
-  D3D12_FEATURE_DATA_D3D12_OPTIONS14 options{};
-  return SUCCEEDED(device->CheckFeatureSupport(
-             D3D12_FEATURE_D3D12_OPTIONS14, &options, sizeof(options))) &&
-         options.IndependentFrontAndBackStencilRefMaskSupported;
-}
-
 std::string failure_text(const char* call, HRESULT result) {
   char code[16]{};
   std::snprintf(code, sizeof(code), "0x%08lX",
@@ -106,37 +94,6 @@ UINT sample_count(MsaaSamples samples) {
     case MsaaSamples::X4: return 4;
   }
   return 1;
-}
-
-D3D12_BLEND native_blend_factor(BlendFactor factor) {
-  switch (factor) {
-    case BlendFactor::Zero: return D3D12_BLEND_ZERO;
-    case BlendFactor::One: return D3D12_BLEND_ONE;
-    case BlendFactor::SrcColor: return D3D12_BLEND_SRC_COLOR;
-    case BlendFactor::InvSrcColor: return D3D12_BLEND_INV_SRC_COLOR;
-    case BlendFactor::SrcAlpha: return D3D12_BLEND_SRC_ALPHA;
-    case BlendFactor::InvSrcAlpha: return D3D12_BLEND_INV_SRC_ALPHA;
-    case BlendFactor::DestColor: return D3D12_BLEND_DEST_COLOR;
-    case BlendFactor::InvDestColor: return D3D12_BLEND_INV_DEST_COLOR;
-    case BlendFactor::DestAlpha: return D3D12_BLEND_DEST_ALPHA;
-    case BlendFactor::InvDestAlpha: return D3D12_BLEND_INV_DEST_ALPHA;
-    case BlendFactor::ConstantColor:
-    case BlendFactor::ConstantAlpha: return D3D12_BLEND_BLEND_FACTOR;
-    case BlendFactor::InvConstantColor:
-    case BlendFactor::InvConstantAlpha: return D3D12_BLEND_INV_BLEND_FACTOR;
-    case BlendFactor::SrcAlphaSaturate: return D3D12_BLEND_SRC_ALPHA_SAT;
-  }
-  return D3D12_BLEND_ONE;
-}
-
-D3D12_BLEND native_alpha_blend_factor(BlendFactor factor) {
-  switch (factor) {
-    case BlendFactor::SrcColor: return D3D12_BLEND_SRC_ALPHA;
-    case BlendFactor::InvSrcColor: return D3D12_BLEND_INV_SRC_ALPHA;
-    case BlendFactor::DestColor: return D3D12_BLEND_DEST_ALPHA;
-    case BlendFactor::InvDestColor: return D3D12_BLEND_INV_DEST_ALPHA;
-    default: return native_blend_factor(factor);
-  }
 }
 
 D3D12_BLEND_OP native_blend_operation(BlendOperation operation) {
@@ -189,6 +146,46 @@ void hash_stencil_face(PipelineNameHash& hash, const D3D12_DEPTH_STENCILOP_DESC1
 }
 
 }  // namespace
+
+D3D12_BLEND native_color_blend_factor(BlendFactor factor, bool alpha_factor_supported) noexcept {
+  switch (factor) {
+    case BlendFactor::Zero: return D3D12_BLEND_ZERO;
+    case BlendFactor::One: return D3D12_BLEND_ONE;
+    case BlendFactor::SrcColor: return D3D12_BLEND_SRC_COLOR;
+    case BlendFactor::InvSrcColor: return D3D12_BLEND_INV_SRC_COLOR;
+    case BlendFactor::SrcAlpha: return D3D12_BLEND_SRC_ALPHA;
+    case BlendFactor::InvSrcAlpha: return D3D12_BLEND_INV_SRC_ALPHA;
+    case BlendFactor::DestColor: return D3D12_BLEND_DEST_COLOR;
+    case BlendFactor::InvDestColor: return D3D12_BLEND_INV_DEST_COLOR;
+    case BlendFactor::DestAlpha: return D3D12_BLEND_DEST_ALPHA;
+    case BlendFactor::InvDestAlpha: return D3D12_BLEND_INV_DEST_ALPHA;
+    case BlendFactor::ConstantColor: return D3D12_BLEND_BLEND_FACTOR;
+    case BlendFactor::InvConstantColor: return D3D12_BLEND_INV_BLEND_FACTOR;
+    // BLEND_FACTOR reads the constant's RGB in the colour equation; its alpha
+    // takes ALPHA_FACTOR. Without it the backend broadcasts the constant's
+    // alpha into BLEND_FACTOR (shared_blend_factor_constant()).
+    case BlendFactor::ConstantAlpha:
+      return alpha_factor_supported ? D3D12_BLEND_ALPHA_FACTOR : D3D12_BLEND_BLEND_FACTOR;
+    case BlendFactor::InvConstantAlpha:
+      return alpha_factor_supported ? D3D12_BLEND_INV_ALPHA_FACTOR : D3D12_BLEND_INV_BLEND_FACTOR;
+    case BlendFactor::SrcAlphaSaturate: return D3D12_BLEND_SRC_ALPHA_SAT;
+  }
+  return D3D12_BLEND_ONE;
+}
+
+D3D12_BLEND native_alpha_blend_factor(BlendFactor factor) noexcept {
+  switch (factor) {
+    case BlendFactor::SrcColor: return D3D12_BLEND_SRC_ALPHA;
+    case BlendFactor::InvSrcColor: return D3D12_BLEND_INV_SRC_ALPHA;
+    case BlendFactor::DestColor: return D3D12_BLEND_DEST_ALPHA;
+    case BlendFactor::InvDestColor: return D3D12_BLEND_INV_DEST_ALPHA;
+    // The alpha equation reads the constant's alpha for both guest constant
+    // factors, which the always-available BLEND_FACTOR gives.
+    case BlendFactor::ConstantAlpha: return D3D12_BLEND_BLEND_FACTOR;
+    case BlendFactor::InvConstantAlpha: return D3D12_BLEND_INV_BLEND_FACTOR;
+    default: return native_color_blend_factor(factor, false);
+  }
+}
 
 bool GraphicsPipeline::initialize(ID3D12Device* device,
                                   ID3D12RootSignature* root_signature,
@@ -248,12 +245,15 @@ bool GraphicsPipeline::initialize(ID3D12Device* device,
   desc.PS = {pixel_shader.binary.data(), pixel_shader.binary.size()};
   if (geometry_shader)
     desc.GS = {geometry_shader->binary.data(), geometry_shader->binary.size()};
+  const auto features = query_host_features(device);
   desc.BlendState.IndependentBlendEnable = TRUE;
   for (std::size_t i = 0; i < color_formats.size(); ++i) {
     auto& target = desc.BlendState.RenderTarget[i];
     target.BlendEnable = blend_states[i].enabled;
-    target.SrcBlend = native_blend_factor(blend_states[i].color_source);
-    target.DestBlend = native_blend_factor(blend_states[i].color_destination);
+    target.SrcBlend =
+        native_color_blend_factor(blend_states[i].color_source, features.alpha_blend_factor);
+    target.DestBlend =
+        native_color_blend_factor(blend_states[i].color_destination, features.alpha_blend_factor);
     target.BlendOp = native_blend_operation(blend_states[i].color_operation);
     target.SrcBlendAlpha = native_alpha_blend_factor(blend_states[i].alpha_source);
     target.DestBlendAlpha = native_alpha_blend_factor(blend_states[i].alpha_destination);
@@ -328,7 +328,12 @@ bool GraphicsPipeline::initialize(ID3D12Device* device,
     name_hash.add(desc.SampleDesc);
   }
   Microsoft::WRL::ComPtr<ID3D12Device2> device2;
-  if (independent_stencil_masks_supported(device) &&
+  // The DEPTH_STENCIL2 subobject (independent front/back stencil masks) is
+  // only understood by runtimes that report OPTIONS14
+  // IndependentFrontAndBackStencilRefMaskSupported: Agility SDK 1.610+ or the
+  // Windows 11 24H2 inbox runtime. Windows 10 and Server 2022 expose
+  // ID3D12Device2 but reject a stream that contains it.
+  if (features.independent_front_back_stencil &&
       SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&device2)))) {
     GraphicsPipelineStream stream{};
     stream.root.value = root_signature;

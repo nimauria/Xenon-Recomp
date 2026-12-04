@@ -16,7 +16,6 @@
 //     static Format color_format(const RenderTargetImage* target);
 //     static Format native_color_format(ColorRenderTargetFormat format);
 //     static constexpr bool kEmulatesFrontAndBackCull = ...;
-//     static constexpr bool kSharedBlendFactorConstant = ...;  // one RGBA blend-factor constant
 //     static constexpr bool kSupportsDirectColorTransfer = ...;
 //     static constexpr bool kSupportsDirectDepthTransfer = ...;
 //     // Impl::load_canonical_color/depth() exist (canonical EDRAM loads on
@@ -75,6 +74,7 @@
 #include "xenon/gpu/primitive_processor.hpp"
 #include "xenon/gpu/index_cache.hpp"
 #include "xenon/gpu/guest_memory_segments.hpp"
+#include "xenon/gpu/sampler_state.hpp"
 #include "xenon/gpu/resident_range_allocator.hpp"
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/gpu/gpu_resolve.hpp"
@@ -152,6 +152,9 @@ class BackendCore {
   //   bool bind_guest_memory();                  // mirror -> descriptor layout
   //   std::uint64_t pipeline_cache_misses() const;
   //   void add_backend_unsupported_counters(GpuUnsupportedCounters&) const;
+  //   bool bind_sampler(std::uint32_t host_slot, const TextureDescriptor& state);
+  //   HostSamplerFeatures host_sampler_features() const;
+  //   GpuHostFeatures host_features() const;
 
   // Everything a backend needs to record one draw. Built after the pipeline
   // is resolved; references stay valid for the record_draw() call only.
@@ -290,9 +293,9 @@ class BackendCore {
   // from other threads).
   std::atomic<std::uint64_t> pipeline_cache_hits{};
   std::unordered_map<std::uint64_t, std::vector<std::uint8_t>> shader_textures{};
-  // Per shader, the filters each fetch constant it samples is fetched with
-  // (ShaderReflection::texture_filter_overrides).
-  std::unordered_map<std::uint64_t, std::vector<TextureFilterOverride>> shader_texture_filters{};
+  // Per shader, its sampler bindings (ShaderReflection::sampler_bindings):
+  // each distinct fetch constant and filters its sampling fetches use.
+  std::unordered_map<std::uint64_t, std::vector<TextureFilterOverride>> shader_sampler_bindings{};
   // Program hashes consume_shader_load() has handled (lowered and compiled,
   // or found unlowerable); a repeated load of one is a no-op.
   std::unordered_set<std::uint64_t> handled_shader_loads{};
@@ -356,6 +359,10 @@ class BackendCore {
   // doc comment. Incremented at the point each category is actually
   // detected, never inferred after the fact from error strings.
   GpuUnsupportedCounters unsupported{};
+  // Each distinct configuration behind the occurrence counters in
+  // `unsupported` (sampler, fallback shader, blend, depth/stencil), with its
+  // count: one run shows exactly what is missing.
+  GpuUnsupportedCensus unsupported_census{};
   // Part 9 - see GpuShaderCoverage's doc comment. Only the primary
   // ir::ShaderLoad path counts as a "discovered" shader (decoded_shaders
   // already keys on that); the float20-depth/writable-guest-memory variant
@@ -2749,6 +2756,12 @@ class BackendCore {
   const Derived& self() const { return static_cast<const Derived&>(*this); }
   void consume_resolve(const DrawResourceState& state);
   void consume_draw(const ir::DrawPacket* draw, const DrawResourceState& state);
+  // Gives each of the draw's sampler bindings (ShaderReflection::
+  // sampler_bindings) a host sampler slot, binds the samplers and writes the
+  // binding-to-slot table into the draw's constants. False on failure.
+  bool bind_draw_samplers(const ir::DrawPacket& draw, const DrawResourceState& state,
+                          const std::array<std::optional<TextureDescriptor>, 32>& slot_states,
+                          std::span<std::byte> constants);
   void consume_shader_load(const ir::ShaderLoad* load);
 };
 

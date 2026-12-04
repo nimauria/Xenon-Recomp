@@ -184,10 +184,14 @@ incrementing the shared counters at the exact point each category is detected
   `unsupported_format()` signal exactly when `host_texture_format()` returns
   Unknown/Undefined; the texture-bind path in `consume()` increments the
   counter when set.
-- **`unsupportedSamplerBehaviors`** — both backends' `address_mode()`
-  increments a counter on the `default:` case where a guest clamp value
-  outside Xenos's real 0-3 range previously mapped silently to
-  `BORDER`/`CLAMP_TO_BORDER`.
+- **`unsupportedSamplerBehaviors`** — per draw and host sampler slot whose
+  state has no exact host mapping (`sampler_limitations()`): a YCbCr border
+  colour where the border is read (hardware value not established),
+  anisotropy the device lacks (or lacks with point mips), more distinct
+  sampler states than the 32 host slots, and stacked textures of more than
+  one layer (no layer selection yet). The eight clamp modes are exact: the
+  shader applies the coordinate transforms of the halfway and mirror-once
+  modes.
 - **`unhandledResolveModes`** — incremented alongside the existing distinct
   `error()` string for an unsupported Xenos copy command or unsupported MSAA
   sample-set selection during resolve.
@@ -195,13 +199,22 @@ incrementing the shared counters at the exact point each category is detected
   rejection when `acquire_color_ownership()`/`acquire_depth_ownership()`'s
   `EdramOwnershipTracker::commit()` call returns false for a stale ownership
   plan.
-- **`fallbackShaderUses`** — incremented on every draw that actually uses the
-  host-only RectangleList geometry-shader fallback, not only on that
-  fallback's rare compile failure.
-- **`unhandledDepthStencilPaths`** — tracked for completeness/future-proofing;
-  Xenos depth/stencil format space is currently closed (`D24S8`/`D24FS8` only,
-  both fully handled), so nothing increments this field today. This is an
-  honest zero, not a wired-up placeholder.
+- **`fallbackShaderUses`** — draws that ran a host substitute instead of the
+  title's vertex or pixel shader. No production path does that today:
+  translation and pipeline failures fail the draw (`failed_draws`).
+  RectangleList draws, whose fourth corner a host geometry shader makes while
+  the title's shaders still run, are counted as `rectangleListExpansions`.
+- **`unsupportedBlendStates`** — draws blending with CONSTANT_COLOR and
+  CONSTANT_ALPHA together on a D3D12 device without `ALPHA_FACTOR`
+  (`OPTIONS13`).
+- **`unhandledDepthStencilPaths`** — separate front/back stencil references or
+  masks on a D3D12 device without `OPTIONS14`. Differing references use the
+  front's; differing masks fail the draw.
+- **`unsupportedConfigurations`** — every distinct configuration behind the
+  sampler, blend and depth/stencil counts with its own occurrence count (at
+  most 128; further ones are totalled in
+  `unlistedUnsupportedConfigurationUses`). The stop report prints the same
+  list. `hostFeatures` records the optional device features found.
 - **`failedResourceBarriers`** — also currently always zero:
   `ResourceBarrierPlanner`'s `request()`/`alias()`/`memory_dependency()` only
   return `false` for genuine no-ops (null resource, `before == usage`, a
