@@ -951,5 +951,6 @@ const DeviceProperties& Backend::device_properties() const noexcept {
   return impl_->context.properties();
 }
 const std::string& Backend::error() const noexcept { return impl_->error; }
+ID3D12Device* Backend::native_device() const noexcept { return impl_->context.device(); }
 
 }  // namespace xenon::gpu::d3d12

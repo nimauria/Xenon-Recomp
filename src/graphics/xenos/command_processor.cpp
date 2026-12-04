@@ -287,6 +287,8 @@ void CommandProcessor::reset() {
   registers_.reset();
   last_wait_stall_ = {};
   wait_park_recorded_ = false;
+  overdue_wait_reported_ = false;
+  resume_waits();
   stream_.clear();
   stats_ = {};
   active_vertex_shader_ = {};
@@ -893,20 +895,6 @@ void CommandProcessor::execute_wait_reg_mem(
   // the request does not clear, or on a value the title never produced), the
   // wait is NOT reported as satisfied: it falls through to the ordinary poll /
   // park path below, so an unsatisfiable wait is as visible as on any register.
-  const auto note_wait_resumed = [&](std::uint32_t value) {
-    if (wait_park_recorded_ && last_wait_stall_.memory == memory_source &&
-        last_wait_stall_.address == payload[1]) {
-      record_gpu_wait_event(logging::events::EventKind::GpuWaitResumed, payload[1], value);
-      wait_park_recorded_ = false;
-      const auto parked = static_cast<std::uint64_t>(
-          std::chrono::duration_cast<std::chrono::nanoseconds>(
-              std::chrono::steady_clock::now() - park_started_)
-              .count());
-      ++stats_.parks_resumed;
-      stats_.parked_ns += parked;
-      stats_.longest_park_ns = (std::max)(stats_.longest_park_ns, parked);
-    }
-  };
   if (coherency_poll) {
     const std::uint32_t status = registers_.read(kCoherStatusHostRegister);
     if ((status & kCoherStatusPending) != 0u) {
@@ -916,20 +904,25 @@ void CommandProcessor::execute_wait_reg_mem(
     }
     const std::uint32_t completed = registers_.read(kCoherStatusHostRegister);
     ++stats_.wait_reg_mem_polls;
-    if (wait_condition_matches(wait_info, completed, payload[2], payload[3])) {
-      note_wait_resumed(completed);
+    if (!waits_cancelled() &&
+        wait_condition_matches(wait_info, completed, payload[2], payload[3])) {
+      note_wait_resumed(false, payload[1], completed);
       return;
     }
   }
   std::uint32_t last_value = 0u;
-  for (std::uint32_t poll = 0; poll < (stall_on_unsatisfied_wait_ ? kStallableWaitPollIterations : kMaximumWaitPollIterations); ++poll) {
+  const auto limit = wait_poll_limit();
+  for (std::uint32_t poll = 0; poll < limit; ++poll) {
+    // Cancelled (shutdown, a GPU that can no longer execute): never reported
+    // satisfied, never spun on.
+    if (waits_cancelled()) break;
     const std::uint32_t value =
         memory_source ? read_physical_dword(payload[1])
                       : registers_.read(payload[1]);
     last_value = value;
     ++stats_.wait_reg_mem_polls;
     if (wait_condition_matches(wait_info, value, payload[2], payload[3])) {
-      note_wait_resumed(value);
+      note_wait_resumed(memory_source, payload[1], value);
       sync_point();
       return;
     }
@@ -940,9 +933,32 @@ void CommandProcessor::execute_wait_reg_mem(
     // not deadlock the host process forever.
     if ((poll & 0x3Fu) == 0x3Fu) std::this_thread::yield();
   }
+  park_or_fail_wait("PM4_WAIT_REG_MEM", memory_source, payload[1], wait_info, payload[2],
+                    payload[3], last_value);
+}
+
+void CommandProcessor::note_wait_resumed(bool memory, std::uint32_t address,
+                                         std::uint32_t value) {
+  if (!wait_park_recorded_ || last_wait_stall_.memory != memory ||
+      last_wait_stall_.address != address)
+    return;
+  record_gpu_wait_event(logging::events::EventKind::GpuWaitResumed, address, value);
+  wait_park_recorded_ = false;
+  const auto parked = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
+                                                           park_started_)
+          .count());
+  ++stats_.parks_resumed;
+  stats_.parked_ns += parked;
+  stats_.longest_park_ns = (std::max)(stats_.longest_park_ns, parked);
+}
+
+void CommandProcessor::park_or_fail_wait(const char* packet, bool memory, std::uint32_t address,
+                                         std::uint32_t wait_info, std::uint32_t reference,
+                                         std::uint32_t mask, std::uint32_t last_value) {
+  const bool cancelled = waits_cancelled();
   if (stall_on_unsatisfied_wait_) {
-    const WaitStallInfo stall{true,       memory_source, payload[1], wait_info,
-                              payload[2], payload[3],    last_value};
+    const WaitStallInfo stall{true, memory, address, wait_info, reference, mask, last_value};
     // Record the park once per fence, not on every retried drain of it.
     const bool same_fence = wait_park_recorded_ && last_wait_stall_.memory == stall.memory &&
                             last_wait_stall_.address == stall.address &&
@@ -954,18 +970,19 @@ void CommandProcessor::execute_wait_reg_mem(
                             stall.reference);
       wait_park_recorded_ = true;
       park_started_ = std::chrono::steady_clock::now();
+      overdue_wait_reported_ = false;
     }
     last_wait_stall_ = stall;
     throw WaitStalled{};
   }
   // Say exactly what never became true: a title stuck here is waiting on hardware
   // state (or a memory location) that nothing in the host model ever updates.
-  char detail[160];
+  char detail[224];
   std::snprintf(detail, sizeof(detail),
-                "PM4_WAIT_REG_MEM exceeded host safety poll limit (%s 0x%08X, wait_info=0x%X, "
-                "reference=0x%08X, mask=0x%08X, last value=0x%08X)",
-                memory_source ? "memory" : "register", payload[1], wait_info, payload[2],
-                payload[3], last_value);
+                "%s %s (%s 0x%08X, wait_info=0x%X, reference=0x%08X, mask=0x%08X, last value=0x%08X)",
+                packet, cancelled ? "cancelled (shutdown or GPU fault)" : "exceeded host safety poll limit",
+                memory ? "memory" : "register", address, wait_info, reference, mask, last_value);
+  if (cancelled) throw WaitCancelled(detail);
   throw std::runtime_error(detail);
 }
 
@@ -987,18 +1004,24 @@ void CommandProcessor::execute_wait_register(
   }
 
   ++stats_.wait_register_packets;
-  for (std::uint32_t poll = 0; poll < (stall_on_unsatisfied_wait_ ? kStallableWaitPollIterations : kMaximumWaitPollIterations); ++poll) {
-    const std::uint32_t value = registers_.read(register_index) & payload[2];
+  // As WAIT_REG_MEM functions: EQ is "==" (3), GTE ">=" (5), on the masked value.
+  const std::uint32_t wait_info = greater_or_equal ? 0x5u : 0x3u;
+  std::uint32_t last_value = 0u;
+  const auto limit = wait_poll_limit();
+  for (std::uint32_t poll = 0; poll < limit; ++poll) {
+    if (waits_cancelled()) break;
+    const std::uint32_t value = registers_.read(register_index);
+    last_value = value;
     ++stats_.wait_register_polls;
-    if (greater_or_equal ? value >= payload[1] : value == payload[1]) {
+    if (wait_condition_matches(wait_info, value, payload[1], payload[2])) {
+      note_wait_resumed(false, register_index, value);
       sync_point();
       return;
     }
     if ((poll & 0x3Fu) == 0x3Fu) std::this_thread::yield();
   }
-  if (stall_on_unsatisfied_wait_) throw WaitStalled{};
-  throw std::runtime_error(
-      "PM4_WAIT_REG_EQ/GTE exceeded host safety poll limit");
+  park_or_fail_wait(greater_or_equal ? "PM4_WAIT_REG_GTE" : "PM4_WAIT_REG_EQ", false,
+                    register_index, wait_info, payload[1], payload[2], last_value);
 }
 
 void CommandProcessor::execute_load_alu_constant(

@@ -1,7 +1,9 @@
 #include "xenon/gpu/d3d12/command_queue.hpp"
 
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "xenon/gpu/perf_stats.hpp"
 #include "xenon/logging/activity_trace.hpp"
@@ -114,7 +116,7 @@ void CommandQueue::collect_timestamps() {
   // Frames in submission order, oldest first.
   for (std::uint32_t i = 0; i < kFrameCount; ++i) {
     auto& frame = frames_[(next_frame_ + i) % kFrameCount];
-    if (frame.timestamps_pending && fence_ && fence_->GetCompletedValue() >= frame.fence_value)
+    if (frame.timestamps_pending && fence_ && read_completed() >= frame.fence_value)
       read_timestamps(frame);
   }
 }
@@ -141,6 +143,47 @@ void CommandQueue::reset() noexcept {
   current_frame_ = UINT32_MAX;
   next_fence_value_ = 1;
   last_submitted_value_ = 0;
+  observed_completed_.store(0u, std::memory_order_relaxed);
+  removed_reason_.store(0, std::memory_order_relaxed);
+  lost_cause_.store(nullptr, std::memory_order_relaxed);
+  lost_.store(false, std::memory_order_release);
+}
+
+std::uint64_t CommandQueue::read_completed() const noexcept {
+  if (!fence_) return 0;
+  const auto value = fence_->GetCompletedValue();
+  // Xenon never signals UINT64_MAX: a fence reads it only once its device is
+  // removed, and then no work after the last observed value has completed.
+  if (value == UINT64_MAX) {
+    removed_reason_.store(static_cast<long>(device_ ? device_->GetDeviceRemovedReason() : E_FAIL),
+                          std::memory_order_relaxed);
+    mark_lost("the D3D12 device was removed");
+    return observed_completed_.load(std::memory_order_acquire);
+  }
+  auto seen = observed_completed_.load(std::memory_order_relaxed);
+  while (value > seen &&
+         !observed_completed_.compare_exchange_weak(seen, value, std::memory_order_acq_rel)) {
+  }
+  return value;
+}
+
+void CommandQueue::mark_lost(const char* why) const noexcept {
+  const char* expected = nullptr;
+  lost_cause_.compare_exchange_strong(expected, why, std::memory_order_acq_rel);
+  lost_.store(true, std::memory_order_release);
+}
+
+std::string CommandQueue::lost_reason() const {
+  const char* cause = lost_cause_.load(std::memory_order_acquire);
+  std::string text = cause ? cause : "the D3D12 queue failed";
+  if (const auto reason = removed_reason_.load(std::memory_order_relaxed); reason != 0) {
+    char hex[32];
+    std::snprintf(hex, sizeof(hex), " (0x%08lX)", static_cast<unsigned long>(reason));
+    text += hex;
+  }
+  return text + "; GPU work after fence value " +
+         std::to_string(observed_completed_.load(std::memory_order_acquire)) +
+         " will never complete";
 }
 
 bool CommandQueue::set_recording_threads(unsigned threads) {
@@ -155,35 +198,58 @@ bool CommandQueue::wait_for_value(std::uint64_t value) {
     error_ = "D3D12 fence wait requested on an uninitialized queue";
     return false;
   }
-  if (fence_->GetCompletedValue() >= value) return true;
+  if (read_completed() >= value) return true;
+  // A lost queue never reaches the value: report it rather than wait (or,
+  // with a removed device, read buffers the GPU never wrote).
+  if (lost()) {
+    error_ = lost_reason();
+    return false;
+  }
+  // A value no submission carries is never signalled; an infinite wait for
+  // it would hang the caller.
+  if (value > last_submitted_value_) {
+    error_ = "D3D12 fence wait for value " + std::to_string(value) +
+             " that was never submitted (last submitted " +
+             std::to_string(last_submitted_value_) + ")";
+    return false;
+  }
   // Activity trace: how long the CPU waits on the GPU, and how far behind it
   // is (value - completed).
   static const auto activity_key = xenon::logging::intern_activity(
       {"gpu", "fence wait", {"value", "completed", "submitted", ""}, false});
   xenon::logging::ActivityScope activity(
-      activity_key, {value, fence_->GetCompletedValue(), last_submitted_value_, 0u});
+      activity_key, {value, read_completed(), last_submitted_value_, 0u});
   const xenon::gpu::perf::ScopedTime wait_time(xenon::gpu::perf::Counter::FenceWaitNs, xenon::gpu::perf::Counter::FenceWaits);
+  // Device removal signals every fence (to UINT64_MAX), so this wait ends.
   if (FAILED(fence_->SetEventOnCompletion(value, static_cast<HANDLE>(event_))) ||
       WaitForSingleObject(static_cast<HANDLE>(event_), INFINITE) !=
           WAIT_OBJECT_0) {
     error_ = "failed waiting for D3D12 fence";
     return false;
   }
+  if (read_completed() < value) {
+    error_ = lost() ? lost_reason() : std::string("D3D12 fence wait ended before its value");
+    return false;
+  }
   return true;
 }
 
-bool CommandQueue::wait_completed_concurrent(std::uint64_t value,
-                                             std::uint32_t timeout_ms) const noexcept {
-  if (!value) return true;
-  if (!fence_ || !concurrent_event_) return false;
+GpuCompletion CommandQueue::wait_completed_concurrent(std::uint64_t value,
+                                                      std::uint32_t timeout_ms) const noexcept {
+  if (!value) return GpuCompletion::Complete;
+  if (!fence_ || !concurrent_event_) return GpuCompletion::Failed;
   // ID3D12Fence is free-threaded; the event is this waiter's own.
-  if (fence_->GetCompletedValue() >= value) return true;
-  if (FAILED(fence_->SetEventOnCompletion(value, static_cast<HANDLE>(concurrent_event_))))
-    return false;
-  // A timed-out registration may still signal later; the auto-reset event
-  // then only wakes a later wait early, which rechecks the value.
-  (void)WaitForSingleObject(static_cast<HANDLE>(concurrent_event_), timeout_ms);
-  return fence_->GetCompletedValue() >= value;
+  if (read_completed() >= value) return GpuCompletion::Complete;
+  if (lost()) return GpuCompletion::Failed;
+  if (SUCCEEDED(fence_->SetEventOnCompletion(value, static_cast<HANDLE>(concurrent_event_)))) {
+    // A timed-out registration may still signal later; the auto-reset event
+    // then only wakes a later wait early, which rechecks the value.
+    (void)WaitForSingleObject(static_cast<HANDLE>(concurrent_event_), timeout_ms);
+  } else {
+    Sleep(timeout_ms);
+  }
+  if (read_completed() >= value) return GpuCompletion::Complete;
+  return lost() ? GpuCompletion::Failed : GpuCompletion::Pending;
 }
 
 ID3D12GraphicsCommandList* CommandQueue::acquire_list(FrameContext& frame) {
@@ -366,7 +432,10 @@ bool CommandQueue::flush() {
   queue_->ExecuteCommandLists(static_cast<UINT>(frame.segments.size()), frame.segments.data());
   const auto value = next_fence_value_++;
   if (FAILED(queue_->Signal(fence_.Get(), value))) {
-    error_ = "failed to signal D3D12 fence";
+    // The value is never signalled: nothing waiting for it may wait on.
+    mark_lost("a D3D12 queue fence signal failed");
+    (void)read_completed();
+    error_ = lost_reason();
     return false;
   }
   frame.fence_value = value;
@@ -381,13 +450,20 @@ bool CommandQueue::flush() {
 
 bool CommandQueue::execute(
     const std::function<void(ID3D12GraphicsCommandList*)>& record) {
+  std::uint64_t value = 0;
+  return submit(record, value) && wait_for_value(value);
+}
+
+bool CommandQueue::submit(const std::function<void(ID3D12GraphicsCommandList*)>& record,
+                          std::uint64_t& value) {
   if (!flush() || !begin_batch()) return false;
   auto* list = open_primary();
   if (!list) return false;
   record(list);
   frames_[current_frame_].command_count = 1;
   if (!flush()) return false;
-  return wait_for_value(last_submitted_value_);
+  value = last_submitted_value_;
+  return true;
 }
 
 bool CommandQueue::wait_idle() {
@@ -400,7 +476,10 @@ bool CommandQueue::wait_idle() {
   // A new signal covers everything queued so far.
   const auto value = next_fence_value_++;
   if (FAILED(queue_->Signal(fence_.Get(), value))) {
-    error_ = "failed to signal D3D12 fence";
+    // The value is never signalled: nothing waiting for it may wait on.
+    mark_lost("a D3D12 queue fence signal failed");
+    (void)read_completed();
+    error_ = lost_reason();
     return false;
   }
   last_submitted_value_ = value;
@@ -408,7 +487,7 @@ bool CommandQueue::wait_idle() {
 }
 
 std::uint64_t CommandQueue::completed_value() const noexcept {
-  return fence_ ? fence_->GetCompletedValue() : 0;
+  return read_completed();
 }
 
 }  // namespace xenon::gpu::d3d12

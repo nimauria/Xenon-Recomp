@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "xenon/gpu/gpu_completion.hpp"
 #include "xenon/memory/address_space.hpp"
 #include "xenon/memory/gpu_coherency.hpp"
 
@@ -33,10 +34,16 @@ namespace xenon::gpu {
 // short physical-write window, exactly as the GPU thread did before.
 class ReadbackPublisher {
  public:
-  // Returns true once the GPU has completed `value`; may return false after
-  // roughly `timeout_ms` when it has not (the value may not be submitted yet).
-  // Must be callable from the publisher's thread.
-  using CompletionWait = std::function<bool(std::uint64_t value, std::uint32_t timeout_ms)>;
+  // Complete once the GPU has completed `value`; Pending after roughly
+  // `timeout_ms` when it has not (the value may not be submitted yet); Failed
+  // when it never will (device lost, submission failed). Must be callable
+  // from the publisher's thread.
+  //
+  // Failed fails the publisher (error()): no queued readback is written -
+  // its buffer region holds whatever it held before, never the GPU's bytes -
+  // and every wait_published()/wait_all() returns false instead of blocking.
+  using CompletionWait =
+      std::function<GpuCompletion(std::uint64_t value, std::uint32_t timeout_ms)>;
 
   ReadbackPublisher() = default;
   ~ReadbackPublisher() { stop(); }
@@ -55,6 +62,7 @@ class ReadbackPublisher {
 
   // Queues the readback of `range`, at `offset` in the readback buffer, which
   // the GPU has finished once it completes `value`. Values are nondecreasing.
+  // A failed publisher drops it at once (it is never written).
   void push(const memory::GpuReadbackRange& range, std::uint64_t offset, std::uint64_t value);
 
   // Every queued readback whose GPU value is <= the result is in guest memory

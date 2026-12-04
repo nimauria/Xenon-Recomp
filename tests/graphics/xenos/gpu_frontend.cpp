@@ -1900,6 +1900,107 @@ void test_ring_wait_stall_resumes(AddressSpace& memory, CommandProcessor& cp,
   assert(regs.read(0x342) == 0xBBBB0001u && regs.read(0x343) == 0xBBBB0002u);
 }
 
+// Cancelled waits (shutdown, a GPU that can no longer execute) are never
+// reported satisfied and never spun on: at ring level the drain stays parked
+// even when the condition holds, and a directly executed wait fails as
+// cancelled. resume_waits() lets the same packets complete.
+void test_cancelled_waits_are_never_satisfied(AddressSpace& memory, CommandProcessor& cp,
+                                              RegisterFile& regs) {
+  constexpr std::uint32_t ring = 0x01006900;
+  constexpr std::uint32_t capacity = 16;
+  constexpr std::uint32_t poll_memory = 0x01213200;
+  constexpr std::uint32_t poll_register = 0x344;
+  const auto swapped = poll_memory | static_cast<std::uint32_t>(Endian::Swap8In32);
+  store_be32(memory, poll_memory, 7u);
+  regs.write(poll_register, 7u);
+  const std::vector<std::vector<std::uint32_t>> waits = {
+      {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u, swapped, 7u, 0xFFFFFFFFu, 0u},
+      {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x03u, poll_register, 7u, 0xFFFFFFFFu, 0u},
+      {make_packet_type3(Type3Opcode::WaitRegEq, 4), poll_register, 7u, 0xFFFFFFFFu, 0u},
+      {make_packet_type3(Type3Opcode::WaitRegGte, 4), poll_register, 7u, 0xFFFFFFFFu, 0u}};
+  for (const auto& wait : waits) {
+    std::vector<std::uint32_t> words = wait;
+    words.insert(words.end(), {make_packet_type1(0x346, 0x347), 0xFEED0001u, 0xFEED0002u});
+    const auto count = static_cast<std::uint32_t>(words.size());
+    write_words(memory, ring, words);
+    regs.write(0x346, 0u);
+
+    cp.cancel_waits();
+    assert(cp.waits_cancelled());
+    const auto satisfied_before = cp.statistics().parks_resumed;
+    assert(cp.execute_ring(ring, capacity, 0, count) == 0u);
+    assert(cp.execute_ring(ring, capacity, 0, count) == 0u);
+    assert(cp.parked_on_wait() && regs.read(0x346) == 0u);
+    assert(cp.statistics().parks_resumed == satisfied_before);
+    bool cancelled = false;
+    try {
+      cp.execute_buffer(ring, count);
+    } catch (const CommandProcessor::WaitCancelled&) {
+      cancelled = true;
+    }
+    assert(cancelled && regs.read(0x346) == 0u);
+
+    cp.resume_waits();
+    assert(cp.execute_ring(ring, capacity, 0, count) == count);
+    assert(!cp.parked_on_wait() && regs.read(0x346) == 0xFEED0001u);
+  }
+
+  // A cancel from another thread ends a wait that is polling.
+  store_be32(memory, poll_memory, 0u);
+  write_words(memory, ring, waits.front());
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    cp.cancel_waits();
+  });
+  bool cancelled = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (!cancelled && std::chrono::steady_clock::now() < deadline) {
+    try {
+      cp.execute_buffer(ring, static_cast<std::uint32_t>(waits.front().size()));
+      assert(false && "the polled value is never written");
+    } catch (const CommandProcessor::WaitCancelled&) {
+      cancelled = true;
+    } catch (const std::runtime_error&) {
+      // The poll reached its safety limit before the cancel arrived.
+    }
+  }
+  canceller.join();
+  assert(cancelled);
+  cp.resume_waits();
+}
+
+// A park that lasts is reported once while it is still parked, so a hung title
+// is named before anyone stops it.
+void test_overdue_wait_is_reported_once_per_park(AddressSpace& memory, CommandProcessor& cp) {
+  using namespace std::chrono_literals;
+  constexpr std::uint32_t ring = 0x01006A00;
+  constexpr std::uint32_t capacity = 16;
+  constexpr std::uint32_t poll_memory = 0x01213300;
+  const auto swapped = poll_memory | static_cast<std::uint32_t>(Endian::Swap8In32);
+  const auto write_wait = [&](std::uint32_t reference) {
+    write_words(memory, ring,
+                {make_packet_type3(Type3Opcode::WaitRegMem, 5), 0x13u, swapped, reference,
+                 0xFFFFFFFFu, 0u});
+  };
+  store_be32(memory, poll_memory, 0u);
+  assert(!cp.take_overdue_wait(std::chrono::steady_clock::now() + 1h, 5s));
+  for (const std::uint32_t reference : {1u, 2u}) {
+    write_wait(reference);
+    assert(cp.execute_ring(ring, capacity, 0, 6) == 0u);
+    const auto now = std::chrono::steady_clock::now();
+    assert(!cp.take_overdue_wait(now, 5s) && "not yet overdue");
+    const auto overdue = cp.take_overdue_wait(now + 6s, 5s);
+    assert(overdue && overdue->memory && overdue->address == swapped &&
+           overdue->reference == reference && overdue->last_value == reference - 1u);
+    assert(!cp.take_overdue_wait(now + 60s, 5s) && "once per park");
+    assert(cp.execute_ring(ring, capacity, 0, 6) == 0u);
+    assert(!cp.take_overdue_wait(now + 60s, 5s) && "a retried drain is the same park");
+    store_be32(memory, poll_memory, reference);
+    assert(cp.execute_ring(ring, capacity, 0, 6) == 6u);
+    assert(!cp.take_overdue_wait(now + 60s, 5s) && "nothing is parked");
+  }
+}
+
 // Regression (Ace Combat 6 rendered nothing): before its first draw the title queues
 // a host-memory coherency request by writing COHER_STATUS_HOST (0x0A31) and then
 // WAIT_REG_MEMs for the pending bit (0x80000000) to read 0. The command processor
@@ -2894,6 +2995,8 @@ int main() {
   test_pipelined_drains_publish_after_their_work();
   test_ring_waits_for_a_packet_past_the_write_pointer(memory, cp, regs);
   test_ring_wait_stall_resumes(memory, cp, regs);
+  test_cancelled_waits_are_never_satisfied(memory, cp, regs);
+  test_overdue_wait_is_reported_once_per_park(memory, cp);
   test_coher_status_host_wait_completes(memory, cp, regs);
   test_coher_status_host_wait_evaluates_condition(memory, cp, regs);
   test_scratch_register_writeback_satisfies_memory_wait(memory, cp, regs);

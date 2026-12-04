@@ -21,13 +21,16 @@ namespace {
 // it waits on an ID3D12Fence or a Vulkan timeline semaphore.
 struct FakeTimeline {
   std::atomic<std::uint64_t> completed{0};
-  bool wait(std::uint64_t value, std::uint32_t timeout_ms) const {
+  // Set when the device is lost: no value past `completed` ever completes.
+  std::atomic<bool> lost{false};
+  gpu::GpuCompletion wait(std::uint64_t value, std::uint32_t timeout_ms) const {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     while (completed.load() < value) {
-      if (std::chrono::steady_clock::now() >= deadline) return false;
+      if (lost.load()) return gpu::GpuCompletion::Failed;
+      if (std::chrono::steady_clock::now() >= deadline) return gpu::GpuCompletion::Pending;
       std::this_thread::yield();
     }
-    return true;
+    return gpu::GpuCompletion::Complete;
   }
 };
 
@@ -154,11 +157,60 @@ void test_batches_and_stop() {
   assert(!publisher.running());
 }
 
+// Regression (§3.2): a readback whose GPU copy never completes - the device
+// was lost, or the submission carrying it failed - must fail its waiters, not
+// block them forever (the publisher polled "complete?" in a loop and
+// wait_published() waited on it with no end), and must never write the
+// readback buffer's contents into guest memory: the GPU never wrote them.
+void test_lost_gpu_fails_waiters_and_writes_nothing() {
+  memory::AddressSpace memory(memory::GuestTranslationMode::Compact);
+  assert(memory.initialize());
+  constexpr memory::GuestAddress kBase = 0x00700000u;
+  assert(memory.commit_fixed(kBase, memory::kBasePageSize, memory::kReadWrite));
+  const auto physical = memory.get_physical_address(kBase);
+
+  memory::GuestMemoryGpuCoherency coherency;
+  coherency.reset(memory::kPhysicalMemorySize, false);
+  (void)coherency.mark_gpu_write(memory.coherency(), physical, 64u);
+  const auto plan = coherency.plan_readback(memory.coherency(), physical, 64u);
+  assert(plan.ranges.size() == 1u);
+  // What a readback buffer region holds before the GPU copies into it.
+  std::vector<std::byte> readback(4096u, std::byte{0xEE});
+
+  FakeTimeline gpu;
+  gpu::ReadbackPublisher publisher;
+  publisher.start(memory, coherency, readback, 16u * 1024u * 1024u,
+                  [&gpu](std::uint64_t value, std::uint32_t timeout_ms) {
+                    return gpu.wait(value, timeout_ms);
+                  });
+  publisher.push(plan.ranges[0], 0u, 3u);
+  std::atomic<int> result{-1};
+  std::thread waiter([&] { result.store(publisher.wait_published(3u) ? 1 : 0); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  assert(result.load() == -1);  // still waiting for the GPU
+  gpu.lost.store(true);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (result.load() == -1 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  assert(result.load() == 0);  // released, with failure
+  waiter.join();
+  assert(!publisher.error().empty());
+  for (std::uint32_t i = 0; i < 64u; ++i) assert(memory.read8(kBase + i) == 0u);
+  assert(coherency.has_gpu_dirty(physical, 64u));  // never published
+  assert(publisher.take_published_writes().empty());
+  // Later readbacks are dropped, and waiting for them does not block.
+  publisher.push(plan.ranges[0], 0u, 4u);
+  assert(!publisher.pending());
+  assert(!publisher.wait_all());
+  assert(!publisher.wait_published(4u));
+  publisher.stop();
+}
 }  // namespace
 
 int main() {
   test_readbacks_land_once_the_gpu_finishes_them();
   test_cpu_writes_during_the_copy_win();
   test_batches_and_stop();
+  test_lost_gpu_fails_waiters_and_writes_nothing();
   std::cout << "xenon_readback_publisher_tests: ok\n";
 }

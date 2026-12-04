@@ -491,6 +491,8 @@ void GraphicsSystem::record_gpu_fault(std::string message) {
     text = gpu_fault_;
     gpu_faulted_.store(true, std::memory_order_release);
   }
+  // A hung GPU satisfies no further wait, wherever one is being polled.
+  command_processor_.cancel_waits();
   logging::Logger::instance().log(
       logging::Level::Error, "gpu",
       "GPU fault: " + text +

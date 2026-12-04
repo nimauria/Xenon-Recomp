@@ -111,6 +111,9 @@ class Backend final : public xenon::gpu::Backend {
   // an open scissor).
   [[nodiscard]] std::uint32_t tallest_render_target_rows() const noexcept;
   [[nodiscard]] const DeviceProperties& device_properties() const noexcept;
+  // The backend's device (diagnostics and device-loss tests); null before
+  // initialize().
+  [[nodiscard]] ID3D12Device* native_device() const noexcept;
   [[nodiscard]] const std::string& error() const noexcept;
   [[nodiscard]] std::string last_error() const override { return error(); }
 

@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -220,6 +221,38 @@ class CommandProcessor {
   // the next drain. What it waits for may be a guest CPU store, which raises
   // no notification, so the drainer polls while this holds.
   [[nodiscard]] bool parked_on_wait() const noexcept { return resume_pending_; }
+  // How long the current park has lasted (zero when not parked): a title
+  // whose GPU waits this long for state no one sets is hung, as on hardware.
+  [[nodiscard]] std::chrono::nanoseconds parked_for(
+      std::chrono::steady_clock::time_point now) const noexcept {
+    return resume_pending_ && wait_park_recorded_ ? now - park_started_
+                                                  : std::chrono::nanoseconds{0};
+  }
+  // The parked wait, once per park, when it has lasted at least `threshold`:
+  // what a hung title is reported with while it is still hung.
+  [[nodiscard]] std::optional<WaitStallInfo> take_overdue_wait(
+      std::chrono::steady_clock::time_point now, std::chrono::nanoseconds threshold) noexcept {
+    if (overdue_wait_reported_ || !parked_on_wait() || parked_for(now) < threshold)
+      return std::nullopt;
+    overdue_wait_reported_ = true;
+    return last_wait_stall_;
+  }
+
+  // Cancels every pending and future wait until resume_waits(): a wait
+  // polled at ring level stays parked (never satisfied, never spun on), and a
+  // wait in a directly executed buffer (execute_buffer()) stops polling and
+  // fails with WaitCancelled. For shutdown and for a GPU that can no longer
+  // execute (device lost, publication fault): nothing may wait for it
+  // forever, and nothing may report its waits satisfied. Any thread.
+  void cancel_waits() noexcept { waits_cancelled_.store(true, std::memory_order_release); }
+  void resume_waits() noexcept { waits_cancelled_.store(false, std::memory_order_release); }
+  [[nodiscard]] bool waits_cancelled() const noexcept {
+    return waits_cancelled_.load(std::memory_order_acquire);
+  }
+  // Thrown out of execute_buffer() by a wait cancelled while it polled.
+  struct WaitCancelled final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+  };
 
   // Counters so far. Deferred EVENT_WRITE_EXT outcomes are folded in.
   [[nodiscard]] Statistics statistics() const noexcept {
@@ -342,6 +375,17 @@ class CommandProcessor {
   [[nodiscard]] static bool wait_condition_matches(
       std::uint32_t wait_info, std::uint32_t value, std::uint32_t reference,
       std::uint32_t mask) noexcept;
+  // A satisfied wait that had been parked: the resume event and park time.
+  void note_wait_resumed(bool memory, std::uint32_t address, std::uint32_t value);
+  // An unsatisfied wait after its polls: parks the ring drain (WaitStalled)
+  // or, executing a buffer directly, fails with what never became true.
+  [[noreturn]] void park_or_fail_wait(const char* packet, bool memory, std::uint32_t address,
+                                      std::uint32_t wait_info, std::uint32_t reference,
+                                      std::uint32_t mask, std::uint32_t last_value);
+  // Polls before a wait parks (ring) or fails (buffer).
+  [[nodiscard]] std::uint32_t wait_poll_limit() const noexcept {
+    return stall_on_unsatisfied_wait_ ? kStallableWaitPollIterations : kMaximumWaitPollIterations;
+  }
   [[nodiscard]] bool predicate_passes() const noexcept;
 
   memory::AddressSpace& memory_;
@@ -423,10 +467,12 @@ class CommandProcessor {
   // (see kStallableWaitPollIterations) instead of spinning. execute_buffer()
   // callers (captures, tools) keep the blocking behaviour.
   bool stall_on_unsatisfied_wait_{false};
+  std::atomic<bool> waits_cancelled_{false};
   WaitStallInfo last_wait_stall_{};
   // A GpuWaitParked event was recorded for last_wait_stall_ and no resume yet.
   bool wait_park_recorded_{false};
   std::chrono::steady_clock::time_point park_started_{};
+  bool overdue_wait_reported_{false};  // take_overdue_wait() returned this park
 
   // Where a suspended wait sits inside nested indirect buffers, so the next drain
   // resumes AT the wait rather than replaying the buffer from its start.

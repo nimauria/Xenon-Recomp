@@ -57,8 +57,14 @@ void ReadbackPublisher::push(const memory::GpuReadbackRange& range, std::uint64_
                              std::uint64_t value) {
   {
     std::scoped_lock lock(mutex_);
-    queue_.push_back({range, offset, value, ++pushed_sequence_});
+    ++pushed_sequence_;
     last_value_ = (std::max)(last_value_, value);
+    if (!error_.empty()) {
+      // Failed: nothing more is published, and nothing waits for it.
+      taken_sequence_ = done_sequence_ = pushed_sequence_;
+      return;
+    }
+    queue_.push_back({range, offset, value, pushed_sequence_});
   }
   work_.notify_one();
 }
@@ -126,10 +132,21 @@ void ReadbackPublisher::run() {
     if (!running_) return;
     const auto value = queue_.front().value;
     lock.unlock();
-    const bool complete = completion_wait_(value, kCompletionPollMs);
+    const auto completion = completion_wait_(value, kCompletionPollMs);
     lock.lock();
     if (!running_) return;
-    if (!complete) continue;
+    if (completion == GpuCompletion::Failed) {
+      // The GPU work that copies these bytes into the readback buffer will
+      // never finish: what the buffer holds is not the GPU's result, so none
+      // of it is written, and every waiter is released with the failure.
+      error_ = "the GPU work behind a queued readback failed (device lost or submission "
+               "failed); its bytes were not written to guest memory";
+      queue_.clear();
+      taken_sequence_ = done_sequence_ = pushed_sequence_;
+      done_.notify_all();
+      continue;
+    }
+    if (completion != GpuCompletion::Complete) continue;
 
     // Readbacks are queued in GPU order, so everything up to this value is
     // finished too.

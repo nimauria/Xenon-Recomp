@@ -96,6 +96,15 @@ template <typename Derived, typename Api>
 bool BackendCore<Derived, Api>::publish_gpu_writes(bool wait) {
   // No guest memory bound: no resolve can have been queued (valid no-op).
   if (!memory) return true;
+  // A lost device runs nothing more. Reporting its writes as published would
+  // let the fence behind them claim work the GPU never executed, with or
+  // without a readback queued.
+  static_cast<void>(queue.completed_value());  // observes a removed device
+  if (queue.lost()) {
+    error = named("the host GPU device was lost; guest-visible GPU progress cannot be reported");
+    ready = false;
+    return false;
+  }
   if (!mirror.cpu_visibility_pending()) return true;
   if (!ready) {
     // The backend failed (a queue submission or device loss) with resolve

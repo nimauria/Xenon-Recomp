@@ -233,6 +233,40 @@ void CommandQueue::reset() noexcept {
   current_frame_ = UINT32_MAX;
   next_value_ = 1;
   last_submitted_value_ = 0;
+  observed_completed_.store(0u, std::memory_order_relaxed);
+  lost_cause_.store(nullptr, std::memory_order_relaxed);
+  lost_.store(false, std::memory_order_release);
+}
+
+std::uint64_t CommandQueue::read_completed() const noexcept {
+  if (!device_ || !timeline_) return 0;
+  std::uint64_t value = 0;
+  const auto result = vkGetSemaphoreCounterValue(device_, timeline_, &value);
+  if (result != VK_SUCCESS) {
+    // VK_ERROR_DEVICE_LOST (or out of memory): the counter is not progress.
+    mark_lost(result == VK_ERROR_DEVICE_LOST ? "the Vulkan device was lost"
+                                             : "reading the Vulkan timeline failed");
+    return observed_completed_.load(std::memory_order_acquire);
+  }
+  auto seen = observed_completed_.load(std::memory_order_relaxed);
+  while (value > seen &&
+         !observed_completed_.compare_exchange_weak(seen, value, std::memory_order_acq_rel)) {
+  }
+  return value;
+}
+
+void CommandQueue::mark_lost(const char* why) const noexcept {
+  const char* expected = nullptr;
+  lost_cause_.compare_exchange_strong(expected, why, std::memory_order_acq_rel);
+  lost_.store(true, std::memory_order_release);
+}
+
+std::string CommandQueue::lost_reason() const {
+  const char* cause = lost_cause_.load(std::memory_order_acquire);
+  return std::string(cause ? cause : "the Vulkan queue failed") +
+         "; GPU work after timeline value " +
+         std::to_string(observed_completed_.load(std::memory_order_acquire)) +
+         " will never complete";
 }
 
 bool CommandQueue::wait_for_value(std::uint64_t value) {
@@ -246,33 +280,57 @@ bool CommandQueue::wait_for_value(std::uint64_t value) {
       {"gpu", "fence wait", {"value", "submitted", "", ""}, false});
   xenon::logging::ActivityScope activity(activity_key, {value, last_submitted_value_, 0u, 0u});
   // Only a wait that blocks is counted.
-  std::uint64_t completed = 0;
-  if (vkGetSemaphoreCounterValue(device_, timeline_, &completed) == VK_SUCCESS &&
-      completed >= value)
-    return true;
+  if (read_completed() >= value) return true;
+  // A lost queue never reaches the value; a value no submission carries is
+  // never signalled, and an infinite wait for it would hang the caller.
+  if (lost()) {
+    error_ = lost_reason();
+    return false;
+  }
+  if (value > last_submitted_value_) {
+    error_ = "Vulkan timeline wait for value " + std::to_string(value) +
+             " that was never submitted (last submitted " +
+             std::to_string(last_submitted_value_) + ")";
+    return false;
+  }
   const xenon::gpu::perf::ScopedTime wait_time(xenon::gpu::perf::Counter::FenceWaitNs, xenon::gpu::perf::Counter::FenceWaits);
   VkSemaphoreWaitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
   wait.semaphoreCount = 1;
   wait.pSemaphores = &timeline_;
   wait.pValues = &value;
-  if (vkWaitSemaphores(device_, &wait, UINT64_MAX) != VK_SUCCESS) {
-    error_ = "vkWaitSemaphores failed";
+  if (const auto result = vkWaitSemaphores(device_, &wait, UINT64_MAX); result != VK_SUCCESS) {
+    mark_lost(result == VK_ERROR_DEVICE_LOST ? "the Vulkan device was lost"
+                                             : "vkWaitSemaphores failed");
+    error_ = lost_reason();
     return false;
   }
+  (void)read_completed();
   return true;
 }
 
-bool CommandQueue::wait_completed_concurrent(std::uint64_t value,
-                                             std::uint32_t timeout_ms) const noexcept {
-  if (!value) return true;
-  if (!device_ || !timeline_) return false;
+GpuCompletion CommandQueue::wait_completed_concurrent(std::uint64_t value,
+                                                      std::uint32_t timeout_ms) const noexcept {
+  if (!value) return GpuCompletion::Complete;
+  if (!device_ || !timeline_) return GpuCompletion::Failed;
+  if (read_completed() >= value) return GpuCompletion::Complete;
+  if (lost()) return GpuCompletion::Failed;
   // Waiting on a timeline semaphore needs no external synchronization.
   VkSemaphoreWaitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
   wait.semaphoreCount = 1;
   wait.pSemaphores = &timeline_;
   wait.pValues = &value;
-  return vkWaitSemaphores(device_, &wait,
-                          std::uint64_t{timeout_ms} * 1000000ull) == VK_SUCCESS;
+  const auto result =
+      vkWaitSemaphores(device_, &wait, std::uint64_t{timeout_ms} * 1000000ull);
+  if (result == VK_SUCCESS) {
+    (void)read_completed();
+    return GpuCompletion::Complete;
+  }
+  if (result != VK_TIMEOUT) {
+    mark_lost(result == VK_ERROR_DEVICE_LOST ? "the Vulkan device was lost"
+                                             : "vkWaitSemaphores failed");
+    return GpuCompletion::Failed;
+  }
+  return lost() ? GpuCompletion::Failed : GpuCompletion::Pending;
 }
 
 bool CommandQueue::begin_batch() {
@@ -401,8 +459,13 @@ bool CommandQueue::submit_current(VkSemaphore wait_semaphore,
   submit.pCommandBufferInfos = command_infos.data();
   submit.signalSemaphoreInfoCount = signal_count;
   submit.pSignalSemaphoreInfos = signals;
-  if (vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS) {
-    error_ = "vkQueueSubmit2 failed";
+  if (const auto result = vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
+      result != VK_SUCCESS) {
+    // The batch (and its timeline value) never reaches the GPU: whatever
+    // waits for it - a readback above all - must fail, not wait forever.
+    mark_lost(result == VK_ERROR_DEVICE_LOST ? "the Vulkan device was lost"
+                                             : "vkQueueSubmit2 failed");
+    error_ = lost_reason();
     return false;
   }
   frame.timeline_value = value;
@@ -433,13 +496,20 @@ bool CommandQueue::execute_present(
 }
 
 bool CommandQueue::execute(const std::function<void(VkCommandBuffer)>& record) {
+  std::uint64_t value = 0;
+  return submit(record, value) && wait_for_value(value);
+}
+
+bool CommandQueue::submit(const std::function<void(VkCommandBuffer)>& record,
+                          std::uint64_t& value) {
   if (!flush() || !begin_batch()) return false;
   const auto command = open_primary();
   if (!command) return false;
   record(command);
   frames_[current_frame_].command_count = 1;
   if (!flush()) return false;
-  return wait_for_value(last_submitted_value_);
+  value = last_submitted_value_;
+  return true;
 }
 
 bool CommandQueue::wait_idle() {
@@ -448,11 +518,6 @@ bool CommandQueue::wait_idle() {
   return wait_for_value(last_submitted_value_);
 }
 
-std::uint64_t CommandQueue::completed_value() const noexcept {
-  std::uint64_t value = 0;
-  if (device_ && timeline_)
-    vkGetSemaphoreCounterValue(device_, timeline_, &value);
-  return value;
-}
+std::uint64_t CommandQueue::completed_value() const noexcept { return read_completed(); }
 
 }  // namespace xenon::gpu::vulkan

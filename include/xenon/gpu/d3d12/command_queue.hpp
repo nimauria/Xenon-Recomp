@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "xenon/gpu/gpu_completion.hpp"
 #include "xenon/gpu/recording_workers.hpp"
 
 namespace xenon::gpu::d3d12 {
@@ -49,6 +51,10 @@ class CommandQueue {
   // is submitted before the synchronous command is recorded.
   [[nodiscard]] bool execute(
       const std::function<void(ID3D12GraphicsCommandList*)>& record);
+  // The same without the wait: `value` is what completed_value() reaches once
+  // the work has run.
+  [[nodiscard]] bool submit(const std::function<void(ID3D12GraphicsCommandList*)>& record,
+                            std::uint64_t& value);
 
   // Appends ordered work to the open batch's primary segment. The callback
   // gets the rotating frame index and a draw slot whose descriptor/constants
@@ -92,12 +98,20 @@ class CommandQueue {
   [[nodiscard]] ID3D12CommandQueue* native_queue() const noexcept {
     return queue_.Get();
   }
+  // The highest fence value the GPU has really completed. A removed device
+  // makes ID3D12Fence::GetCompletedValue() return UINT64_MAX; that is not a
+  // completion, so the last value observed before the loss is returned and
+  // the queue is marked lost (lost()).
   [[nodiscard]] std::uint64_t completed_value() const noexcept;
   // For one waiter on another thread (the readback publisher) while this
-  // queue's owner keeps recording and submitting: true once `value` has
-  // completed, false after about `timeout_ms` when it has not.
-  [[nodiscard]] bool wait_completed_concurrent(std::uint64_t value,
-                                               std::uint32_t timeout_ms) const noexcept;
+  // queue's owner keeps recording and submitting: Complete once `value` has
+  // completed, Pending after about `timeout_ms` when it has not, Failed when
+  // it never will (device removed, or the submission carrying it failed).
+  [[nodiscard]] GpuCompletion wait_completed_concurrent(std::uint64_t value,
+                                                        std::uint32_t timeout_ms) const noexcept;
+  // Sticky once the device was removed or a submission failed: no value
+  // past completed_value() will ever complete. Any thread.
+  [[nodiscard]] bool lost() const noexcept { return lost_.load(std::memory_order_acquire); }
   [[nodiscard]] std::uint64_t last_submitted_value() const noexcept {
     return last_submitted_value_;
   }
@@ -141,6 +155,10 @@ class CommandQueue {
   };
 
   [[nodiscard]] bool wait_for_value(std::uint64_t value);
+  // GetCompletedValue() with device removal told apart from completion.
+  [[nodiscard]] std::uint64_t read_completed() const noexcept;
+  void mark_lost(const char* why) const noexcept;
+  [[nodiscard]] std::string lost_reason() const;
   [[nodiscard]] bool begin_batch();
   [[nodiscard]] ID3D12GraphicsCommandList* acquire_list(FrameContext& frame);
   [[nodiscard]] ID3D12GraphicsCommandList* open_primary();
@@ -169,6 +187,12 @@ class CommandQueue {
   std::uint64_t timed_batches_{};
   std::uint64_t timed_gpu_ns_{};
   std::string error_{};
+  // Device-loss tracking, read and written from the owner and the concurrent
+  // waiter.
+  mutable std::atomic<std::uint64_t> observed_completed_{0};
+  mutable std::atomic<bool> lost_{false};
+  mutable std::atomic<const char*> lost_cause_{nullptr};
+  mutable std::atomic<long> removed_reason_{0};
 };
 
 }  // namespace xenon::gpu::d3d12

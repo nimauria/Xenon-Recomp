@@ -109,6 +109,7 @@ bool XenonSession::start_gpu_pump_thread() {
   // where a thread is running but gpu_pump_running_ has not been observed
   // true yet. Ring work published from now on wakes the worker.
   gpu_pump_running_.store(true);
+  graphics_system_->command_processor().resume_waits();
   kernel_process_->set_gpu_work_notifier([this] { gpu_wake_.notify(kGpuWakeRingWork); });
   // GPU V3: graphics IR is played, and frames presented, on a backend thread
   // of its own while the pump decodes on (gpu::BackendExecutor).
@@ -140,6 +141,8 @@ void XenonSession::stop_gpu_pump_thread() noexcept {
   gpu_pump_running_.store(false);
   if (kernel_process_) kernel_process_->set_gpu_work_notifier({});
   gpu_wake_.notify(kGpuWakeStop);
+  // No wait is polled, or reported satisfied, past this point.
+  if (graphics_system_) graphics_system_->command_processor().cancel_waits();
   // Terminating ends a wait an interrupt callback may be blocked in; both are
   // terminated before either is joined, since one may be waiting for the
   // other's callback to release the interrupt lock.
@@ -437,8 +440,9 @@ std::uint32_t XenonSession::run_gpu_pump_thread() {
   Clock::time_point overlay_mismatch_since{};
   constexpr auto kOverlayPoll = std::chrono::milliseconds(10);
   while (gpu_pump_running_.load(std::memory_order_relaxed)) {
-    const bool parked =
-        graphics_system_ && graphics_system_->command_processor().parked_on_wait();
+    // A faulted GPU consumes nothing more: its parked wait is not polled.
+    const bool parked = graphics_system_ && !graphics_system_->gpu_faulted() &&
+                        graphics_system_->command_processor().parked_on_wait();
     const auto reasons =
         gpu_wake_.wait_until(Clock::now() + (overlay_mismatch_since != Clock::time_point{}
                                                  ? kOverlayPoll
@@ -608,6 +612,23 @@ std::uint32_t XenonSession::run_gpu_pump_thread() {
                     << ex.what() << std::endl;
         }
       }
+    }
+
+    // A GPU that has waited this long for state nothing sets is hung, as the
+    // console's would be: say what it waits for while it still does.
+    constexpr auto kHungWaitReport = std::chrono::seconds(5);
+    if (const auto stall = graphics_system_->command_processor().take_overdue_wait(
+            Clock::now(), kHungWaitReport)) {
+      char entry[224];
+      std::snprintf(entry, sizeof(entry),
+                    "GPU wait unsatisfied for 5 s: %s 0x%08X wait_info=0x%X reference=0x%08X "
+                    "mask=0x%08X last value=0x%08X; the command processor stays parked until it "
+                    "holds",
+                    stall->memory ? "memory" : "register", static_cast<unsigned>(stall->address),
+                    static_cast<unsigned>(stall->wait_info),
+                    static_cast<unsigned>(stall->reference), static_cast<unsigned>(stall->mask),
+                    static_cast<unsigned>(stall->last_value));
+      logging::Logger::instance().record(logging::Level::Error, "gpu", entry);
     }
 
     const auto _after_submit_ring = Clock::now();

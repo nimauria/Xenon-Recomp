@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -9,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "xenon/gpu/gpu_completion.hpp"
 #include "xenon/gpu/recording_workers.hpp"
 
 namespace xenon::gpu::vulkan {
@@ -35,6 +37,10 @@ class CommandQueue {
   void reset() noexcept;
 
   [[nodiscard]] bool execute(const std::function<void(VkCommandBuffer)>& record);
+  // The same without the wait: `value` is what completed_value() reaches once
+  // the work has run.
+  [[nodiscard]] bool submit(const std::function<void(VkCommandBuffer)>& record,
+                            std::uint64_t& value);
   [[nodiscard]] bool execute_async(const std::function<void(
       VkCommandBuffer, std::uint32_t, std::uint32_t)>& record);
   // Presentation submit: flushes ordinary draw work first, then submits one
@@ -77,9 +83,13 @@ class CommandQueue {
   [[nodiscard]] VkQueue native_queue() const noexcept { return queue_; }
   [[nodiscard]] std::uint64_t completed_value() const noexcept;
   // For a waiter on another thread (the readback publisher) while this
-  // queue's owner keeps recording and submitting: true once `value` has
-  // completed, false after about `timeout_ms` when it has not.
-  [[nodiscard]] bool wait_completed_concurrent(std::uint64_t value,
+  // queue's owner keeps recording and submitting: Complete once `value` has
+  // completed, Pending after about `timeout_ms` when it has not, Failed when
+  // it never will (VK_ERROR_DEVICE_LOST, or its submission failed).
+  // Sticky once the device was lost or a submission failed: no value past
+  // completed_value() will ever complete. Any thread.
+  [[nodiscard]] bool lost() const noexcept { return lost_.load(std::memory_order_acquire); }
+  [[nodiscard]] GpuCompletion wait_completed_concurrent(std::uint64_t value,
                                                std::uint32_t timeout_ms) const noexcept;
   [[nodiscard]] std::uint64_t last_submitted_value() const noexcept {
     return last_submitted_value_;
@@ -117,6 +127,10 @@ class CommandQueue {
   void before_ordered_work();
 
   [[nodiscard]] bool wait_for_value(std::uint64_t value);
+  // The timeline's value, with device loss told apart from progress.
+  [[nodiscard]] std::uint64_t read_completed() const noexcept;
+  void mark_lost(const char* why) const noexcept;
+  [[nodiscard]] std::string lost_reason() const;
   [[nodiscard]] bool begin_batch();
   [[nodiscard]] bool submit_current(VkSemaphore wait_semaphore,
                                     VkPipelineStageFlags2 wait_stage,
@@ -143,6 +157,11 @@ class CommandQueue {
   std::uint64_t next_value_{1};
   std::uint64_t last_submitted_value_{};
   std::string error_{};
+  // Device-loss tracking, read and written from the owner and the concurrent
+  // waiter.
+  mutable std::atomic<std::uint64_t> observed_completed_{0};
+  mutable std::atomic<bool> lost_{false};
+  mutable std::atomic<const char*> lost_cause_{nullptr};
 };
 
 }  // namespace xenon::gpu::vulkan
