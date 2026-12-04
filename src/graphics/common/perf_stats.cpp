@@ -278,7 +278,7 @@ std::string take_line(double seconds) {
                 "blocks %llu texconsume journal %llu walk %llu | pipelines queued %llu failed "
                 "%llu wait %.0f ms (%llu) | waits on registers %llu (%.0f ms) | cmdbuf new %llu | "
                 "mirror upload %.1f MB (%.1f ms) | texture walks cheaper %llu journal unknown "
-                "%llu\n",
+                "%llu | waits already met %llu (%.0f ms) | sync held %.0f ms\n",
                 window.fps, window.frame_ms_p50,
                 window.frame_ms_p95, window.frame_ms_p99, window.frame_ms_max,
                 window.swaps_per_second, ms(take(Counter::RingNs)),
@@ -372,7 +372,9 @@ std::string take_line(double seconds) {
                 static_cast<double>(take(Counter::MirrorBytes)) / (1024.0 * 1024.0),
                 ms(take(Counter::MirrorSnapshotNs)),
                 static_cast<unsigned long long>(take(Counter::TextureWalksByCost)),
-                static_cast<unsigned long long>(take(Counter::TextureWalksUnknown)));
+                static_cast<unsigned long long>(take(Counter::TextureWalksUnknown)),
+                static_cast<unsigned long long>(take(Counter::BarrierWaitsMet)),
+                ms(take(Counter::BarrierWaitMetNs)), ms(take(Counter::SyncHoldNs)));
   return line;
 }
 

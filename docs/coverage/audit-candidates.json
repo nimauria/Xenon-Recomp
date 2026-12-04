@@ -2,7 +2,7 @@
   "content_digest": "sha256:4ac77c7121c58cb449438b61f8ac1a365313aaa111df67395e9efb4c99278413",
   "description": "Audit candidates and validation problems. Candidates are suggestions for review; they are never applied to tools/coverage/coverage.json automatically.",
   "metadata": {
-    "assessed_commit": "0e69421d7d48104b10e75686fea412cc8bb437ce",
+    "assessed_commit": "a070c3728a319fa6dea714a9da046d7b38fac097",
     "worktree": "clean"
   },
   "problems": [],

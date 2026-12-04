@@ -187,6 +187,13 @@ enum class Counter : std::uint32_t {
   MirrorSnapshotNs,       // CPU time copying them out of guest memory
   TextureWalksByCost,     // of TextureConsumeWalks: fewer pages than epochs
   TextureWalksUnknown,    // of TextureConsumeWalks: the journal could not answer
+  // Of BarrierWaits: the awaited value already satisfied the wait before the
+  // barrier drained the backend, and no pending deferred write touched it. An
+  // upper bound on what a barrier that skips such drains could save (work not
+  // yet executed may still write it, and the sync point waits regardless).
+  BarrierWaitsMet,
+  BarrierWaitMetNs,  // time the frontend was held by them
+  SyncHoldNs,        // time held at sync points while the backend had work
   Count,
 };
 

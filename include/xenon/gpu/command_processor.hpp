@@ -162,6 +162,16 @@ class CommandProcessor {
   // WAIT_REG_EQ/GTE): counted apart so the report says which a title uses.
   enum class BarrierKind : std::uint8_t { Write, Wait, Interrupt, Swap, ShaderStore, WaitRegister };
   [[nodiscard]] BarrierKind last_barrier_kind() const noexcept { return barrier_kind_; }
+  // The wait the barrier callback is holding for (nullopt for other effects and
+  // outside the callback): what it polls, and whether that value satisfies it
+  // as it stands now. Reads without the guest-read fence, so asking never waits
+  // for pending writes; the caller says whether one touches the address.
+  struct AwaitedValue {
+    bool memory{};
+    std::uint32_t address{};  // physical address, or register index
+    bool satisfied{};
+  };
+  [[nodiscard]] std::optional<AwaitedValue> awaited_value() const;
   void set_guest_visible_barrier(std::function<void()> barrier) {
     guest_visible_barrier_ = std::move(barrier);
   }
@@ -457,6 +467,14 @@ class CommandProcessor {
     if (guest_visible_barrier_) guest_visible_barrier_();
   }
   BarrierKind barrier_kind_{BarrierKind::Write};
+  // The comparison of the wait being barriered (awaited_value()).
+  struct BarrieredWait {
+    bool memory{};
+    std::uint32_t source{};  // address with endian bits, or register index
+    std::uint32_t wait_info{}, reference{}, mask{};
+  };
+  void before_wait(const BarrieredWait& wait);
+  std::optional<BarrieredWait> barriered_wait_;
   void sync_point() {
     ++stats_.sync_points;
     if (sync_point_callback_) sync_point_callback_();

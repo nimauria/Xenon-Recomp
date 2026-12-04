@@ -859,6 +859,36 @@ void CommandProcessor::execute_cond_write(
   ++stats_.conditional_writes_taken;
 }
 
+void CommandProcessor::before_wait(const BarrieredWait& wait) {
+  struct Clear {
+    std::optional<BarrieredWait>& slot;
+    ~Clear() { slot.reset(); }
+  } clear{barriered_wait_};
+  barriered_wait_ = wait;
+  before_guest_visible_effect(wait.memory ? BarrierKind::Wait : BarrierKind::WaitRegister);
+}
+
+std::optional<CommandProcessor::AwaitedValue> CommandProcessor::awaited_value() const {
+  if (!barriered_wait_) return std::nullopt;
+  const auto& wait = *barriered_wait_;
+  AwaitedValue result{wait.memory, wait.source, false};
+  std::uint32_t value = 0u;
+  if (wait.memory) {
+    const Endian endian = static_cast<Endian>(wait.source & 0x3u);
+    result.address = cpu_to_gpu_address(wait.source & ~0x3u);
+    std::array<std::byte, 4> bytes{};
+    if (std::uint64_t(result.address) + 4u > memory::kPhysicalMemorySize ||
+        !memory_.copy_physical_range(result.address, bytes))
+      return std::nullopt;  // the wait itself reports this
+    value = gpu_swap(load_le32(bytes.data()), endian);
+  } else {
+    if (!registers_.valid(wait.source)) return std::nullopt;
+    value = registers_.read(wait.source);
+  }
+  result.satisfied = wait_condition_matches(wait.wait_info, value, wait.reference, wait.mask);
+  return result;
+}
+
 void CommandProcessor::execute_wait_reg_mem(
     std::span<const std::uint32_t> payload) {
   if (payload.size() != 5u) {
@@ -878,8 +908,7 @@ void CommandProcessor::execute_wait_reg_mem(
   // wrote is observed through it. AC6 polls it after every resolve, so
   // treating it as a barrier waited for each resolve's readback.
   const bool coherency_poll = !memory_source && payload[1] == kCoherStatusHostRegister;
-  if (!coherency_poll)
-    before_guest_visible_effect(memory_source ? BarrierKind::Wait : BarrierKind::WaitRegister);
+  if (!coherency_poll) before_wait({memory_source, payload[1], wait_info, payload[2], payload[3]});
   // Polling COHER_STATUS_HOST is how a title waits for a host-memory coherency
   // request it queued (texture/vertex cache invalidation over a range). The
   // command processor completes the request itself as part of the poll: the
@@ -998,14 +1027,14 @@ void CommandProcessor::execute_wait_register(
         "PM4_WAIT_REG_EQ/GTE requires exactly 4 dwords");
   }
   const std::uint32_t register_index = payload[0];
-  before_guest_visible_effect(BarrierKind::WaitRegister);
+  // As WAIT_REG_MEM functions: EQ is "==" (3), GTE ">=" (5), on the masked value.
+  const std::uint32_t wait_info = greater_or_equal ? 0x5u : 0x3u;
+  before_wait({false, register_index, wait_info, payload[1], payload[2]});
   if (!registers_.valid(register_index)) {
     throw std::out_of_range("PM4 compact wait register outside register file");
   }
 
   ++stats_.wait_register_packets;
-  // As WAIT_REG_MEM functions: EQ is "==" (3), GTE ">=" (5), on the masked value.
-  const std::uint32_t wait_info = greater_or_equal ? 0x5u : 0x3u;
   std::uint32_t last_value = 0u;
   const auto limit = wait_poll_limit();
   for (std::uint32_t poll = 0; poll < limit; ++poll) {

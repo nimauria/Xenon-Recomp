@@ -578,6 +578,13 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
     // Which kind of effect held the frontend, and for how long
     // (perf_frame.log "barriers").
     const bool held = executor_.running() && !executor_.idle();
+    // Asked before draining: would this wait have been satisfied already?
+    bool met = false;
+    if (held) {
+      if (const auto awaited = command_processor_.awaited_value())
+        met = awaited->satisfied &&
+              !(awaited->memory && pending_deferred_write(awaited->address, 4u) != 0u);
+    }
     const auto started = std::chrono::steady_clock::now();
     note_hold(perf::Counter::HoldsBarrier);
     // The effect after this barrier tells the guest the GPU passed the work
@@ -604,6 +611,10 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
             .count());
     perf::add(count, 1u);
     perf::add(time, held_ns);
+    if (met) {
+      perf::add(perf::Counter::BarrierWaitsMet, 1u);
+      perf::add(perf::Counter::BarrierWaitMetNs, held_ns);
+    }
     if (kind == Kind::WaitRegister) {
       perf::add(perf::Counter::BarrierWaitRegisters, 1u);
       perf::add(perf::Counter::BarrierWaitRegisterNs, held_ns);
@@ -615,9 +626,16 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
   // the commands before it - which read the previous point's memory - have
   // executed.
   command_processor_.set_sync_point_callback([this, &backend] {
+    const bool held = executor_.running() && !executor_.idle();
+    const auto started = std::chrono::steady_clock::now();
     note_hold(perf::Counter::HoldsSync);
     run_ir_then(backend, /*all=*/false, /*submit=*/false,
                 [&backend] { backend.sync_guest_reads(); });
+    if (held)
+      perf::add(perf::Counter::SyncHoldNs,
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                               std::chrono::steady_clock::now() - started)
+                                               .count()));
   });
   if (executor_.running()) {
     // Streaming: hand draws over as they are decoded - at once when the
@@ -669,13 +687,8 @@ std::uint32_t GraphicsSystem::submit_ring(Backend& backend, std::uint32_t physic
     // waiting on every pending write held AC6's cutscenes up once every two
     // or three draws.
     command_processor_.set_guest_read_fence([this](std::uint32_t address, std::uint32_t size) {
-      while (!deferred_writes_.empty() && executor_.done(deferred_writes_.front().sequence))
-        deferred_writes_.pop_front();
-      const std::uint64_t end = std::uint64_t{address} + size;
-      std::uint64_t wait = 0;
-      for (const auto& write : deferred_writes_)
-        if (write.begin < end && address < write.end) wait = write.sequence;
-      if (!wait || executor_.done(wait)) return;
+      const auto wait = pending_deferred_write(address, size);
+      if (!wait) return;
       perf::add(perf::Counter::HoldsRead, 1u);
       executor_.wait_until_done(wait);
     });
@@ -879,6 +892,16 @@ void GraphicsSystem::run_ir_then(Backend& backend, bool all, bool submit,
     if (failure) std::rethrow_exception(failure);
   });
   command_buffers_.release(std::move(commands));
+}
+
+std::uint64_t GraphicsSystem::pending_deferred_write(std::uint32_t address, std::uint32_t size) {
+  while (!deferred_writes_.empty() && executor_.done(deferred_writes_.front().sequence))
+    deferred_writes_.pop_front();
+  const std::uint64_t end = std::uint64_t{address} + size;
+  std::uint64_t latest = 0;
+  for (const auto& write : deferred_writes_)
+    if (write.begin < end && address < write.end) latest = write.sequence;
+  return latest && !executor_.done(latest) ? latest : 0;
 }
 
 void GraphicsSystem::defer_guest_write(std::uint32_t address, std::function<void()> write,
