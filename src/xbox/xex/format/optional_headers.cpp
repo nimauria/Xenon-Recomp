@@ -123,6 +123,12 @@ void parse_file_format_info(std::span<const std::byte> bytes, std::uint32_t head
     if (range_valid(offset + 0x8u, 4u, header_size)) {
       out.window_size = read_be32(bytes, offset + 0x8u);
     }
+    constexpr std::size_t kWithFirstBlock = 0xCu + kCompressedBlockInfoSize;
+    if (out.info_size >= kWithFirstBlock && range_valid(offset, kWithFirstBlock, header_size)) {
+      out.has_first_block = true;
+      out.first_block.size = read_be32(bytes, offset + 0xCu);
+      read_array(bytes, offset + 0x10u, out.first_block.digest);
+    }
   }
 }
 

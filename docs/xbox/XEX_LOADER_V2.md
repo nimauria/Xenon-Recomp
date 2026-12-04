@@ -123,23 +123,26 @@ on both is a hard decode error, never a silent fallback to garbage data.
   the header is walked, copying `data_size` decrypted bytes and synthesizing
   `zero_size` zero bytes per block.
 - **Normal** (`XEX_COMPRESSION_NORMAL`): a real LZX decoder (original implementation
-  against the published LZX bitstream format - block types verbatim/aligned/
-  uncompressed, canonical Huffman main/length/aligned-offset trees transmitted via a
-  20-symbol pretree with RLE/delta coding, recursively-derived position-slot table,
-  R0-R2 repeated-offset cache, 32 KiB chunk realignment; x86 E8 call translation is not
-  implemented as XEX images are PowerPC, never x86). The XEX container's
-  `xex2_compressed_block_info` chain (block size + SHA-1 digest, inner 2-byte-length-
-  prefixed chunks) is de-gathered into one continuous bitstream and decoded in one pass.
+  against the published LZX bitstream format): the stream header's x86 call-translation
+  flag and its undoing (Microsoft's compressor sets it even for data that has no x86
+  code), verbatim/aligned/uncompressed blocks, canonical Huffman main/length/aligned
+  trees sent through a 20-symbol pretree with run and delta coding, the position-slot
+  table, the R0-R2 repeated offsets and realignment after every 32 KiB frame. The 2-byte-
+  length-prefixed chunks of every block in the chain are joined into one bitstream.
+- **The block chain** (normal and delta): `xex2_opt_file_format_info` carries the window
+  size and the first block's length and SHA-1. Each block's SHA-1 covers the whole block,
+  and each block begins with the length and SHA-1 of the next; a zero length ends it.
 - **Delta** (`XEX_COMPRESSION_DELTA`, XEXP title updates, `apply_image_delta()`): the
   real XEXP image/data delta algorithm - **not** LZX/LZXDELTA framing over a continuous
   bitstream. `working`, a fresh buffer seeded from a copy of `reference_image` (the base
-  image's own `effective_image` - read-only, never mutated) sized to
+  image as it sits in memory: its `effective_image` zero-filled to
+  `security_info.image_size`; read-only, never mutated) sized to
   `max(reference_image.size(), security_info.image_size)`, optionally receives one
   whole-region splice from `XEX_HEADER_DELTA_PATCH_DESCRIPTOR`'s
   `delta_image_source_offset/target_offset/source_size` (`splice_delta_region()`,
   shared with the header-region delta below), is zero-padded past the target size if
-  shrinking, and then has every block of the *same* `xex2_compressed_block_info` outer
-  chain `XEX_COMPRESSION_NORMAL` uses applied as a `xex2_delta_patch` record chain
+  shrinking, and then has every block of the *same* block chain
+  `XEX_COMPRESSION_NORMAL` uses applied as a `xex2_delta_patch` record chain
   directly onto it (`lzx::apply_delta_patch_records()`, see "XEXP delta-patch record
   format" below) - the two compression types share only that outer block/hash
   container; their block *payloads* are structurally different framings
@@ -159,16 +162,12 @@ parameter) mutated.
 `apply_title_update(base_image, update_bytes, out_image, error)`:
 
 1. Reads the patch file's own on-disk `module_flags` (is_patch/is_full_patch/
-   is_delta_patch) and its own `XEX_HEADER_EXECUTION_INFO` (title_id/media_id) *before*
-   any header reconstruction, exactly like real hardware's `is_patch()`/title-identity
-   checks - these must reflect what the patch payload itself declared, not whatever a
-   header-region delta later produces (see step 3; a delta that splices a large range
-   from the base is expected to also carry over the base's own module_flags/title_id/
-   media_id into the *reconstructed* header, which correctly describes the resulting
-   effective title image, no longer "a patch").
-2. Rejects payloads without `XEX_MODULE_MODULE_PATCH` set, and validates title ID
-   (always) and media ID (when both sides declare one) against the base image using
-   those pre-reconstruction values.
+   is_delta_patch). A real update's header holds little else than its file format info
+   and delta patch descriptor, and its security block.
+2. Rejects payloads without `XEX_MODULE_MODULE_PATCH` set. Where the file does carry
+   `XEX_HEADER_EXECUTION_INFO`, its title ID and media ID must match the base; where it
+   does not, it must carry the delta patch descriptor, which identifies the base by
+   signature digest and version (step 4). The resulting image's title ID must match too.
 3. **XEXP header-region delta reconstruction** (`reconstruct_patch_header_bytes()`):
    when `XEX_HEADER_DELTA_PATCH_DESCRIPTOR` is present and its
    `delta_headers_source_size` is non-zero, splices `delta_headers_source_size` bytes
@@ -186,9 +185,13 @@ parameter) mutated.
 4. Validates the patch's `digest_source` against SHA-1(`base_image.security.
    rsa_signature`) and its declared source version against `base_image.execution_info.
    version` when `XEX_HEADER_DELTA_PATCH_DESCRIPTOR` is present.
-5. Re-parses the (possibly header-reconstructed) patch through the normal
-   `parse_xex_image()` pipeline, with `reference_image = base_image.effective_image` so
-   a delta-compressed body decodes directly against the base image.
+5. Parses the resulting header, reading the body as the *update file's* header says:
+   its file format info and delta descriptor. When the header was built from the base and
+   the body is encrypted, the body key is the update's own wrapped key opened with the
+   session key of the resulting header, and the descriptor's `image_key_source` opened
+   with that session key must equal the base image's session key. The reference for
+   delta decoding is the base image as it sits in memory (zero-filled to its
+   `image_size`).
 6. For `XEX_MODULE_PATCH_FULL`, the update's own fully-decoded effective image *is* the
    new effective image (a full replacement title update).
 7. For `XEX_MODULE_PATCH_DELTA`, the update's effective image was already reconstructed
@@ -371,7 +374,11 @@ and title updates without the loader hard-coding any of that policy itself.
   proving XEX1's distinct security_info layout is decoded correctly, not just XEX2's
   bytes under a different tag; `XEX_COMPRESSION_BASIC` round trip; `XEX_COMPRESSION_NORMAL`
   round trip through the real container framing + LZX decode (SHA-1-digest-mismatch
-  rejection path); a **retail-shaped pipeline test**
+  rejection path, including a damaged later block); the decoder against streams made by
+  Microsoft's cabinet compressor (`lzx_cabinet_vectors.hpp`), a raw block whose header
+  ends on a word boundary, and the zero window in front of LZXDELTA reference data; an
+  encrypted update whose header is built from the base, with the two-step body key; a
+  **retail-shaped pipeline test**
   (`test_retail_shaped_pipeline_encrypted_huffman_normal_compression`) combining
   AES-128-CBC encryption, `XEX_COMPRESSION_NORMAL` over real canonical-Huffman-coded LZX
   blocks (alternating VERBATIM/ALIGNED across chunks), imports, TLS, exports, and
@@ -398,6 +405,14 @@ and title updates without the loader hard-coding any of that policy itself.
   `lzx::apply_delta_patch_records()` directly. (The pre-existing title-update tests were,
   prior to this pass, defined but never actually registered in `main()` - dead code the
   test binary never ran - and are now wired in alongside the new ones.)
+
+### Checked against real files (4 December 2026, not part of the test suite)
+
+On local copies, every per-page-run digest in the XEX security block matched for: a
+retail game executable (basic compression); that executable with its retail title update
+applied (encrypted XEXP, delta compression, header built from the base); and three
+LZX-compressed executables from a retail disc's system update. A fourth file there uses
+a console key class no game uses and is rejected by the block digest.
 
 ## Files
 

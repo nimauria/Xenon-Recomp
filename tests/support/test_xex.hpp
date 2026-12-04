@@ -575,56 +575,76 @@ inline void patch_import_placeholders(std::vector<std::byte>& pe_bytes, std::uin
   patch_be32(data_rva + 0x14u, encoded(ordinal1, 7u, record_type1));
 }
 
-// Wraps a raw LZX bitstream in the XEX xex2_compressed_block_info container:
-// one block whose SHA1-hashed payload is the chunk-length-prefixed region
-// (2-byte chunk size + chunk bytes + 2-byte zero terminator), preceded by the
-// block's own 4-byte size + 20-byte hash header, followed by the block-chain
-// terminator (block_size=0). If `corrupt_hash` is set, the stored digest is
-// perturbed so the loader must reject the block.
-inline std::vector<std::byte> build_compressed_block_chain(std::span<const std::byte> lzx_stream,
-                                                    bool corrupt_hash = false) {
-  // Each container "chunk" is length-prefixed with a 16-bit field, so chunks
-  // over 0xFFFF bytes must be split; degather_compressed_blocks() just
-  // concatenates chunk payloads back together, so any split point is safe.
-  constexpr std::size_t kMaxChunkBytes = 0x8000u;
-  ByteWriter payload_writer;
-  for (std::size_t offset = 0; offset < lzx_stream.size();) {
-    const auto chunk_size = std::min(kMaxChunkBytes, lzx_stream.size() - offset);
-    payload_writer.append_be16(static_cast<std::uint16_t>(chunk_size));
-    payload_writer.append_bytes(lzx_stream.subspan(offset, chunk_size));
-    offset += chunk_size;
+// A normal- or delta-compressed body and the header entry that starts it.
+struct CompressedBody {
+  std::vector<std::byte> bytes;
+  std::uint32_t first_size{};
+  std::array<std::byte, 20> first_digest{};
+
+  // xex2_opt_file_format_info for normal (2) or delta (3) compression: the
+  // window size, then the first block's length and SHA-1.
+  [[nodiscard]] std::vector<std::byte> file_format_info(std::uint16_t encryption, std::uint16_t compression,
+                                                        std::uint32_t window_size) const {
+    ByteWriter info;
+    info.append_be32(36u);
+    info.append_be16(encryption);
+    info.append_be16(compression);
+    info.append_be32(window_size);
+    info.append_be32(first_size);
+    info.append_bytes(first_digest);
+    return info.take();
   }
-  payload_writer.append_be16(0u);  // end-of-block chunk terminator.
-  const auto payload = payload_writer.take();
+};
 
-  auto digest = xenon::xbox::crypto::sha1(payload);
-  if (corrupt_hash) digest[0] ^= std::byte{0xFF};
-
-  ByteWriter chain;
-  chain.append_be32(static_cast<std::uint32_t>(24u + payload.size()));
-  chain.append_bytes(digest);
-  chain.append_bytes(payload);
-  chain.append_be32(0u);  // block-chain terminator.
-  return chain.take();
+// The real block chain: each block opens with the next block's length and
+// SHA-1 (zero ends the chain), and each digest covers its whole block.
+// `corrupt_hash` perturbs the header's digest of the first block.
+inline CompressedBody build_block_chain(std::span<const std::vector<std::byte>> payloads,
+                                        bool corrupt_hash = false) {
+  CompressedBody out;
+  for (auto payload = payloads.rbegin(); payload != payloads.rend(); ++payload) {
+    ByteWriter block;
+    block.append_be32(out.first_size);
+    block.append_bytes(out.first_digest);
+    block.append_bytes(*payload);
+    auto bytes = block.take();
+    out.first_size = static_cast<std::uint32_t>(bytes.size());
+    out.first_digest = xenon::xbox::crypto::sha1(bytes);
+    bytes.insert(bytes.end(), out.bytes.begin(), out.bytes.end());
+    out.bytes = std::move(bytes);
+  }
+  if (corrupt_hash) out.first_digest[0] ^= std::byte{0xFF};
+  return out;
 }
 
-// Wraps a raw xex2_delta_patch record-chain byte sequence in the same
-// xex2_compressed_block_info outer container as build_compressed_block_chain()
-// above, but *without* the inner 2-byte-length-prefixed chunk-table framing:
-// XEX_COMPRESSION_DELTA's block payload is the record chain directly (see
-// apply_image_delta()/walk_compressed_block_chain() in xex_loader.cpp),
-// unlike XEX_COMPRESSION_NORMAL's chunk-table-wrapped continuous bitstream.
-inline std::vector<std::byte> build_delta_block_chain(std::span<const std::byte> records,
-                                               bool corrupt_hash = false) {
-  auto digest = xenon::xbox::crypto::sha1(records);
-  if (corrupt_hash) digest[0] ^= std::byte{0xFF};
+// Normal compression: a raw LZX bitstream cut into `blocks` blocks, each a
+// list of 2-byte-length-prefixed chunks ending in a zero length.
+inline CompressedBody build_compressed_block_chain(std::span<const std::byte> lzx_stream,
+                                                   bool corrupt_hash = false, std::size_t blocks = 1u) {
+  constexpr std::size_t kMaxChunkBytes = 0x8000u;
+  const std::size_t per_block = (lzx_stream.size() + blocks - 1u) / blocks;
+  std::vector<std::vector<std::byte>> payloads;
+  std::size_t offset = 0;
+  for (std::size_t block = 0; block < blocks; ++block) {
+    const std::size_t end = std::min(lzx_stream.size(), offset + per_block);
+    ByteWriter payload;
+    while (offset < end) {
+      const auto chunk_size = std::min(kMaxChunkBytes, end - offset);
+      payload.append_be16(static_cast<std::uint16_t>(chunk_size));
+      payload.append_bytes(lzx_stream.subspan(offset, chunk_size));
+      offset += chunk_size;
+    }
+    payload.append_be16(0u);
+    payloads.push_back(payload.take());
+  }
+  return build_block_chain(payloads, corrupt_hash);
+}
 
-  ByteWriter chain;
-  chain.append_be32(static_cast<std::uint32_t>(24u + records.size()));
-  chain.append_bytes(digest);
-  chain.append_bytes(records);
-  chain.append_be32(0u);  // block-chain terminator.
-  return chain.take();
+// Delta compression: the block payload is the xex2_delta_patch record chain
+// itself, without the chunk framing.
+inline CompressedBody build_delta_block_chain(std::span<const std::byte> records, bool corrupt_hash = false) {
+  const std::vector<std::byte> payload(records.begin(), records.end());
+  return build_block_chain({&payload, 1u}, corrupt_hash);
 }
 
 // Builds one xex2_delta_patch record's raw on-disk bytes: a 12-byte fixed

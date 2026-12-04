@@ -56,7 +56,7 @@ bool splice_delta_region(std::span<const std::byte> source, std::uint32_t source
 // image-patch algorithm (research: xenia-project/xenia's
 // XexModule::ApplyPatch()/lzxdelta_apply_patch(), read for understanding
 // only, not copied - see "Research rule").
-bool apply_image_delta(std::span<const std::byte> body, std::uint32_t window_bits,
+bool apply_image_delta(std::span<const std::byte> body, const CompressedBlock& first, std::uint32_t window_bits,
                        std::span<const std::byte> reference_image, const XexDeltaPatchDescriptor& delta_patch,
                        std::uint32_t target_size, std::vector<std::byte>& out_effective, std::string* error) {
   if (reference_image.empty()) {
@@ -90,7 +90,7 @@ bool apply_image_delta(std::span<const std::byte> body, std::uint32_t window_bit
 
   std::string chain_error;
   const bool ok = walk_compressed_block_chain(
-      body,
+      body, first,
       [&](std::span<const std::byte> payload) {
         const auto result = lzx::apply_delta_patch_records(payload, window_bits, working);
         if (!result.ok) {

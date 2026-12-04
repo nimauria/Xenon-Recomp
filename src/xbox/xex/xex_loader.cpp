@@ -33,6 +33,13 @@ std::uint32_t default_thread_stack_size(const XexImage& image) noexcept {
 
 bool parse_xex_image(std::span<const std::byte> bytes, XexImage& out_image, std::string* error,
                     std::span<const std::byte> reference_image) {
+  return detail::parse_image(bytes, nullptr, out_image, error, reference_image);
+}
+
+namespace detail {
+
+bool parse_image(std::span<const std::byte> bytes, const BodySource* body, XexImage& out_image,
+                 std::string* error, std::span<const std::byte> reference_image) {
   out_image = {};
   if (bytes.size() < 0x18u) {
     if (error) *error = "XEX payload is too small to contain a valid header.";
@@ -83,13 +90,20 @@ bool parse_xex_image(std::span<const std::byte> bytes, XexImage& out_image, std:
   }
   parse_delta_patch_descriptor(bytes, header_size, entries, out_image.delta_patch);
 
-  FileFormatInfo format_info{};
-  parse_file_format_info(bytes, header_size, entries, format_info);
-  out_image.encryption_type = format_info.encryption;
-  out_image.compression_type = format_info.compression;
+  BodySource own_body{};
+  if (!body) {
+    own_body.encrypted = bytes.subspan(header_size);
+    own_body.format_header = bytes.first(header_size);
+    parse_file_format_info(bytes, header_size, entries, own_body.format);
+    own_body.delta_patch = out_image.delta_patch;
+    body = &own_body;
+  } else {
+    out_image.delta_patch = body->delta_patch;
+  }
+  out_image.encryption_type = body->format.encryption;
+  out_image.compression_type = body->format.compression;
 
-  if (!decompress_body(bytes, header_size, out_image.security, format_info, reference_image,
-                       out_image.delta_patch, out_image.effective_image, error)) {
+  if (!decompress_body(*body, out_image.security, reference_image, out_image.effective_image, error)) {
     return false;
   }
 
@@ -169,6 +183,8 @@ bool parse_xex_image(std::span<const std::byte> bytes, XexImage& out_image, std:
 
   return true;
 }
+
+}  // namespace detail
 
 std::array<std::byte, 20> compute_effective_image_hash(const XexImage& image) {
   return crypto::sha1(image.effective_image);

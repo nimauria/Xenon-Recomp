@@ -59,11 +59,11 @@ bool decompress_basic(std::span<const std::byte> header_bytes, std::size_t basic
 // XEX_COMPRESSION_NORMAL: each block's payload is a sequence of
 // 2-byte-length-prefixed chunks (0 = end of block) whose concatenated
 // payload is one continuous raw LZX bitstream.
-bool degather_compressed_blocks(std::span<const std::byte> body, std::vector<std::byte>& out_bitstream,
-                                std::string* error) {
+bool degather_compressed_blocks(std::span<const std::byte> body, const CompressedBlock& first,
+                                std::vector<std::byte>& out_bitstream, std::string* error) {
   out_bitstream.clear();
   return walk_compressed_block_chain(
-      body,
+      body, first,
       [&](std::span<const std::byte> payload) {
         std::size_t chunk_cursor = 0u;
         while (true) {
@@ -89,46 +89,33 @@ bool degather_compressed_blocks(std::span<const std::byte> body, std::vector<std
 
 }  // namespace
 
-// The xex2_compressed_block_info outer chain (4-byte big-endian block_size +
-// 20-byte SHA1 digest, block_size counting the header itself, terminated by
-// a bare 4-byte zero block_size) is shared, byte-for-byte, by both
-// XEX_COMPRESSION_NORMAL and XEX_COMPRESSION_DELTA bodies - only the
-// *payload interpretation* differs between them (see degather_compressed_
-// blocks() vs apply_image_delta() below). This walks the chain once,
-// validating each block's hash over its payload, and invokes `on_payload`
-// with each validated payload in order; `on_payload` returns false (and
-// must set *error itself) to abort the walk.
-bool walk_compressed_block_chain(std::span<const std::byte> body,
+// The compressed block chain is shared by XEX_COMPRESSION_NORMAL and
+// XEX_COMPRESSION_DELTA bodies. The header describes the first block (length
+// and SHA-1 over the whole block); every block begins with the same
+// description of the next one, and a zero length ends the chain. Only the
+// payload after that description differs between the two compression types.
+bool walk_compressed_block_chain(std::span<const std::byte> body, const CompressedBlock& first,
                                  const std::function<bool(std::span<const std::byte>)>& on_payload,
                                  std::string* error) {
   std::size_t cursor = 0u;
-  while (true) {
-    // The chain terminator is a bare 4-byte zero block_size field - it does
-    // not need a full 24-byte header (hash + payload) to follow, so only
-    // require those 4 bytes until we know there is an actual block here.
-    if (!range_valid(cursor, 4u, body.size())) {
-      if (error) *error = "XEX compressed-block chain is truncated.";
-      return false;
-    }
-    const auto block_size = read_be32(body, cursor);
-    if (block_size == 0u) break;  // Terminator block.
-    if (block_size < 24u || !range_valid(cursor, block_size, body.size())) {
+  CompressedBlock next = first;
+  while (next.size != 0u) {
+    if (next.size < kCompressedBlockInfoSize || !range_valid(cursor, next.size, body.size())) {
       if (error) *error = "XEX compressed-block size is invalid.";
       return false;
     }
-    std::array<std::byte, 20> stored_hash{};
-    read_array(body, cursor + 4u, stored_hash);
-
-    const auto payload = body.subspan(cursor + 24u, block_size - 24u);
-    const auto computed_hash = crypto::sha1(payload);
-    if (!std::equal(computed_hash.begin(), computed_hash.end(), stored_hash.begin())) {
+    const auto block = body.subspan(cursor, next.size);
+    const auto computed_hash = crypto::sha1(block);
+    if (!std::equal(computed_hash.begin(), computed_hash.end(), next.digest.begin())) {
       if (error) *error = "XEX compressed-block SHA1 digest mismatch (corrupt or truncated data).";
       return false;
     }
+    next.size = read_be32(block, 0u);
+    read_array(block, 4u, next.digest);
 
-    if (!on_payload(payload)) return false;
+    if (!on_payload(block.subspan(kCompressedBlockInfoSize))) return false;
 
-    cursor += block_size;
+    cursor += block.size();
   }
   return true;
 }
@@ -142,15 +129,11 @@ bool walk_compressed_block_chain(std::span<const std::byte> body,
 // to fail PE parsing later, closing the gap where XEX_COMPRESSION_NONE/
 // BASIC bodies previously had no integrity check at all. On failure with
 // the retail key, retries once with the devkit key before giving up.
-bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size,
-                     const XexSecurityInfo& security, const FileFormatInfo& format,
-                     std::span<const std::byte> reference_image, const XexDeltaPatchDescriptor& delta_patch,
-                     std::vector<std::byte>& out_effective, std::string* error) {
-  if (header_size > bytes.size()) {
-    if (error) *error = "XEX header_size exceeds the file size.";
-    return false;
-  }
-  const auto encrypted_body = bytes.subspan(header_size);
+bool decompress_body(const BodySource& source, const XexSecurityInfo& security,
+                     std::span<const std::byte> reference_image, std::vector<std::byte>& out_effective,
+                     std::string* error) {
+  const auto encrypted_body = source.encrypted;
+  const auto& format = source.format;
   const std::uint32_t target_size =
       security.image_size != 0u ? security.image_size : static_cast<std::uint32_t>(encrypted_body.size());
 
@@ -165,7 +148,15 @@ bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size
       }
       crypto::AesKey encrypted_image_key{};
       for (std::size_t i = 0; i < 16; ++i) encrypted_image_key[i] = security.encrypted_image_key[i];
-      const auto image_key = crypto::unwrap_image_key(wrapping_key, encrypted_image_key);
+      auto image_key = crypto::unwrap_image_key(wrapping_key, encrypted_image_key);
+      if (source.patch_key) {
+        const auto base_key = crypto::unwrap_image_key(wrapping_key, source.patch_key->wrapped_base_key);
+        if (crypto::unwrap_image_key(image_key, source.delta_patch.image_key_source) != base_key) {
+          attempt_error = "Title-update image key was not made for this base image.";
+          return false;
+        }
+        image_key = crypto::unwrap_image_key(image_key, source.patch_key->wrapped_patch_key);
+      }
       plain.resize(encrypted_body.size());
       if (!crypto::aes128_cbc_decrypt(image_key, encrypted_body, plain)) {
         attempt_error = "XEX AES-CBC decryption failed.";
@@ -184,13 +175,17 @@ bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size
         break;
       }
       case XexCompressionType::Basic: {
-        if (!decompress_basic(bytes, format.info_offset, format.info_size, plain, decoded_effective,
+        if (!decompress_basic(source.format_header, format.info_offset, format.info_size, plain, decoded_effective,
                               &attempt_error)) {
           return false;
         }
         break;
       }
       case XexCompressionType::Normal: {
+        if (!format.has_first_block) {
+          attempt_error = "XEX compression info is truncated.";
+          return false;
+        }
         std::uint32_t window_bits = 0;
         for (auto size = format.window_size; size > 1u; size >>= 1u) ++window_bits;
         if (!lzx::valid_window_bits(window_bits)) {
@@ -198,7 +193,7 @@ bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size
           return false;
         }
         std::vector<std::byte> bitstream;
-        if (!degather_compressed_blocks(plain, bitstream, &attempt_error)) return false;
+        if (!degather_compressed_blocks(plain, format.first_block, bitstream, &attempt_error)) return false;
         decoded_effective.assign(static_cast<std::size_t>(target_size), std::byte{0});
         const auto decoded = lzx::decode(bitstream, window_bits, reference_image, decoded_effective);
         if (!decoded.ok) {
@@ -212,13 +207,17 @@ bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size
         // framing (apply_image_delta() above), not XEX_COMPRESSION_NORMAL's
         // chunk-table-over-a-continuous-bitstream framing - the two share
         // only the outer xex2_compressed_block_info container.
+        if (!format.has_first_block) {
+          attempt_error = "XEX compression info is truncated.";
+          return false;
+        }
         std::uint32_t window_bits = 0;
         for (auto size = format.window_size; size > 1u; size >>= 1u) ++window_bits;
         if (!lzx::valid_window_bits(window_bits)) {
           attempt_error = "XEX LZX window size is invalid.";
           return false;
         }
-        if (!apply_image_delta(plain, window_bits, reference_image, delta_patch, target_size,
+        if (!apply_image_delta(plain, format.first_block, window_bits, reference_image, source.delta_patch, target_size,
                                decoded_effective, &attempt_error)) {
           return false;
         }

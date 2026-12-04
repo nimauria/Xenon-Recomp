@@ -5,6 +5,7 @@
 // defined here; the parsing stages are declared here and defined in the file
 // noted above each declaration. Not part of the public xenon/xbox API.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -170,6 +171,14 @@ constexpr std::size_t kDeltaPatchRecordHeaderOffset = 0x4Cu;
 
 constexpr std::size_t kDeltaPatchRecordHeaderSize = 12u;
 
+// xex2_compressed_block_info: the length and SHA-1 of one compressed block.
+struct CompressedBlock {
+  std::uint32_t size{};
+  std::array<std::byte, 20> digest{};
+};
+
+constexpr std::size_t kCompressedBlockInfoSize = 24u;
+
 struct FileFormatInfo {
   bool present{false};
   XexEncryptionType encryption{XexEncryptionType::None};
@@ -177,6 +186,27 @@ struct FileFormatInfo {
   std::uint32_t window_size{0x20000u};  // 128 KiB default if unspecified.
   std::size_t info_offset{0};
   std::size_t info_size{0};
+  // Normal and delta compression: the first block of the body's chain. Each
+  // block starts with the description of the one after it.
+  bool has_first_block{false};
+  CompressedBlock first_block{};
+};
+
+// What to decode and how: a XEX's own body, or a title update's body decoded
+// into the image described by the header the update builds.
+struct BodySource {
+  std::span<const std::byte> encrypted;
+  // The header `format` came from (it holds the basic-compression table).
+  std::span<const std::byte> format_header;
+  FileFormatInfo format{};
+  XexDeltaPatchDescriptor delta_patch{};
+  // A title update body has its own key, opened with the session key of the
+  // header the update builds. That key must also lead back to the base's.
+  struct PatchKey {
+    std::array<std::byte, 16> wrapped_patch_key{};
+    std::array<std::byte, 16> wrapped_base_key{};
+  };
+  std::optional<PatchKey> patch_key;
 };
 
 // --- format/optional_headers.cpp ---
@@ -207,16 +237,20 @@ bool verify_first_page_digest(const XexSecurityInfo& security, std::span<const s
                              std::string& error);
 
 // --- compression/body_decompression.cpp ---
-bool walk_compressed_block_chain(std::span<const std::byte> body,
+bool walk_compressed_block_chain(std::span<const std::byte> body, const CompressedBlock& first,
                                  const std::function<bool(std::span<const std::byte>)>& on_payload,
                                  std::string* error);
-bool decompress_body(std::span<const std::byte> bytes, std::uint32_t header_size,
-                     const XexSecurityInfo& security, const FileFormatInfo& format,
-                     std::span<const std::byte> reference_image, const XexDeltaPatchDescriptor& delta_patch,
-                     std::vector<std::byte>& out_effective, std::string* error);
+bool decompress_body(const BodySource& source, const XexSecurityInfo& security,
+                     std::span<const std::byte> reference_image, std::vector<std::byte>& out_effective,
+                     std::string* error);
+
+// --- xex_loader.cpp ---
+// parse_xex_image(), with the body taken from `body` instead of from `bytes`.
+bool parse_image(std::span<const std::byte> bytes, const BodySource* body, XexImage& out_image,
+                 std::string* error, std::span<const std::byte> reference_image);
 
 // --- title_updates/image_delta.cpp ---
-bool apply_image_delta(std::span<const std::byte> body, std::uint32_t window_bits,
+bool apply_image_delta(std::span<const std::byte> body, const CompressedBlock& first, std::uint32_t window_bits,
                        std::span<const std::byte> reference_image, const XexDeltaPatchDescriptor& delta_patch,
                        std::uint32_t target_size, std::vector<std::byte>& out_effective, std::string* error);
 bool reconstruct_patch_header_bytes(std::span<const std::byte> base_header_bytes,

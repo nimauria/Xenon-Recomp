@@ -440,7 +440,6 @@ struct XexSeeds {
   std::vector<Seed> files;
   // The Normal-compressed fixture's parts, for the LZX-body target.
   xexf::XexBuildResult normal_fixture;
-  Bytes normal_header;
   Bytes normal_lzx;
 };
 
@@ -511,16 +510,14 @@ XexSeeds make_xex_seeds() {
       lzx.insert(lzx.end(), block.begin(), block.end());
       aligned = !aligned;
     }
-    const std::uint32_t window[] = {1u << kWindowBits};
-    auto header = xexf::rebuild_header_with_file_format_info(fixture, ffi_body(0u, 2u, window));
     const auto chain = xexf::build_compressed_block_chain(lzx);
-    auto file = join(header, chain);
+    auto header = xexf::rebuild_header_with_file_format_info(fixture, chain.file_format_info(0u, 2u, 1u << kWindowBits));
+    auto file = join(header, chain.bytes);
     seeds.files.push_back({file, header_regions(fixture, file.size())});
     seeds.normal_fixture = fixture;
-    seeds.normal_header = header;
     seeds.normal_lzx = lzx;
 
-    auto padded = chain;
+    auto padded = chain.bytes;
     padded.resize((padded.size() + 15u) & ~std::size_t{15});
     xbox::crypto::AesKey image_key{};
     for (std::size_t i = 0; i < image_key.size(); ++i) image_key[i] = static_cast<std::byte>(i * 7u + 1u);
@@ -528,7 +525,7 @@ XexSeeds make_xex_seeds() {
     xbox::crypto::aes128_encrypt_block(xbox::crypto::retail_key(), image_key, wrapped);
     Bytes encrypted(padded.size());
     xbox::crypto::aes128_cbc_encrypt(image_key, padded, encrypted);
-    auto enc_header = xexf::rebuild_header_with_file_format_info(fixture, ffi_body(1u, 2u, window));
+    auto enc_header = xexf::rebuild_header_with_file_format_info(fixture, chain.file_format_info(1u, 2u, 1u << kWindowBits));
     const auto security = (std::to_integer<std::uint32_t>(enc_header[0x10]) << 24) |
                           (std::to_integer<std::uint32_t>(enc_header[0x11]) << 16) |
                           (std::to_integer<std::uint32_t>(enc_header[0x12]) << 8) |
@@ -857,7 +854,9 @@ int main() {
   // and PE parsing instead of stopping at the hash check.
   fuzz_target("xex_lzx_body", {Seed{xex.normal_lzx}}, iterations, [&](std::span<const std::byte> lzx) {
     const auto chain = xexf::build_compressed_block_chain(lzx);
-    return run_xex(join(xex.normal_header, chain));
+    const auto header = xexf::rebuild_header_with_file_format_info(xex.normal_fixture,
+                                                                   chain.file_format_info(0u, 2u, 1u << 17u));
+    return run_xex(join(header, chain.bytes));
   });
 
   // --- LZX ------------------------------------------------------------------

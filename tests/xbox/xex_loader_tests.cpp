@@ -85,15 +85,9 @@ void test_image_size_beyond_console_memory_rejected() {
     auto fixture = make_uncompressed_fixture();
     auto file = fixture.file;
     if (compression == 2u) {
-      ByteWriter ffi;
-      ffi.append_be32(12u);
-      ffi.append_be16(0u);
-      ffi.append_be16(2u);
-      ffi.append_be32(1u << 17);
-      auto header = rebuild_header_with_file_format_info(fixture, ffi.data());
       const auto chain = build_compressed_block_chain(xbox::lzx::encode_uncompressed(fixture.plain_body, 17u));
-      file = header;
-      file.insert(file.end(), chain.begin(), chain.end());
+      file = rebuild_header_with_file_format_info(fixture, chain.file_format_info(0u, 2u, 1u << 17));
+      file.insert(file.end(), chain.bytes.begin(), chain.bytes.end());
     }
     const auto security = read_file_be32(file, 0x10);
     write_file_be32(file, security + 4u, 0x82000000u);
@@ -898,68 +892,43 @@ void test_normal_compression_round_trip() {
   opts.with_import_libraries = false;
   auto fixture = build_base_xex(pe, opts);
 
-  // LZX-"compress" the body as a spec-legal uncompressed-block LZX stream
-  // (real bitstream, real block framing - just not entropy-coded), then wrap
-  // it in the XEX compressed-block-info chain (size+SHA1 header) the real
-  // format requires.
+  // The body as an LZX stream of uncompressed blocks, in a chain of one block
+  // and of three (each block naming the next).
   constexpr std::uint32_t kWindowBits = 17;
   const auto lzx_stream = xbox::lzx::encode_uncompressed(fixture.plain_body, kWindowBits);
-  auto compressed_body = build_compressed_block_chain(lzx_stream);
+  for (const std::size_t blocks : {std::size_t{1}, std::size_t{3}}) {
+    const auto chain = build_compressed_block_chain(lzx_stream, false, blocks);
+    auto file = rebuild_header_with_file_format_info(fixture, chain.file_format_info(0u, 2u, 1u << kWindowBits));
+    const auto header_size = file.size();
+    file.insert(file.end(), chain.bytes.begin(), chain.bytes.end());
 
-  ByteWriter header;
-  header.append_bytes(std::span<const std::byte>(fixture.file.data(), fixture.file_format_info_offset));
-  const auto ffi_offset = header.size();
-  header.append_be32(12u);  // info_size: 8-byte header + 4-byte window_size
-  header.append_be16(0u);   // encryption = None
-  header.append_be16(2u);   // compression = Normal
-  header.append_be32(1u << kWindowBits);
-  const auto tail_start = fixture.file_format_info_offset + 8u;
-  header.append_bytes(std::span<const std::byte>(fixture.file.data() + tail_start,
-                                                 fixture.header_size - tail_start));
-  auto header_bytes = header.take();
-  const auto size_delta = header_bytes.size() - fixture.header_size;
+    xbox::XexImage image{};
+    std::string error;
+    const bool ok = xbox::parse_xex_image(file, image, &error);
+    assert(ok && error.empty());
+    assert(image.compression_type == xbox::XexCompressionType::Normal);
+    assert(image.effective_image == fixture.plain_body);
 
-  const auto new_header_size = static_cast<std::uint32_t>(header_bytes.size());
-  header_bytes[8] = static_cast<std::byte>((new_header_size >> 24) & 0xFFu);
-  header_bytes[9] = static_cast<std::byte>((new_header_size >> 16) & 0xFFu);
-  header_bytes[10] = static_cast<std::byte>((new_header_size >> 8) & 0xFFu);
-  header_bytes[11] = static_cast<std::byte>(new_header_size & 0xFFu);
-  const auto orig_security_offset =
-      static_cast<std::uint32_t>(fixture.file[0x10]) << 24 | static_cast<std::uint32_t>(fixture.file[0x11]) << 16 |
-      static_cast<std::uint32_t>(fixture.file[0x12]) << 8 | static_cast<std::uint32_t>(fixture.file[0x13]);
-  const auto new_security_offset = orig_security_offset + static_cast<std::uint32_t>(size_delta);
-  header_bytes[0x10] = static_cast<std::byte>((new_security_offset >> 24) & 0xFFu);
-  header_bytes[0x11] = static_cast<std::byte>((new_security_offset >> 16) & 0xFFu);
-  header_bytes[0x12] = static_cast<std::byte>((new_security_offset >> 8) & 0xFFu);
-  header_bytes[0x13] = static_cast<std::byte>(new_security_offset & 0xFFu);
-
-  const auto opt_count =
-      static_cast<std::uint32_t>(fixture.file[0x14]) << 24 | static_cast<std::uint32_t>(fixture.file[0x15]) << 16 |
-      static_cast<std::uint32_t>(fixture.file[0x16]) << 8 | static_cast<std::uint32_t>(fixture.file[0x17]);
-  for (std::uint32_t i = 0; i < opt_count; ++i) {
-    const auto entry_offset = 0x18u + i * 8u;
-    const auto key = static_cast<std::uint32_t>(header_bytes[entry_offset]) << 24 |
-                     static_cast<std::uint32_t>(header_bytes[entry_offset + 1]) << 16 |
-                     static_cast<std::uint32_t>(header_bytes[entry_offset + 2]) << 8 |
-                     static_cast<std::uint32_t>(header_bytes[entry_offset + 3]);
-    if (key == kFileFormatInfoKey) {
-      header_bytes[entry_offset + 4] = static_cast<std::byte>((ffi_offset >> 24) & 0xFFu);
-      header_bytes[entry_offset + 5] = static_cast<std::byte>((ffi_offset >> 16) & 0xFFu);
-      header_bytes[entry_offset + 6] = static_cast<std::byte>((ffi_offset >> 8) & 0xFFu);
-      header_bytes[entry_offset + 7] = static_cast<std::byte>(ffi_offset & 0xFFu);
-    }
+    // Damage to the last block is caught by the digest its predecessor holds.
+    auto damaged = file;
+    damaged[header_size + chain.bytes.size() - 8u] ^= std::byte{0xFF};
+    assert(!xbox::parse_xex_image(damaged, image, &error));
+    assert(error.find("SHA1") != std::string::npos);
   }
 
-  std::vector<std::byte> file = header_bytes;
-  file.insert(file.end(), compressed_body.begin(), compressed_body.end());
-
+  // Compression info without the first block's description is rejected.
+  const std::uint32_t window = 1u << kWindowBits;
+  ByteWriter short_info;
+  short_info.append_be32(12u);
+  short_info.append_be16(0u);
+  short_info.append_be16(2u);
+  short_info.append_be32(window);
+  auto file = rebuild_header_with_file_format_info(fixture, short_info.data());
+  file.insert(file.end(), lzx_stream.begin(), lzx_stream.end());
   xbox::XexImage image{};
   std::string error;
-  const bool ok = xbox::parse_xex_image(file, image, &error);
-  assert(ok && error.empty());
-  assert(image.compression_type == xbox::XexCompressionType::Normal);
-  assert(image.effective_image.size() == fixture.plain_body.size());
-  assert(image.effective_image == fixture.plain_body);
+  assert(!xbox::parse_xex_image(file, image, &error));
+  assert(error.find("compression info") != std::string::npos);
 }
 
 // A full retail-shaped pipeline test: encrypted (AES-128-CBC) +
@@ -999,7 +968,8 @@ void test_retail_shaped_pipeline_encrypted_huffman_normal_compression() {
       aligned = !aligned;
     }
   }
-  auto compressed_body = build_compressed_block_chain(lzx_stream);
+  const auto chain = build_compressed_block_chain(lzx_stream);
+  auto compressed_body = chain.bytes;
 
   // AES-128-CBC-encrypt the compressed body (zero IV, matching XEX's
   // encryption scheme) under a per-title image key that is itself wrapped
@@ -1015,12 +985,7 @@ void test_retail_shaped_pipeline_encrypted_huffman_normal_compression() {
   std::vector<std::byte> encrypted_body(compressed_body.size());
   xbox::crypto::aes128_cbc_encrypt(image_key, compressed_body, encrypted_body);
 
-  ByteWriter ffi;
-  ffi.append_be32(12u);  // info_size: 8-byte header + 4-byte window_size
-  ffi.append_be16(1u);   // encryption = Normal
-  ffi.append_be16(2u);   // compression = Normal
-  ffi.append_be32(1u << kWindowBits);
-  auto header_bytes = rebuild_header_with_file_format_info(fixture, ffi.data());
+  auto header_bytes = rebuild_header_with_file_format_info(fixture, chain.file_format_info(1u, 2u, 1u << kWindowBits));
 
   // Patch security_info.encrypted_image_key (XEX2 offset 0x150 from
   // security_offset, which has already been shifted for the FFI size delta
@@ -1134,35 +1099,9 @@ void test_normal_compression_rejects_corrupt_block_hash() {
   auto fixture = build_base_xex(pe, opts);
   constexpr std::uint32_t kWindowBits = 17;
   const auto lzx_stream = xbox::lzx::encode_uncompressed(fixture.plain_body, kWindowBits);
-  auto compressed_body = build_compressed_block_chain(lzx_stream, /*corrupt_hash=*/true);
-
-  ByteWriter header;
-  header.append_bytes(std::span<const std::byte>(fixture.file.data(), fixture.file_format_info_offset));
-  header.append_be32(12u);
-  header.append_be16(0u);
-  header.append_be16(2u);
-  header.append_be32(1u << kWindowBits);
-  const auto tail_start = fixture.file_format_info_offset + 8u;
-  header.append_bytes(std::span<const std::byte>(fixture.file.data() + tail_start,
-                                                 fixture.header_size - tail_start));
-  auto header_bytes = header.take();
-  const auto size_delta = header_bytes.size() - fixture.header_size;
-  const auto new_header_size = static_cast<std::uint32_t>(header_bytes.size());
-  header_bytes[8] = static_cast<std::byte>((new_header_size >> 24) & 0xFFu);
-  header_bytes[9] = static_cast<std::byte>((new_header_size >> 16) & 0xFFu);
-  header_bytes[10] = static_cast<std::byte>((new_header_size >> 8) & 0xFFu);
-  header_bytes[11] = static_cast<std::byte>(new_header_size & 0xFFu);
-  const auto orig_security_offset =
-      static_cast<std::uint32_t>(fixture.file[0x10]) << 24 | static_cast<std::uint32_t>(fixture.file[0x11]) << 16 |
-      static_cast<std::uint32_t>(fixture.file[0x12]) << 8 | static_cast<std::uint32_t>(fixture.file[0x13]);
-  const auto new_security_offset = orig_security_offset + static_cast<std::uint32_t>(size_delta);
-  header_bytes[0x10] = static_cast<std::byte>((new_security_offset >> 24) & 0xFFu);
-  header_bytes[0x11] = static_cast<std::byte>((new_security_offset >> 16) & 0xFFu);
-  header_bytes[0x12] = static_cast<std::byte>((new_security_offset >> 8) & 0xFFu);
-  header_bytes[0x13] = static_cast<std::byte>(new_security_offset & 0xFFu);
-
-  std::vector<std::byte> file = header_bytes;
-  file.insert(file.end(), compressed_body.begin(), compressed_body.end());
+  const auto chain = build_compressed_block_chain(lzx_stream, /*corrupt_hash=*/true);
+  auto file = rebuild_header_with_file_format_info(fixture, chain.file_format_info(0u, 2u, 1u << kWindowBits));
+  file.insert(file.end(), chain.bytes.begin(), chain.bytes.end());
 
   xbox::XexImage image{};
   std::string error;
@@ -1324,14 +1263,9 @@ void test_title_update_delta_patch_reconstructs_with_real_record_framing() {
                                                         static_cast<std::uint16_t>(marker_payload.size()),
                                                         marker_payload));
   auto records = records_writer.take();
-  auto compressed_body = build_delta_block_chain(records);
-
-  ByteWriter ffi;
-  ffi.append_be32(12u);  // info_size: 8-byte header + 4-byte window_size
-  ffi.append_be16(0u);   // encryption = None
-  ffi.append_be16(3u);   // compression = Delta
-  ffi.append_be32(1u << kWindowBits);
-  auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, ffi.data());
+  const auto chain = build_delta_block_chain(records);
+  const auto& compressed_body = chain.bytes;
+  auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, chain.file_format_info(0u, 3u, 1u << kWindowBits));
   const auto size_delta =
       static_cast<std::int64_t>(header_bytes.size()) - static_cast<std::int64_t>(patch_fixture.header_size);
   shift_opt_header_table_entry(patch_fixture, header_bytes, kDeltaPatchDescriptorKey, size_delta);
@@ -1385,14 +1319,9 @@ void test_title_update_delta_patch_rejects_wrong_base_version() {
   // A minimal, empty record chain (immediately hits the all-zero
   // terminator) - validation must reject before this is ever reached.
   std::array<std::byte, 12> empty_records{};
-  auto compressed_body = build_delta_block_chain(empty_records);
-
-  ByteWriter ffi;
-  ffi.append_be32(12u);
-  ffi.append_be16(0u);
-  ffi.append_be16(3u);  // compression = Delta
-  ffi.append_be32(1u << 17u);
-  auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, ffi.data());
+  const auto chain = build_delta_block_chain(empty_records);
+  const auto& compressed_body = chain.bytes;
+  auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, chain.file_format_info(0u, 3u, 1u << 17u));
   const auto size_delta =
       static_cast<std::int64_t>(header_bytes.size()) - static_cast<std::int64_t>(patch_fixture.header_size);
   shift_opt_header_table_entry(patch_fixture, header_bytes, kDeltaPatchDescriptorKey, size_delta);
@@ -1426,14 +1355,9 @@ void test_title_update_delta_patch_rejects_malformed_records() {
     patch_opts.delta_base_signature_digest = xbox::crypto::sha1(base_image.security.rsa_signature);
     patch_opts.delta_source_version = base_image.execution_info.version.value;
     auto patch_fixture = build_base_xex(patch_pe, patch_opts);
-    auto compressed_body = build_delta_block_chain(records, corrupt_hash);
-
-    ByteWriter ffi;
-    ffi.append_be32(12u);
-    ffi.append_be16(0u);
-    ffi.append_be16(3u);
-    ffi.append_be32(1u << 17u);
-    auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, ffi.data());
+    const auto chain = build_delta_block_chain(records, corrupt_hash);
+    const auto& compressed_body = chain.bytes;
+    auto header_bytes = rebuild_header_with_file_format_info(patch_fixture, chain.file_format_info(0u, 3u, 1u << 17u));
     const auto size_delta =
         static_cast<std::int64_t>(header_bytes.size()) - static_cast<std::int64_t>(patch_fixture.header_size);
     shift_opt_header_table_entry(patch_fixture, header_bytes, kDeltaPatchDescriptorKey, size_delta);
@@ -1475,12 +1399,9 @@ void test_title_update_delta_patch_rejects_malformed_records() {
 // just the media_id field to a third, distinct value neither the base nor
 // the patch's on-disk header ever declared on their own.
 //
-// Note: the patch's own on-disk execution_info (title_id/media_id) must
-// already agree with the base image - real XEXP title updates always keep
-// those identical between base and patch (they describe the same disc/
-// media), and apply_title_update() validates them from the patch's own
-// on-disk header *before* header-delta reconstruction runs, exactly like
-// real hardware's is_patch()/title-ID checks. What this test proves is that
+// Note: where a patch's own header does carry execution_info (this fixture's
+// does; real updates often omit it), its title_id/media_id must agree with
+// the base image. What this test proves is that
 // the value downstream consumers actually see after reconstruction is the
 // *record-patched* one, not simply whatever the shared base/patch on-disk
 // value happened to be - i.e. that the splice+LZX-record pipeline actually
@@ -1554,6 +1475,138 @@ void test_title_update_header_delta_reconstructs_media_id() {
   // still be intact (title ID lives right next to media_id and was not
   // touched by the record).
   assert(patched.title_id == base_image.title_id);
+}
+
+// The shape real updates have: the file's own header holds only its
+// compression and delta descriptions (no title or media), the resulting header
+// is built from the base's, and the body is encrypted with a key that opens
+// under that header's session key - which in turn must lead back to the base's.
+std::vector<std::byte> make_encrypted_update(const xbox::XexImage& base, const XexBuildResult& base_fixture,
+                                             const xbox::crypto::AesKey& base_session, bool wrong_base,
+                                             bool with_descriptor) {
+  // The update's resulting header: the base's, with a new wrapped image key.
+  xbox::crypto::AesKey target_session{}, body_key{};
+  for (std::size_t i = 0; i < 16u; ++i) {
+    target_session[i] = static_cast<std::byte>(0x40u + i);
+    body_key[i] = static_cast<std::byte>(0x90u + i * 3u);
+  }
+  xbox::crypto::AesKey target_wrapped{}, patch_wrapped{}, source{};
+  xbox::crypto::aes128_encrypt_block(xbox::crypto::retail_key(), target_session, target_wrapped);
+  xbox::crypto::aes128_encrypt_block(target_session, body_key, patch_wrapped);
+  auto claimed = base_session;
+  if (wrong_base) claimed[0] ^= std::byte{1};
+  xbox::crypto::aes128_encrypt_block(target_session, claimed, source);
+
+  const auto security = static_cast<std::size_t>(read_file_be32(base_fixture.file, 0x10));
+  ByteWriter new_key_record;
+  const auto key_at = static_cast<std::uint32_t>(security + 0x150u);
+  const auto key_stream = xbox::lzx::encode_uncompressed(target_wrapped, 17u);
+  new_key_record.append_be32(key_at);
+  new_key_record.append_be32(key_at);
+  new_key_record.append_be16(16u);
+  new_key_record.append_be16(static_cast<std::uint16_t>(key_stream.size()));
+  new_key_record.append_bytes(key_stream);
+  const auto key_record = new_key_record.take();
+
+  // .data of the image gets sixteen new bytes.
+  std::array<std::byte, 16> marker{};
+  marker.fill(std::byte{0x5A});
+  const auto marker_stream = xbox::lzx::encode_uncompressed(marker, 17u);
+  const auto records = build_delta_patch_record(0u, 0x32000u, 16u, static_cast<std::uint16_t>(marker_stream.size()),
+                                                marker_stream);
+  const auto chain = build_delta_block_chain(records);
+  auto body = chain.bytes;
+  body.resize((body.size() + 15u) & ~std::size_t{15});
+  std::vector<std::byte> encrypted(body.size());
+  xbox::crypto::aes128_cbc_encrypt(body_key, body, encrypted);
+
+  // The update file's own header: file format info, the delta descriptor and
+  // a security block carrying the wrapped body key.
+  constexpr std::size_t kHeader = 0x800u, kSecurity = 0x28u, kInfo = 0x1D0u, kDescriptor = 0x200u;
+  std::vector<std::byte> header(kHeader, std::byte{0});
+  const auto put32 = [&](std::size_t at, std::uint32_t value) { write_file_be32(header, at, value); };
+  put32(0x00, 0x58455832u);
+  put32(0x04, 0x00000050u);  // module patch, delta
+  put32(0x08, static_cast<std::uint32_t>(kHeader));
+  put32(0x10, static_cast<std::uint32_t>(kSecurity));
+  put32(0x14, with_descriptor ? 2u : 1u);
+  put32(0x18, kFileFormatInfoKey);
+  put32(0x1C, static_cast<std::uint32_t>(kInfo));
+  if (with_descriptor) {
+    put32(0x20, kDeltaPatchDescriptorKey);
+    put32(0x24, static_cast<std::uint32_t>(kDescriptor));
+  }
+  put32(kSecurity, 0x184u);
+  put32(kSecurity + 4u, static_cast<std::uint32_t>(base.effective_image.size()));
+  std::copy(patch_wrapped.begin(), patch_wrapped.end(), header.begin() + kSecurity + 0x150u);
+  const auto info = chain.file_format_info(1u, 3u, 1u << 17u);
+  std::copy(info.begin(), info.end(), header.begin() + kInfo);
+  ByteWriter descriptor;
+  descriptor.append_be32(static_cast<std::uint32_t>(0x4Cu + key_record.size()));
+  descriptor.append_be32(0x00010002u);
+  descriptor.append_be32(base.execution_info.version.value);
+  descriptor.append_bytes(xbox::crypto::sha1(base.security.rsa_signature));
+  descriptor.append_bytes(source);
+  descriptor.append_be32(static_cast<std::uint32_t>(base_fixture.header_size));  // size of target headers
+  descriptor.append_be32(0u);
+  descriptor.append_be32(static_cast<std::uint32_t>(base_fixture.header_size));
+  descriptor.append_be32(0u);
+  descriptor.append_be32(0u);
+  descriptor.append_be32(0u);
+  descriptor.append_be32(0u);
+  descriptor.append_bytes(key_record);
+  const auto described = descriptor.take();
+  std::copy(described.begin(), described.end(), header.begin() + kDescriptor);
+
+  header.insert(header.end(), encrypted.begin(), encrypted.end());
+  return header;
+}
+
+void test_title_update_encrypted_with_a_header_built_from_the_base() {
+  auto pe = build_pe_body(kImageBase, /*with_export=*/false);
+  XexBuildOptions opts{};
+  opts.with_import_libraries = false;
+  auto fixture = build_base_xex(pe, opts);
+  // The base itself is encrypted under its own session key.
+  xbox::crypto::AesKey base_session{}, base_wrapped{};
+  for (std::size_t i = 0; i < 16u; ++i) base_session[i] = static_cast<std::byte>(0x11u * i + 5u);
+  xbox::crypto::aes128_encrypt_block(xbox::crypto::retail_key(), base_session, base_wrapped);
+  ByteWriter info;
+  info.append_be32(8u);
+  info.append_be16(1u);
+  info.append_be16(0u);
+  auto base_file = rebuild_header_with_file_format_info(fixture, info.data());
+  const auto security = static_cast<std::size_t>(read_file_be32(base_file, 0x10));
+  std::copy(base_wrapped.begin(), base_wrapped.end(), base_file.begin() + security + 0x150u);
+  auto plain = fixture.plain_body;
+  plain.resize((plain.size() + 15u) & ~std::size_t{15});
+  std::vector<std::byte> cipher(plain.size());
+  xbox::crypto::aes128_cbc_encrypt(base_session, plain, cipher);
+  fixture.header_size = base_file.size();
+  fixture.file = base_file;
+  fixture.file.insert(fixture.file.end(), cipher.begin(), cipher.end());
+
+  xbox::XexImage base{};
+  std::string error;
+  assert(xbox::parse_xex_image(fixture.file, base, &error));
+
+  xbox::XexImage patched{};
+  const auto update = make_encrypted_update(base, fixture, base_session, false, true);
+  const bool ok = xbox::apply_title_update(base, update, patched, &error);
+  assert(ok && error.empty());
+  auto expected = base.effective_image;
+  std::fill(expected.begin() + 0x32000, expected.begin() + 0x32010, std::byte{0x5A});
+  assert(patched.effective_image == expected);
+  assert(patched.title_id == base.title_id);
+
+  // A key that does not lead back to this base is refused.
+  assert(!xbox::apply_title_update(base, make_encrypted_update(base, fixture, base_session, true, true), patched,
+                                   &error));
+  assert(error.find("image key") != std::string::npos);
+  // A file naming neither a title nor, by a descriptor, a base is refused.
+  assert(!xbox::apply_title_update(base, make_encrypted_update(base, fixture, base_session, false, false), patched,
+                                   &error));
+  assert(error.find("identify") != std::string::npos);
 }
 
 // A header-delta descriptor whose delta_headers_source_size overruns the
@@ -1765,6 +1818,7 @@ int main() {
   test_title_update_delta_patch_rejects_wrong_base_version();
   test_title_update_delta_patch_rejects_malformed_records();
   test_title_update_header_delta_reconstructs_media_id();
+  test_title_update_encrypted_with_a_header_built_from_the_base();
   test_title_update_header_delta_rejects_out_of_range_source();
   test_title_update_header_delta_rejects_overflowing_target_offset();
   test_title_update_header_delta_rejects_malformed_record();
