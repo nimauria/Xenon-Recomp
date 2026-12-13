@@ -1878,6 +1878,7 @@ ConstantBuffer<TransferConstants> transfer : register(b0);
 }  // namespace
 
 std::string unorm24_depth_write_hlsl(Unorm24DepthWrite write) {
+  write = unorm24_write_encoding(write);
   // uint -> float rounds to nearest even, as unorm24_depth_for_write() does;
   // the power-of-two scales are exact.
   if (write == Unorm24DepthWrite::PowerOfTwo)
@@ -1895,6 +1896,41 @@ std::string unorm24_depth_write_hlsl(Unorm24DepthWrite write) {
   return R"hlsl(float xe_unorm24_depth_out(uint code) {
   code &= 0xFFFFFFu;
   return float(2u * code + 1u + (code >> 23u)) * (1.0 / 33554432.0);
+}
+)hlsl";
+}
+
+std::string unorm24_depth_read_hlsl(Unorm24DepthWrite write) {
+  if (unorm24_samples_by_reciprocal(write))
+    // The code whose product with float32(1 / (2^24 - 1)) is `d`
+    // (unorm24_code_from_sampled): depth * 2^24 sits up to two above it.
+    return R"hlsl(uint xe_pack_unorm24(float d) {
+  if (!(d > 0.0)) return 0u;
+  d = min(d, 1.0);
+  const int rounded = int(round(d * 16777216.0));
+  const float scale = asfloat(0x33800001u);
+  const int offsets[4] = {-1, -2, 0, 1};
+  [unroll] for (int i = 0; i < 4; ++i) {
+    const int code = rounded + offsets[i];
+    precise float product = float(code) * scale;
+    if (code >= 0 && code <= 0xFFFFFF && product == d) return uint(code);
+  }
+  return uint(clamp(rounded, 0, 0xFFFFFF));
+}
+)hlsl";
+  // nearbyint(clamp(d, 0, 1) * 16777215) without doubles: x = i + (f - d) with
+  // a = d * 2^24 = i + f exact, rounding half to even.
+  return R"hlsl(uint xe_pack_unorm24(float d) {
+  if (!(d > 0.0)) return 0u;
+  d = min(d, 1.0);
+  const float a = d * 16777216.0;
+  const float i = floor(a);
+  const float g = (a - i) - d;
+  const uint base = uint(i);
+  int r = 0;
+  if (g > 0.5 || (g == 0.5 && (base & 1u) != 0u)) r = 1;
+  else if (g < -0.5 || (g == -0.5 && (base & 1u) != 0u)) r = -1;
+  return min(uint(int(base) + r), 0xFFFFFFu);
 }
 )hlsl";
 }
@@ -1920,7 +1956,7 @@ LoweredShader make_edram_depth_transfer_shader(MsaaSamples source_host_samples,
     out << "Texture2DMS<float," << count << "> SourceDepth : register(t0);\n"
         << "Texture2DMS<uint4," << count << "> SourceStencil : register(t1);\n";
   }
-  if (unorm24) out << edram_word_codec_hlsl() << unorm24_depth_write_hlsl(unorm24_write);
+  if (unorm24) out << edram_word_codec_hlsl(unorm24_write) << unorm24_depth_write_hlsl(unorm24_write);
   switch (pass) {
     case EdramDepthTransferPass::DepthAndStencil:
       out << "struct Output { float depth : SV_Depth; uint stencil : SV_StencilRef; };\n"
@@ -2024,20 +2060,6 @@ uint xe_pack_rg16(uint4 v) { return (v.x & 0xFFFFu) | (v.y << 16u); }
 uint4 xe_unpack_rg16(uint w) { return uint4(w & 0xFFFFu, w >> 16u, 0u, 0u); }
 uint xe_pack_r32f(float4 v) { return asuint(v.x); }
 float4 xe_unpack_r32f(uint w) { return float4(asfloat(w), 0.0, 0.0, 1.0); }
-// nearbyint(clamp(d, 0, 1) * 16777215) without doubles: x = i + (f - d) with
-// a = d * 2^24 = i + f exact, rounding half to even.
-uint xe_pack_unorm24(float d) {
-  if (!(d > 0.0)) return 0u;
-  d = min(d, 1.0);
-  const float a = d * 16777216.0;
-  const float i = floor(a);
-  const float g = (a - i) - d;
-  const uint base = uint(i);
-  int r = 0;
-  if (g > 0.5 || (g == 0.5 && (base & 1u) != 0u)) r = 1;
-  else if (g < -0.5 || (g == -0.5 && (base & 1u) != 0u)) r = -1;
-  return min(uint(int(base) + r), 0xFFFFFFu);
-}
 float xe_unpack_unorm24(uint bits) { return float(bits + (bits >> 23u)) * (1.0 / 16777216.0); }
 uint xe_pack_float20e4(float v) {
   if (!(v > 0.0)) return 0u;
@@ -2134,11 +2156,14 @@ std::uint64_t converting_transfer_hash(MsaaSamples source_host_samples,
 
 }  // namespace
 
-std::string_view edram_word_codec_hlsl() noexcept { return kEdramWordCodecHlsl; }
+std::string edram_word_codec_hlsl(Unorm24DepthWrite unorm24_write) {
+  return std::string(kEdramWordCodecHlsl) + unorm24_depth_read_hlsl(unorm24_write);
+}
 
 LoweredShader make_edram_converting_color_transfer_shader(MsaaSamples source_host_samples,
                                                           EdramTransferEndpoint source,
-                                                          ColorRenderTargetFormat destination) {
+                                                          ColorRenderTargetFormat destination,
+                                                          Unorm24DepthWrite unorm24_write) {
   const auto count = 1u << static_cast<unsigned>(source_host_samples);
   LoweredShader result{};
   result.stage = ShaderStage::Pixel;
@@ -2149,7 +2174,8 @@ LoweredShader make_edram_converting_color_transfer_shader(MsaaSamples source_hos
   out << "struct TransferConstants { uint4 destination; uint4 source; uint4 extent; };\n"
       << kEdramTransferConstantsBinding;
   write_converting_source(out, source_host_samples, source, true);
-  out << kEdramWordCodecHlsl << (color_host_transfers_as_integer(destination) ? "uint4" : "float4")
+  out << edram_word_codec_hlsl(unorm24_write)
+      << (color_host_transfers_as_integer(destination) ? "uint4" : "float4")
       << " main(float4 position : SV_Position, uint host_sample : SV_SampleIndex)"
          " : SV_Target0 {\n"
       << kEdramTransferMappingHlsl;
@@ -2159,7 +2185,8 @@ LoweredShader make_edram_converting_color_transfer_shader(MsaaSamples source_hos
   const EdramTransferEndpoint destination_endpoint{false, static_cast<std::uint8_t>(destination)};
   result.source_hash = hash_text("xenon.transfer.edram.converting.color.v2") ^
                        converting_transfer_hash(source_host_samples, source,
-                                                destination_endpoint, 0u);
+                                                destination_endpoint, 0u) ^
+                       (source.depth ? std::uint64_t(unorm24_write) << 60u : 0u);
   result.translation_hash = hash_text(result.hlsl);
   result.complete = (count == 1 || count == 2 || count == 4) && source_ok && !unpack.empty() &&
                     edram_converting_transfer_supported(source, destination_endpoint);
@@ -2183,7 +2210,7 @@ LoweredShader make_edram_converting_depth_transfer_shader(MsaaSamples source_hos
          "uint4 stencil; };\n"
       << kEdramTransferConstantsBinding;
   write_converting_source(out, source_host_samples, source, true);
-  out << kEdramWordCodecHlsl << unorm24_depth_write_hlsl(unorm24_write);
+  out << edram_word_codec_hlsl(unorm24_write) << unorm24_depth_write_hlsl(unorm24_write);
   switch (pass) {
     case EdramDepthTransferPass::DepthAndStencil:
       out << "struct Output { float depth : SV_Depth; uint stencil : SV_StencilRef; };\n"
@@ -2324,7 +2351,8 @@ LoweredShader make_edram_canonical_depth_load_shader(DepthRenderTargetFormat des
 }
 
 LoweredShader make_edram_canonical_store_shader(MsaaSamples source_host_samples,
-                                                EdramTransferEndpoint source) {
+                                                EdramTransferEndpoint source,
+                                                Unorm24DepthWrite unorm24_write) {
   const auto count = 1u << static_cast<unsigned>(source_host_samples);
   LoweredShader result{};
   result.stage = ShaderStage::Compute;
@@ -2341,7 +2369,7 @@ LoweredShader make_edram_canonical_store_shader(MsaaSamples source_host_samples,
   out << "struct TransferConstants { uint4 destination; uint4 source; uint4 extent; };\n"
       << kEdramTransferConstantsBinding;
   write_converting_source(out, source_host_samples, source, true);
-  out << kEdramWordCodecHlsl
+  out << edram_word_codec_hlsl(unorm24_write)
       << "RWByteAddressBuffer CanonicalEdram : register(u0, space1);\n"
          "[numthreads(8, 8, 1)]\n"
          "void main(uint3 id : SV_DispatchThreadID) {\n"
@@ -2356,7 +2384,8 @@ LoweredShader make_edram_canonical_store_shader(MsaaSamples source_host_samples,
   result.hlsl = out.str();
   result.source_hash = hash_text("xenon.transfer.edram.canonical.store.v1") ^
                        (std::uint64_t(count) << 8u) ^ (std::uint64_t(source.depth) << 16u) ^
-                       (std::uint64_t(source.format) << 24u);
+                       (std::uint64_t(source.format) << 24u) ^
+                       (source.depth ? std::uint64_t(unorm24_write) << 32u : 0u);
   result.translation_hash = hash_text(result.hlsl);
   result.complete = (count == 1 || count == 2 || count == 4) && source_ok &&
                     edram_canonical_load_supported(source);

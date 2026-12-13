@@ -43,6 +43,12 @@ class DepthTargetImage {
       std::uint32_t top, std::uint32_t right, std::uint32_t bottom,
       std::vector<std::uint32_t>& destination,
       std::uint32_t& row_pitch);
+  // The depth the device samples for the first sample of a region, as floats,
+  // whatever the format: what calibrate_unorm24_depth_read compares with the
+  // codes written.
+  [[nodiscard]] bool readback_sampled_depth(
+      CommandQueue& queue, std::uint32_t left, std::uint32_t top, std::uint32_t right,
+      std::uint32_t bottom, std::vector<float>& depth);
   [[nodiscard]] bool upload_sample(
       CommandQueue& queue, std::uint32_t guest_sample, std::uint32_t left,
       std::uint32_t top, std::uint32_t right, std::uint32_t bottom,
@@ -84,6 +90,17 @@ class DepthTargetImage {
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
 
  private:
+  // Copies a single-sample D24S8 region out as canonical 24_8 words: the
+  // depth aspect's raw 24-bit codes (X8_D24 buffer layout) and the stencil.
+  [[nodiscard]] bool readback_sampled(
+      CommandQueue& queue, std::uint32_t host_sample, std::uint32_t left, std::uint32_t top,
+      std::uint32_t right, std::uint32_t bottom, std::vector<float>& depth,
+      std::vector<std::uint8_t>& stencil, std::uint32_t& row_pitch);
+  [[nodiscard]] bool readback_d24_codes(
+      CommandQueue& queue, std::uint32_t left, std::uint32_t top, std::uint32_t right,
+      std::uint32_t bottom, std::vector<std::uint32_t>& destination,
+      std::uint32_t& row_pitch);
+
   VkDevice device_{VK_NULL_HANDLE};
   VkPhysicalDevice physical_device_{VK_NULL_HANDLE};
   VkImage image_{VK_NULL_HANDLE};

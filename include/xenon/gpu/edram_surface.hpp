@@ -263,7 +263,13 @@ static_assert(sizeof(EdramDepthTransferConstants) == 64u);
 struct EdramTransferEndpoint {
   bool depth{};
   std::uint8_t format{};
-  friend bool operator==(const EdramTransferEndpoint&, const EdramTransferEndpoint&) = default;
+  // A D24S8 depth image's Unorm24DepthWrite (its device's depth encoding and
+  // sampling) as an integer; a shader reading its depth decodes by it. Not part
+  // of which view an endpoint is.
+  std::uint8_t unorm24{};
+  friend bool operator==(const EdramTransferEndpoint& a, const EdramTransferEndpoint& b) {
+    return a.depth == b.depth && a.format == b.format;
+  }
 };
 
 // Whether a transfer shader can move EDRAM words between two different views

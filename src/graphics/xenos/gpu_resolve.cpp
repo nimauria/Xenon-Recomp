@@ -316,7 +316,8 @@ GpuResolvePlan plan_gpu_depth_resolve(const ResolvePlan& plan, DepthRenderTarget
 }
 
 LoweredShader make_gpu_depth_resolve_shader(MsaaSamples owner_host_samples,
-                                            DepthRenderTargetFormat owner_format) {
+                                            DepthRenderTargetFormat owner_format,
+                                            Unorm24DepthWrite unorm24_write) {
   const auto count = 1u << static_cast<unsigned>(owner_host_samples);
   LoweredShader result{};
   result.stage = ShaderStage::Compute;
@@ -330,7 +331,7 @@ LoweredShader make_gpu_depth_resolve_shader(MsaaSamples owner_host_samples,
   else
     out << "Texture2DMS<float," << count << "> SourceDepth : register(t0);\n"
         << "Texture2DMS<uint4," << count << "> SourceStencil : register(t1);\n";
-  out << edram_word_codec_hlsl() << kOwnerSampleHlsl << kResolveStoreHlsl;
+  out << edram_word_codec_hlsl(unorm24_write) << kOwnerSampleHlsl << kResolveStoreHlsl;
   const std::string at =
       count == 1 ? "int3(position, 0)" : "position, host";
   // The host stores D24FS8 depth at half its guest value (depth_stencil_to_host).
@@ -358,7 +359,8 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 )hlsl";
   result.hlsl = out.str();
-  result.source_hash = 0xDE7A50ull ^ (std::uint64_t(count) << 8u) ^ (float24 ? 1u : 0u);
+  result.source_hash = 0xDE7A50ull ^ (std::uint64_t(count) << 8u) ^ (float24 ? 1u : 0u) ^
+                       (std::uint64_t(unorm24_write) << 16u);
   result.translation_hash = std::hash<std::string>{}(result.hlsl);
   result.complete = (count == 1 || count == 2 || count == 4) &&
                     (owner_format == DepthRenderTargetFormat::D24S8 || float24);

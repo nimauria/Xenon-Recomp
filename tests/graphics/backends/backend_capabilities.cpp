@@ -276,7 +276,30 @@ xenon::gpu::Unorm24DepthWrite exact_unorm24_depth_write(Queue& queue, Create&& c
     std::cout << '\n';
   }
   assert(measured->exact);
-  return measured->write;
+  auto codec = measured->write;
+  // Sampling is the other half of the device's depth behaviour: decode what
+  // the shaders sample back to the codes written, as the backends do.
+  if constexpr (requires(DepthTarget& image, std::vector<float>& depth) {
+                  image.readback_sampled_depth(queue, 0u, 0u, 0u, 0u, depth);
+                }) {
+    probe.set_unorm24_depth_write(measured->write);
+    std::vector<float> sampled;
+    assert(probe.upload_sample(queue, 0u, 0u, 0u, kWidth, kHeight, words, kWidth * 4u));
+    assert(probe.readback_sampled_depth(queue, 0u, 0u, kWidth, kHeight, sampled));
+    const auto read = xenon::gpu::calibrate_unorm24_depth_read(words, sampled);
+    std::cout << backend_label << " D24 depth sampling: "
+              << (read.reciprocal ? "float32 reciprocal" : "nearest float");
+    if (read.indistinguishable != 0u)
+      std::cout << "; " << read.indistinguishable
+                << " calibration codes share a sampled depth with another";
+    if (!read.exact)
+      std::cout << "; " << read.mismatches << " codes wrong (0x" << std::hex << read.first_expected
+                << " decoded as 0x" << read.first_decoded << std::dec << ")";
+    std::cout << '\n';
+    assert(read.exact);
+    codec = xenon::gpu::unorm24_with_sampling(codec, read.reciprocal);
+  }
+  return codec;
 }
 
 template <typename DepthTarget, typename Queue>

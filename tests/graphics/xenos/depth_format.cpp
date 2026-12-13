@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -237,6 +238,74 @@ void test_unorm24_calibration_chooses_the_exact_encoding() {
       }));
 }
 
+// Regression (CI, Mesa's software Vulkan): that device samples a stored code
+// as float32(code * float32(1 / (2^24 - 1))), which reads every code from
+// 0x600000 up one or two high through nearbyint(depth * (2^24 - 1)). Over
+// every code, the decode that models the multiplication gives each back but
+// 0xFFFFFE, which samples exactly as 0xFFFFFF; the nearest-float decode of a
+// correctly rounded device stays exact everywhere.
+void test_unorm24_sampled_depth_decodes_per_device() {
+  using namespace xenon::gpu;
+  const float reciprocal = std::bit_cast<float>(kUnorm24ReciprocalBits);
+  assert(reciprocal == 1.0f / 16777215.0f);
+  std::uint32_t wrong_by_reciprocal = 0, wrong_by_nearest_on_reciprocal = 0;
+  std::uint32_t wrong_on_division = 0, first_wrong = 0;
+  for (std::uint32_t code = 0; code < (1u << 24u); ++code) {
+    const volatile float product = float(code) * reciprocal;
+    const float multiplied = product;
+    if (unorm24_code_from_sampled(multiplied, true) != code) {
+      if (wrong_by_reciprocal++ == 0u) first_wrong = code;
+    }
+    wrong_by_nearest_on_reciprocal += unorm24_code_from_sampled(multiplied, false) != code;
+    const float divided = float(double(code) / 16777215.0);
+    wrong_on_division += unorm24_code_from_sampled(divided, false) != code;
+  }
+  assert(wrong_by_reciprocal == 1u && first_wrong == 0xFFFFFEu);
+  assert(wrong_by_nearest_on_reciprocal > 1000000u);
+  assert(wrong_on_division == 0u);
+  assert(unorm24_code_from_sampled(1.0f, true) == 0xFFFFFFu);
+  assert(unorm24_code_from_sampled(0.0f, true) == 0u && unorm24_code_from_sampled(-1.0f, true) == 0u);
+  assert(unorm24_code_from_sampled(2.0f, false) == 0xFFFFFFu);
+
+  // The codec value carries both halves of the device.
+  assert(!unorm24_samples_by_reciprocal(Unorm24DepthWrite::Split));
+  const auto both = unorm24_with_sampling(Unorm24DepthWrite::PowerOfTwo, true);
+  assert(unorm24_samples_by_reciprocal(both) &&
+         unorm24_write_encoding(both) == Unorm24DepthWrite::PowerOfTwo);
+  assert(unorm24_with_sampling(both, false) == Unorm24DepthWrite::PowerOfTwo);
+  for (const auto write : kUnorm24DepthWrites)
+    for (const std::uint32_t code : {0u, 1u, 0x7FFFFFu, 0x800000u, 0xFFFFFEu, 0xFFFFFFu})
+      assert(unorm24_depth_for_write(code, unorm24_with_sampling(write, true)) ==
+             unorm24_depth_for_write(code, write));
+
+  // calibrate_unorm24_depth_read picks the decode each device needs.
+  const auto words = unorm24_depth_calibration_words(66560u);
+  const auto sample_all = [&](auto sampled_value) {
+    std::vector<float> sampled;
+    for (const auto word : words) sampled.push_back(sampled_value(word >> 8u));
+    return calibrate_unorm24_depth_read(words, sampled);
+  };
+  const auto nearest = sample_all([](std::uint32_t code) {
+    return float(double(code) / 16777215.0);
+  });
+  assert(nearest.exact && !nearest.reciprocal && nearest.mismatches == 0u &&
+         nearest.indistinguishable == 0u);
+  const auto mesa = sample_all([&](std::uint32_t code) {
+    const volatile float product = float(code) * reciprocal;
+    return float(product);
+  });
+  // 0xFFFFFE and 0xFFFFFF are both calibration words (the spread repeats the
+  // last one) and sample alike; every other word decodes.
+  assert(mesa.exact && mesa.reciprocal && mesa.mismatches == 0u && mesa.indistinguishable >= 2u);
+  assert(mesa.indistinguishable < 64u);
+  // A device whose samples follow neither model leaves wrong codes, reported
+  // with the first one.
+  const auto neither = sample_all([](std::uint32_t code) {
+    return float(double(code) / 16777215.0) + ((code & 0x3Fu) == 5u ? 1e-3f : 0.0f);
+  });
+  assert(!neither.exact && neither.mismatches > 0u);
+}
+
 // Regression (AC6 campaign opening rendered black with no failed draws): a
 // post-resolve depth clear copies RB_DEPTH_CLEAR into EDRAM as is, and the
 // register holds depth in bits 31..8 and stencil in 7..0. The packed word
@@ -299,6 +368,7 @@ int main() {
   test_clear_register_words_unpack_as_written();
   test_unorm24_depth_writes_store_their_codes();
   test_unorm24_calibration_chooses_the_exact_encoding();
+  test_unorm24_sampled_depth_decodes_per_device();
   test_viewport_depth_matches_the_host_scale();
   std::cout << "xenon_depth_format_tests: ok\n";
 }

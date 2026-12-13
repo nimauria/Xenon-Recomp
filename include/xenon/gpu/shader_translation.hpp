@@ -121,6 +121,10 @@ enum class EdramDepthTransferPass : std::uint8_t { DepthAndStencil, Depth, Stenc
 // writes for a D24 attachment to store `code` under `write`, bit-exact with
 // unorm24_depth_for_write().
 [[nodiscard]] std::string unorm24_depth_write_hlsl(Unorm24DepthWrite write);
+// HLSL defining `uint xe_pack_unorm24(float depth)`: the 24-bit code a sampled
+// D24 depth stands for on this device (unorm24_code_from_sampled), bit-exact
+// with it.
+[[nodiscard]] std::string unorm24_depth_read_hlsl(Unorm24DepthWrite write);
 // The transfers between two different views edram_converting_transfer_supported()
 // accepts: each destination sample takes the EDRAM word of the source sample
 // the shared mapping selects - packed from the source's host value as its
@@ -131,11 +135,14 @@ enum class EdramDepthTransferPass : std::uint8_t { DepthAndStencil, Depth, Stenc
 // variant's EdramDepthTransferConstants, with the passes of the depth transfer.
 [[nodiscard]] LoweredShader make_edram_converting_color_transfer_shader(
     MsaaSamples source_host_samples, EdramTransferEndpoint source,
-    ColorRenderTargetFormat destination);
-// HLSL for the EDRAM word codecs (xe_pack_unorm24, xe_pack_float20e4, their
-// unpacks and the color packs) the converting transfers use, bit-exact with
-// pack_depth_stencil() and unpack_depth_stencil(); GPU resolves share them.
-[[nodiscard]] std::string_view edram_word_codec_hlsl() noexcept;
+    ColorRenderTargetFormat destination,
+    Unorm24DepthWrite unorm24_write = Unorm24DepthWrite::Midpoint);
+// HLSL for the EDRAM word codecs (xe_pack_unorm24 as `unorm24_write`'s device
+// samples depth, xe_pack_float20e4, their unpacks and the color packs) the
+// converting transfers use, bit-exact with pack_depth_stencil() and
+// unpack_depth_stencil(); GPU resolves share them.
+[[nodiscard]] std::string edram_word_codec_hlsl(
+    Unorm24DepthWrite unorm24_write = Unorm24DepthWrite::Midpoint);
 // A D24S8 destination's depth is written as `unorm24_write` stores the word's
 // code on this device.
 [[nodiscard]] LoweredShader make_edram_converting_depth_transfer_shader(
@@ -165,8 +172,9 @@ enum class EdramDepthTransferPass : std::uint8_t { DepthAndStencil, Depth, Stenc
 // t1). Constants as theirs, with the source half holding the region's left,
 // top, width and height. For the formats edram_canonical_load_supported()
 // accepts.
-[[nodiscard]] LoweredShader make_edram_canonical_store_shader(MsaaSamples source_host_samples,
-                                                              EdramTransferEndpoint source);
+[[nodiscard]] LoweredShader make_edram_canonical_store_shader(
+    MsaaSamples source_host_samples, EdramTransferEndpoint source,
+    Unorm24DepthWrite unorm24_write = Unorm24DepthWrite::Midpoint);
 
 struct ShaderCompileOptions {
   ShaderBinaryFormat format{ShaderBinaryFormat::Dxil};

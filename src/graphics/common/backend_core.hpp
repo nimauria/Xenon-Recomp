@@ -683,19 +683,48 @@ class BackendCore {
     }
     unorm24_depth_calibration = measured;
     unorm24_depth_write = measured->write;
-    const auto name = unorm24_depth_write_name(measured->write);
-    if (measured->exact)
-      logging::append_probe_log("gpu_device_diag.log", "%.*s D24 depth writes: %.*s (exact)\n",
-                                int(Api::kName.size()), Api::kName.data(), int(name.size()),
-                                name.data());
+    // Sampling is the other half: read the codes just written back through the
+    // sampled depth the transfer shaders and resolves see, and keep the decode
+    // that gives them all back. Backends whose images offer no sampled readback
+    // keep the nearest-float decode.
+    if constexpr (requires(DepthTargetImage& image, std::vector<float>& depth) {
+                    image.readback_sampled_depth(queue, 0u, 0u, 0u, 0u, depth);
+                  }) {
+      probe.set_unorm24_depth_write(measured->write);
+      std::vector<float> sampled;
+      if (!probe.upload_sample(queue, 0u, 0u, 0u, kWidth, kHeight, words, kWidth * 4u) ||
+          !probe.readback_sampled_depth(queue, 0u, 0u, kWidth, kHeight, sampled)) {
+        error = named("D24 depth sampling calibration failed: " + probe.error());
+        return false;
+      }
+      const auto read = calibrate_unorm24_depth_read(words, sampled);
+      unorm24_depth_write = unorm24_with_sampling(measured->write, read.reciprocal);
+      unorm24_depth_calibration->reciprocal_sampling = read.reciprocal;
+      unorm24_depth_calibration->indistinguishable = read.indistinguishable;
+      if (!read.exact) {
+        unorm24_depth_calibration->exact = false;
+        unorm24_depth_calibration->mismatches += read.mismatches;
+        unorm24_depth_calibration->first_expected = read.first_expected << 8u;
+        unorm24_depth_calibration->first_stored = read.first_decoded << 8u;
+      }
+    }
+    const auto name = unorm24_depth_write_name(unorm24_depth_write);
+    if (unorm24_depth_calibration->exact)
+      logging::append_probe_log(
+          "gpu_device_diag.log", "%.*s D24 depth writes: %.*s (exact%s)\n",
+          int(Api::kName.size()), Api::kName.data(), int(name.size()), name.data(),
+          unorm24_depth_calibration->indistinguishable != 0u
+              ? ", but sampling cannot tell some of the last codes apart"
+              : "");
     else
       logging::append_probe_log(
           "gpu_device_diag.log",
           "%.*s D24 depth writes: no exact encoding; %.*s leaves %u of %zu codes wrong "
-          "(0x%06X stored as 0x%06X)\n",
+          "(0x%06X stored or sampled as 0x%06X)\n",
           int(Api::kName.size()), Api::kName.data(), int(name.size()), name.data(),
-          measured->mismatches, words.size(), measured->first_expected >> 8u,
-          measured->first_stored >> 8u);
+          unorm24_depth_calibration->mismatches, words.size(),
+          unorm24_depth_calibration->first_expected >> 8u,
+          unorm24_depth_calibration->first_stored >> 8u);
 #endif
     return true;
   }

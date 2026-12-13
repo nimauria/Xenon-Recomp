@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -64,6 +65,16 @@ struct DepthStencilSample {
 // backend starts (calibrate_unorm24_depth_write) and every D24 depth write
 // uses the first encoding it stores exactly. Between them the three cover
 // truncation and round to nearest on either scale, and NVIDIA's mix.
+//
+// Sampling is the other half of the same device behaviour. Most devices sample
+// a stored code as its nearest float32 to code / (2^24 - 1), which
+// nearbyint(depth * (2^24 - 1)) undoes. Mesa's software Vulkan multiplies by
+// float32(1 / (2^24 - 1)) instead, so every code from 0x600000 up samples a
+// code or two high; each sampled value still belongs to one code, but for the
+// last two, 0xFFFFFE and 0xFFFFFF, both of which sample as 1.0. Such a device
+// is calibrated to decode through the same multiplication
+// (unorm24_code_from_sampled); the encodings with `ReciprocalSampling` after
+// their name write as the one before and decode that way.
 enum class Unorm24DepthWrite : std::uint8_t {
   // (2 * code + 1 + (code >> 23)) / 2^25: strictly inside (code, code + 0.5)
   // on the 2^24 - 1 scale, so truncating and rounding both give the code.
@@ -74,11 +85,38 @@ enum class Unorm24DepthWrite : std::uint8_t {
   // code on either scale, so rounding to nearest on either - or on each over
   // part of the range - gives the code.
   Split,
+  MidpointReciprocalSampling,
+  PowerOfTwoReciprocalSampling,
+  SplitReciprocalSampling,
 };
 inline constexpr std::array<Unorm24DepthWrite, 3> kUnorm24DepthWrites{
     Unorm24DepthWrite::Midpoint, Unorm24DepthWrite::PowerOfTwo, Unorm24DepthWrite::Split};
 
+// Whether sampled depth is decoded through the float32 reciprocal.
+[[nodiscard]] constexpr bool unorm24_samples_by_reciprocal(Unorm24DepthWrite write) noexcept {
+  return write >= Unorm24DepthWrite::MidpointReciprocalSampling;
+}
+// The encoding of the three a depth write uses, whichever way it is sampled.
+[[nodiscard]] constexpr Unorm24DepthWrite unorm24_write_encoding(Unorm24DepthWrite write) noexcept {
+  return unorm24_samples_by_reciprocal(write)
+             ? static_cast<Unorm24DepthWrite>(static_cast<std::uint8_t>(write) - 3u)
+             : write;
+}
+[[nodiscard]] constexpr Unorm24DepthWrite unorm24_with_sampling(Unorm24DepthWrite write,
+                                                                 bool reciprocal) noexcept {
+  const auto encoding = static_cast<std::uint8_t>(unorm24_write_encoding(write));
+  return static_cast<Unorm24DepthWrite>(encoding + (reciprocal ? 3u : 0u));
+}
+
+// float32(1 / (2^24 - 1)): the factor a reciprocal-sampling device multiplies by.
+inline constexpr std::uint32_t kUnorm24ReciprocalBits = 0x33800001u;
+
 [[nodiscard]] std::string_view unorm24_depth_write_name(Unorm24DepthWrite write) noexcept;
+// The 24-bit code a sampled depth stands for: nearbyint(depth * (2^24 - 1)),
+// or - for a device that samples by reciprocal - the code whose product with
+// the float32 reciprocal is that depth. (unorm24_depth_read_hlsl, in
+// shader_translation.hpp, is its HLSL twin.)
+[[nodiscard]] std::uint32_t unorm24_code_from_sampled(float depth, bool reciprocal) noexcept;
 // The depth a shader writes for `code` (its low 24 bits) under `write`: an
 // exactly representable float, the same value the HLSL of
 // unorm24_depth_write_hlsl() computes.
@@ -98,7 +136,31 @@ struct Unorm24DepthCalibration {
   std::uint32_t mismatches{};
   std::uint32_t first_expected{};
   std::uint32_t first_stored{};
+  // Whether this device's sampled depth is decoded by reciprocal
+  // (calibrate_unorm24_depth_read), and how many calibration codes it cannot
+  // tell from another's however it is decoded.
+  bool reciprocal_sampling{};
+  std::uint32_t indistinguishable{};
 };
+
+struct Unorm24ReadCalibration {
+  bool reciprocal{};
+  // Whether every code the device's sampling can tell apart decoded back.
+  bool exact{};
+  // Codes decoded wrong that sampling could have told apart.
+  std::uint32_t mismatches{};
+  // Codes whose sampled depth is also another calibration code's.
+  std::uint32_t indistinguishable{};
+  std::uint32_t first_expected{};
+  std::uint32_t first_decoded{};
+};
+// `words` are 24_8 calibration words a device stored exactly (they were read
+// back as raw codes), `sampled` the depth sampling each returned. Chooses the
+// decode (nearest, else reciprocal) that gives every code back, ignoring codes
+// whose sampled depth another calibration code shares - no decode can tell
+// those apart - and counts them.
+[[nodiscard]] Unorm24ReadCalibration calibrate_unorm24_depth_read(
+    std::span<const std::uint32_t> words, std::span<const float> sampled);
 
 // Measures each encoding in kUnorm24DepthWrites order with
 // `store(write, words, stored)` - writing `words` into a D24S8 image as the
@@ -138,6 +200,11 @@ template <class Store>
     Unorm24DepthWrite unorm24_write) noexcept;
 [[nodiscard]] std::uint32_t host_to_depth_stencil(
     DepthRenderTargetFormat format, float host_depth, std::uint8_t stencil,
+    Float20e4Rounding rounding = Float20e4Rounding::NearestEven) noexcept;
+// A sampled D24S8 depth decoded as `unorm24_write`'s device samples it.
+[[nodiscard]] std::uint32_t host_to_depth_stencil(
+    DepthRenderTargetFormat format, float host_depth, std::uint8_t stencil,
+    Unorm24DepthWrite unorm24_write,
     Float20e4Rounding rounding = Float20e4Rounding::NearestEven) noexcept;
 
 // A guest viewport depth bound (RB viewport Z, already clamped to [0, 1]) as

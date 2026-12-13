@@ -4,6 +4,9 @@
 #include <bit>
 #include <cstdint>
 #include <cmath>
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace xenon::gpu {
 
@@ -100,12 +103,75 @@ std::string_view unorm24_depth_write_name(Unorm24DepthWrite write) noexcept {
     case Unorm24DepthWrite::Midpoint: return "midpoint";
     case Unorm24DepthWrite::PowerOfTwo: return "power-of-two";
     case Unorm24DepthWrite::Split: return "split";
+    case Unorm24DepthWrite::MidpointReciprocalSampling: return "midpoint, sampled by reciprocal";
+    case Unorm24DepthWrite::PowerOfTwoReciprocalSampling:
+      return "power-of-two, sampled by reciprocal";
+    case Unorm24DepthWrite::SplitReciprocalSampling: return "split, sampled by reciprocal";
   }
   return "unknown";
 }
 
+std::uint32_t unorm24_code_from_sampled(float depth, bool reciprocal) noexcept {
+  if (!(depth > 0.0f)) return 0u;
+  depth = std::min(depth, 1.0f);
+  if (!reciprocal) {
+    return static_cast<std::uint32_t>(
+        std::nearbyint(static_cast<double>(depth) * 16777215.0));
+  }
+  // depth = float32(code * float32(1 / (2^24 - 1))) = code * (1 + 2^-23) / 2^24
+  // rounded, which puts depth * 2^24 up to two above the code. Take the
+  // candidates around it and keep the one that samples as `depth`; the last
+  // two codes both do, and 0xFFFFFF (the far plane) is the one worth keeping.
+  const auto scale = std::bit_cast<float>(kUnorm24ReciprocalBits);
+  const auto rounded = static_cast<std::int64_t>(
+      std::nearbyint(static_cast<double>(depth * 16777216.0f)));
+  for (const std::int64_t offset : {-1, -2, 0, 1}) {
+    const auto code = rounded + offset;
+    if (code < 0 || code > 0xFFFFFF) continue;
+    volatile float product = static_cast<float>(code) * scale;
+    if (product == depth) return static_cast<std::uint32_t>(code);
+  }
+  return static_cast<std::uint32_t>(std::clamp<std::int64_t>(rounded, 0, 0xFFFFFF));
+}
+
+Unorm24ReadCalibration calibrate_unorm24_depth_read(std::span<const std::uint32_t> words,
+                                                    std::span<const float> sampled) {
+  // Which sampled depths more than one calibration code produced.
+  std::unordered_map<std::uint32_t, std::uint32_t> code_of;
+  std::unordered_set<std::uint32_t> shared;
+  const auto count = std::min(words.size(), sampled.size());
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto [slot, fresh] =
+        code_of.try_emplace(std::bit_cast<std::uint32_t>(sampled[i]), words[i] >> 8u);
+    if (!fresh && slot->second != words[i] >> 8u) shared.insert(slot->first);
+  }
+  std::optional<Unorm24ReadCalibration> best;
+  for (const bool reciprocal : {false, true}) {
+    Unorm24ReadCalibration result{};
+    result.reciprocal = reciprocal;
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto want = words[i] >> 8u;
+      if (shared.contains(std::bit_cast<std::uint32_t>(sampled[i]))) {
+        ++result.indistinguishable;
+        continue;
+      }
+      const auto got = unorm24_code_from_sampled(sampled[i], reciprocal);
+      if (got == want) continue;
+      if (result.mismatches++ == 0u) {
+        result.first_expected = want;
+        result.first_decoded = got;
+      }
+    }
+    result.exact = result.mismatches == 0u;
+    if (result.exact) return result;
+    if (!best || result.mismatches < best->mismatches) best = result;
+  }
+  return *best;
+}
+
 float unorm24_depth_for_write(std::uint32_t code, Unorm24DepthWrite write) noexcept {
   code &= 0xFFFFFFu;
+  write = unorm24_write_encoding(write);
   // Integer to float rounds to nearest even here and in the HLSL alike; the
   // power-of-two scale is exact.
   if (write == Unorm24DepthWrite::PowerOfTwo ||
@@ -148,6 +214,18 @@ std::uint32_t host_to_depth_stencil(DepthRenderTargetFormat format,
                                     Float20e4Rounding rounding) noexcept {
   if (format == DepthRenderTargetFormat::D24FS8) host_depth *= 2.0f;
   return pack_depth_stencil(format, host_depth, stencil, rounding);
+}
+
+std::uint32_t host_to_depth_stencil(DepthRenderTargetFormat format,
+                                    float host_depth,
+                                    std::uint8_t stencil,
+                                    Unorm24DepthWrite unorm24_write,
+                                    Float20e4Rounding rounding) noexcept {
+  if (format == DepthRenderTargetFormat::D24FS8)
+    return host_to_depth_stencil(format, host_depth, stencil, rounding);
+  return (unorm24_code_from_sampled(host_depth, unorm24_samples_by_reciprocal(unorm24_write))
+          << 8u) |
+         stencil;
 }
 
 float host_viewport_depth(DepthRenderTargetFormat format, float guest_depth) noexcept {

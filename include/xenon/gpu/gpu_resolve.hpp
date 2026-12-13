@@ -139,8 +139,9 @@ static_assert(sizeof(GpuClearConstants) == 80);
 
 // The depth resolve compute shader: depth at t0 and stencil (.y) at t1 of an
 // owner with `owner_host_samples` host samples storing `owner_format`.
-[[nodiscard]] LoweredShader make_gpu_depth_resolve_shader(MsaaSamples owner_host_samples,
-                                                          DepthRenderTargetFormat owner_format);
+[[nodiscard]] LoweredShader make_gpu_depth_resolve_shader(
+    MsaaSamples owner_host_samples, DepthRenderTargetFormat owner_format,
+    Unorm24DepthWrite unorm24_write = Unorm24DepthWrite::Midpoint);
 
 // A resolve's depth clear done on the owner depth image instead of in
 // canonical EDRAM: the clear-shader draw writes `constants.color[0]` (the
