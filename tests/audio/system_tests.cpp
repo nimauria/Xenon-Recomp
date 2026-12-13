@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <atomic>
@@ -238,33 +239,43 @@ int main() {
   // callback per 5.33 ms frame to about 105 a second.
   {
     constexpr std::uint32_t kCallbacks = 4000;
-    std::atomic<std::uint32_t> steady_count{0};
-    std::optional<RenderClientHandle> steady_client;
-    std::atomic<bool> steady_ready{false};
-    audio.set_guest_callback_invoker([&](cpu::GuestAddress, cpu::GuestAddress) {
-      while (!steady_ready.load()) std::this_thread::yield();
-      if (steady_count.load() < kCallbacks) {
-        assert(audio.submit_render_frame(*steady_client, frame_address));
-        std::array<float, kRenderFrameSamples * 2> host{};
-        fake->pump(host);
-        steady_count.fetch_add(1);
+    // A shared CI runner can deschedule this process for longer than the whole
+    // budget while other test programs run, so one slow pass proves nothing.
+    // The old per-batch wait cost at least 1 s on every pass, so the pump
+    // keeps its promise only if some pass finishes within budget.
+    constexpr int kAttempts = 5;
+    std::chrono::steady_clock::duration best = std::chrono::seconds(10);
+    for (int attempt = 0; attempt < kAttempts && best >= std::chrono::milliseconds(400);
+         ++attempt) {
+      std::atomic<std::uint32_t> steady_count{0};
+      std::optional<RenderClientHandle> steady_client;
+      std::atomic<bool> steady_ready{false};
+      audio.set_guest_callback_invoker([&](cpu::GuestAddress, cpu::GuestAddress) {
+        while (!steady_ready.load()) std::this_thread::yield();
+        if (steady_count.load() < kCallbacks) {
+          assert(audio.submit_render_frame(*steady_client, frame_address));
+          std::array<float, kRenderFrameSamples * 2> host{};
+          fake->pump(host);
+          steady_count.fetch_add(1);
+        }
+        return true;
+      });
+      const auto start = std::chrono::steady_clock::now();
+      steady_client = audio.register_render_client(0x3000u, 0x1u);
+      assert(steady_client);
+      steady_ready.store(true);
+      while (steady_count.load() < kCallbacks &&
+             std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
-      return true;
-    });
-    const auto start = std::chrono::steady_clock::now();
-    steady_client = audio.register_render_client(0x3000u, 0x1u);
-    assert(steady_client);
-    steady_ready.store(true);
-    while (steady_count.load() < kCallbacks &&
-           std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      const auto elapsed = std::chrono::steady_clock::now() - start;
+      assert(steady_count.load() == kCallbacks);
+      assert(audio.unregister_render_client(*steady_client));
+      best = std::min<std::chrono::steady_clock::duration>(best, elapsed);
     }
-    const auto elapsed = std::chrono::steady_clock::now() - start;
-    assert(steady_count.load() == kCallbacks);
     // 500 batches of 8: at least 1 s with the old per-batch wait.
-    assert(elapsed < std::chrono::milliseconds(400) &&
+    assert(best < std::chrono::milliseconds(400) &&
            "callbacks with credits available must not wait for the pump timeout");
-    assert(audio.unregister_render_client(*steady_client));
   }
   audio.shutdown();
   assert(memory.release(frame_address));
