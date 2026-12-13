@@ -1,0 +1,30 @@
+name: Copyright guard
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copyright-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test screening logic
+        run: python3 tools/copyright_guard.py --self-test
+      - name: Screen changed tracked files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 tools/copyright_guard.py --base "$BASE"
+          else
+            python3 tools/copyright_guard.py
+          fi
