@@ -30,7 +30,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -63,12 +65,13 @@ struct Options {
   bool verify{};
   bool cold_edram{};
   std::string shader_cache{};
+  std::string dump_directory{};
 };
 
 bool parse(int argc, char** argv, Options& options) {
   const auto usage = [] {
     std::cerr << "usage: gpu-replay <capture.xgc> [--iterations N] [--warmup N] [--vulkan] "
-                 "[--cold-edram] [--profile] [--verify] [--shader-cache DIR]\n";
+                 "[--cold-edram] [--profile] [--verify] [--shader-cache DIR] [--dump DIR]\n";
     return false;
   };
   for (int i = 1; i < argc; ++i) {
@@ -93,6 +96,9 @@ bool parse(int argc, char** argv, Options& options) {
       options.verify = true;
     } else if (arg == "--cold-edram") {
       options.cold_edram = true;
+    } else if (arg == "--dump") {
+      if (i + 1 >= argc || !*argv[i + 1]) return usage();
+      options.dump_directory = argv[++i];
     } else if (arg == "--shader-cache") {
       if (i + 1 >= argc || !*argv[i + 1]) return usage();
       options.shader_cache = argv[++i];
@@ -215,6 +221,38 @@ int run(Backend& backend, const Options& options, const PortableSubmissionCaptur
   }
   if (options.profile) sampler.stop();
   resolves = peek(perf::Counter::Resolves) - resolves_before;
+
+  // --dump DIR: every resolve destination as the replay left it in guest
+  // memory, one <address>_<size>.bin each (big-endian bytes as the guest holds
+  // them), so two backends' results can be compared range by range.
+  if (!options.dump_directory.empty()) {
+    std::error_code created;
+    std::filesystem::create_directories(options.dump_directory, created);
+    if (created) {
+      std::cerr << "gpu-replay: " << options.dump_directory << ": " << created.message() << "\n";
+      return 2;
+    }
+    std::size_t written = 0;
+    for (const auto& range : capture.physical_ranges) {
+      if ((range.usage & CaptureRangeUsage::ResolveDestination) == CaptureRangeUsage::None)
+        continue;
+      const auto size = static_cast<std::uint32_t>(range.bytes.size());
+      if (!graphics.make_guest_memory_cpu_visible(backend, range.physical_address, size)) {
+        std::cerr << "gpu-replay: could not read back 0x" << std::hex << range.physical_address
+                  << std::dec << ": " << backend.last_error() << "\n";
+        return 1;
+      }
+      std::vector<std::byte> bytes(size);
+      if (!memory.copy_physical_range(range.physical_address, bytes)) return 1;
+      char name[64];
+      std::snprintf(name, sizeof(name), "%08X_%u.bin", range.physical_address, size);
+      std::ofstream out(std::filesystem::path(options.dump_directory) / name, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+      ++written;
+    }
+    std::cout << "gpu-replay: dumped " << written << " resolve destinations to "
+              << options.dump_directory << "\n";
+  }
 
   const auto summary = [](std::vector<double> values) {
     std::sort(values.begin(), values.end());
