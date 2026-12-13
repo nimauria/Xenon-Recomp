@@ -287,6 +287,74 @@ bool DepthTargetImage::readback_sample(
                                 bottom, destination, row_pitch);
 }
 
+bool DepthTargetImage::readback_d24_codes(
+    CommandQueue& queue, std::uint32_t left, std::uint32_t top, std::uint32_t right,
+    std::uint32_t bottom, std::vector<std::uint32_t>& destination, std::uint32_t& row_pitch) {
+  const auto copy_width = right - left, copy_height = bottom - top;
+  row_pitch = copy_width * 4u;
+  Buffer depth_readback, stencil_readback;
+  constexpr auto kHostRead = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  if (!depth_readback.initialize(physical_device_, device_, std::uint64_t(row_pitch) * copy_height,
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHostRead, Buffer::kCpuReadback) ||
+      !stencil_readback.initialize(physical_device_, device_,
+                                   std::uint64_t(copy_width) * copy_height,
+                                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHostRead,
+                                   Buffer::kCpuReadback)) {
+    error_ = "Vulkan depth readback buffers could not be created";
+    return false;
+  }
+  const auto old_layout = layout_;
+  const bool submitted = queue.execute([&](VkCommandBuffer command) {
+    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    barrier.oldLayout = old_layout;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.image = image_;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1};
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(command, &dependency);
+    VkBufferImageCopy copy{};
+    copy.imageOffset = {static_cast<std::int32_t>(left), static_cast<std::int32_t>(top), 0};
+    copy.imageExtent = {copy_width, copy_height, 1};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    vkCmdCopyImageToBuffer(command, image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           depth_readback.buffer(), 1, &copy);
+    copy.imageSubresource = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
+    vkCmdCopyImageToBuffer(command, image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           stencil_readback.buffer(), 1, &copy);
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.newLayout = old_layout;
+    vkCmdPipelineBarrier2(command, &dependency);
+  });
+  if (!submitted) {
+    error_ = queue.error();
+    return false;
+  }
+  std::span<std::byte> depth_bytes, stencil_bytes;
+  if (!depth_readback.map(depth_bytes) || !stencil_readback.map(stencil_bytes)) {
+    error_ = "Vulkan depth readback buffers could not be mapped";
+    return false;
+  }
+  destination.resize(std::size_t(copy_width) * copy_height);
+  for (std::size_t i = 0; i < destination.size(); ++i) {
+    std::uint32_t code{};
+    std::memcpy(&code, depth_bytes.data() + i * 4u, 4u);
+    destination[i] = (code << 8u) | std::to_integer<std::uint32_t>(stencil_bytes[i]);
+  }
+  depth_readback.unmap();
+  stencil_readback.unmap();
+  return true;
+}
+
 bool DepthTargetImage::readback_native_sample(
     CommandQueue& queue, std::uint32_t host_sample, std::uint32_t left,
     std::uint32_t top, std::uint32_t right, std::uint32_t bottom,
@@ -297,6 +365,41 @@ bool DepthTargetImage::readback_native_sample(
       top >= bottom || right > width_ || bottom > height_) {
     error_ = "invalid Vulkan native depth-sample readback"; return false;
   }
+  // A single-sample D24S8 image holds the guest's codes as they are: copy them
+  // out raw. Sampling the depth as a float and converting it back cannot tell
+  // every pair of codes apart on every device (see Unorm24DepthWrite), so the
+  // shader path is only for images the copy cannot read (multisampled, D32F).
+  if (format_ == VK_FORMAT_D24_UNORM_S8_UINT && host_msaa_ == MsaaSamples::X1)
+    return readback_d24_codes(queue, left, top, right, bottom, destination, row_pitch);
+  std::vector<float> depth;
+  std::vector<std::uint8_t> stencil;
+  if (!readback_sampled(queue, host_sample, left, top, right, bottom, depth, stencil, row_pitch))
+    return false;
+  destination.resize(depth.size());
+  for (std::size_t i = 0; i < depth.size(); ++i)
+    destination[i] = host_to_depth_stencil(guest_format_, depth[i], stencil[i], unorm24_write_);
+  return true;
+}
+
+bool DepthTargetImage::readback_sampled_depth(
+    CommandQueue& queue, std::uint32_t left, std::uint32_t top, std::uint32_t right,
+    std::uint32_t bottom, std::vector<float>& depth) {
+  depth.clear();
+  if (!image_ || left >= right || top >= bottom || right > width_ || bottom > height_) {
+    error_ = "invalid Vulkan sampled depth readback";
+    return false;
+  }
+  std::vector<std::uint8_t> stencil;
+  std::uint32_t row_pitch{};
+  return readback_sampled(queue, 0u, left, top, right, bottom, depth, stencil, row_pitch);
+}
+
+bool DepthTargetImage::readback_sampled(
+    CommandQueue& queue, std::uint32_t host_sample, std::uint32_t left,
+    std::uint32_t top, std::uint32_t right, std::uint32_t bottom,
+    std::vector<float>& depth_values, std::vector<std::uint8_t>& stencil_values,
+    std::uint32_t& row_pitch) {
+  depth_values.clear(); stencil_values.clear(); row_pitch = 0;
 #ifndef XENON_HAS_DXC
   error_ = "Vulkan native depth-sample readback requires DXC"; return false;
 #else
@@ -423,8 +526,9 @@ bool DepthTargetImage::readback_native_sample(
   });
   if(!submitted){error_=queue.error();cleanup();return false;}
   std::span<std::byte> db,sb;if(!depth_readback.map(db)||!stencil_readback.map(sb)){cleanup();return false;}
-  destination.resize(std::size_t(copy_width)*copy_height);
-  for(std::size_t i=0;i<destination.size();++i){float d{};std::memcpy(&d,db.data()+i*4,4);destination[i]=host_to_depth_stencil(guest_format_,d,std::to_integer<std::uint8_t>(sb[i]));}
+  depth_values.resize(std::size_t(copy_width)*copy_height);
+  stencil_values.resize(depth_values.size());
+  for(std::size_t i=0;i<depth_values.size();++i){std::memcpy(&depth_values[i],db.data()+i*4,4);stencil_values[i]=std::to_integer<std::uint8_t>(sb[i]);}
   depth_readback.unmap();stencil_readback.unmap();cleanup();return true;
 #endif
 }

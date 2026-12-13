@@ -27,7 +27,8 @@ EdramTransferEndpoint endpoint_of(const RenderTargetImage& image) noexcept {
   return {false, static_cast<std::uint8_t>(image.guest_format())};
 }
 EdramTransferEndpoint endpoint_of(const DepthTargetImage& image) noexcept {
-  return {true, static_cast<std::uint8_t>(image.guest_format())};
+  return {true, static_cast<std::uint8_t>(image.guest_format()),
+          static_cast<std::uint8_t>(image.unorm24_depth_write())};
 }
 EdramTransferEndpoint endpoint_of(const CanonicalEdramSource&) noexcept { return {}; }
 
@@ -295,13 +296,15 @@ VkPipeline EdramColorTransfer::pipeline(VkDevice device, EdramTransferEndpoint s
                                      (std::uint64_t(source.format) << 44u) |
                                      (std::uint64_t(destination.guest_format()) << 52u)
                                : 0u) |
+                   (std::uint64_t(source.depth ? source.unorm24 : 0u) << 56u) |
                    (std::uint64_t(canonical) << 60u);
   if (const auto found = pipelines_.find(key); found != pipelines_.end()) return found->second;
   device_ = device;
   if (!layouts_.create(device, error_)) return VK_NULL_HANDLE;
   const auto pixel = canonical ? make_edram_canonical_color_load_shader(destination.guest_format())
                      : converting ? make_edram_converting_color_transfer_shader(
-                                        source_host, source, destination.guest_format())
+                                        source_host, source, destination.guest_format(),
+                                        static_cast<Unorm24DepthWrite>(source.unorm24))
                                   : make_edram_color_transfer_shader(
                                         source_host, destination.transfer_format() !=
                                                          destination.format());
@@ -439,7 +442,8 @@ VkPipeline EdramDepthTransfer::pipeline(VkDevice device, EdramTransferEndpoint s
                                      (std::uint64_t(source.format) << 46u) |
                                      (std::uint64_t(destination.guest_format()) << 54u)
                                : 0u) |
-                   (std::uint64_t(destination.unorm24_depth_write()) << 63u) |
+                   (std::uint64_t(destination.unorm24_depth_write()) << 55u) |
+                   (std::uint64_t(converting && source.depth ? source.unorm24 : 0u) << 58u) |
                    (std::uint64_t(canonical) << 62u);
   if (const auto found = pipelines_.find(key); found != pipelines_.end()) return found->second;
   device_ = device;
@@ -770,7 +774,8 @@ VkPipeline EdramCanonicalStore::store_pipeline(VkDevice device, EdramTransferEnd
   return VK_NULL_HANDLE;
 #else
   const auto key = std::uint64_t(host_msaa) | (std::uint64_t(endpoint.depth) << 8u) |
-                   (std::uint64_t(endpoint.format) << 16u);
+                   (std::uint64_t(endpoint.format) << 16u) |
+                   (std::uint64_t(endpoint.depth ? endpoint.unorm24 : 0u) << 24u);
   if (const auto found = store_pipelines_.find(key); found != store_pipelines_.end())
     return found->second;
   const std::uint32_t kind = endpoint.depth ? 1u : 0u;
@@ -810,7 +815,8 @@ VkPipeline EdramCanonicalStore::store_pipeline(VkDevice device, EdramTransferEnd
       return VK_NULL_HANDLE;
     }
   }
-  const auto shader = make_edram_canonical_store_shader(host_msaa, endpoint);
+  const auto shader = make_edram_canonical_store_shader(
+      host_msaa, endpoint, static_cast<Unorm24DepthWrite>(endpoint.unorm24));
   if (!shader.complete) {
     error_ = "Vulkan canonical EDRAM flush: unsupported format";
     return VK_NULL_HANDLE;

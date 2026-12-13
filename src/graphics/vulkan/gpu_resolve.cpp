@@ -156,25 +156,28 @@ bool GpuResolver::create_layouts(VkDevice device) {
 }
 
 VkPipeline GpuResolver::resolve_pipeline(VkDevice device, MsaaSamples samples, bool depth,
-                                         DepthRenderTargetFormat depth_format, bool integer) {
+                                         DepthRenderTargetFormat depth_format, bool integer,
+                                         Unorm24DepthWrite unorm24_write) {
 #ifndef XENON_HAS_DXC
   (void)device;
   (void)samples;
   (void)depth;
   (void)depth_format;
   (void)integer;
+  (void)unorm24_write;
   error_ = "Vulkan GPU resolve requires DXC";
   return VK_NULL_HANDLE;
 #else
   const auto key = static_cast<std::uint32_t>(samples) | (depth ? 0x100u : 0u) |
                    (integer ? 0x200u : 0u) |
-                   (depth ? std::uint32_t(depth_format) << 16u : 0u);
+                   (depth ? std::uint32_t(depth_format) << 16u : 0u) |
+                   (depth ? std::uint32_t(unorm24_write) << 20u : 0u);
   if (const auto found = resolve_pipelines_.find(key); found != resolve_pipelines_.end())
     return found->second;
   if (!create_layouts(device)) return VK_NULL_HANDLE;
   VkShaderModule module = VK_NULL_HANDLE;
   if (!create_module(device,
-                     depth ? make_gpu_depth_resolve_shader(samples, depth_format)
+                     depth ? make_gpu_depth_resolve_shader(samples, depth_format, unorm24_write)
                            : make_gpu_resolve_shader(samples, integer),
                      module, error_))
     return VK_NULL_HANDLE;
@@ -406,7 +409,8 @@ bool GpuResolver::resolve_depth(VkDevice device, CommandQueue& queue, GuestMemor
   auto constants = guest_constants;
   std::uint32_t dynamic_offset = 0;
   if (!window_for(mirror, range_address, range_size, constants, dynamic_offset)) return false;
-  const auto pipeline = resolve_pipeline(device, owner.host_msaa(), true, owner.guest_format());
+  const auto pipeline = resolve_pipeline(device, owner.host_msaa(), true, owner.guest_format(), false,
+                       owner.unorm24_depth_write());
   if (!pipeline) return false;
   const auto source_set = owner.sampled_descriptor_set(depth_source_layout_);
   if (!source_set) {

@@ -2405,7 +2405,14 @@ int main() {
       std::cout << "Vulkan pipelines from the persistent cache: " << counters.pipeline_cache_hits
                 << " of " << counters.pipeline_cache_misses << std::endl;
       assert(counters.pipeline_cache_hits <= counters.pipeline_cache_misses);
-      assert(counters.pipeline_cache_hits > 0u);
+      // A cache blob of just VkPipelineCacheHeaderVersionOne (32 bytes) is a
+      // driver that keeps no pipelines (Mesa's software Vulkan): nothing was
+      // there to reload, and it must say so rather than report hits.
+      constexpr std::uintmax_t kHeaderOnlyBytes = 32u;
+      if (std::filesystem::file_size(pipeline_cache) > kHeaderOnlyBytes)
+        assert(counters.pipeline_cache_hits > 0u);
+      else
+        assert(counters.pipeline_cache_hits == 0u);
     }
     std::filesystem::remove_all(cache_directory, cache_error);
     run_converting_transfers<xenon::gpu::vulkan::Backend>(

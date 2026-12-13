@@ -43,7 +43,9 @@ class GpuResolver {
   [[nodiscard]] bool create_layouts(VkDevice device);
   [[nodiscard]] VkPipeline resolve_pipeline(VkDevice device, MsaaSamples samples, bool depth,
                                             DepthRenderTargetFormat depth_format,
-                                            bool integer = false);
+                                            bool integer = false,
+                                            Unorm24DepthWrite unorm24_write =
+                                                Unorm24DepthWrite::Midpoint);
   [[nodiscard]] VkPipeline clear_pipeline(VkDevice device, VkFormat format, MsaaSamples samples,
                                           bool depth);
   void bind_guest(VkDevice device, GuestMemoryMirror& mirror);
