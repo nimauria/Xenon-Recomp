@@ -1,0 +1,16 @@
+# AC6 (US, no save): boot to the first mission's flight, about 190 s.
+# The clock starts at the title's first controller poll.
+# One pattern that does not depend on exact timing: START takes the title and
+# skips cutscenes; at the empty save slot A opens "Load file?" (default NO), so
+# the next LEFT then A answers YES and starts the campaign; A accepts the
+# briefing and hangar. Repeated every 6 s until 188 s (flight begins about
+# 187 s), then B closes a pause menu if one opened; nothing else is pressed so
+# the measured flight is not interrupted.
+50s repeat 24 every 6s press START
+51s repeat 24 every 6s press LEFT
+52s repeat 24 every 6s press A
+200s press B
+206s press B
+# Hold both shoulder buttons (Q and E on the keyboard) to level the aircraft
+# for the whole measured flight, so it does not fly into anything.
+188s press LB+RB for 240s

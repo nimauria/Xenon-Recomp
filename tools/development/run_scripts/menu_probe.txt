@@ -1,0 +1,7 @@
+# Probe: new campaign on file 01, then skip what can be skipped.
+45s repeat 6 every 10s press START
+120s press A
+128s press LEFT
+131s press A
+150s repeat 20 every 8s press START
+154s repeat 20 every 8s press A

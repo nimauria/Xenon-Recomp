@@ -65,9 +65,14 @@ PROFILES = {
         "XENON_GUEST_PROFILE": "1",
         "GRACEMERIA_FRAME_HOLD": "0",
         "GRACEMERIA_FRAME_PROBE": "1",
+        "XENON_FRAME_ANOMALY": "1",
     },
     "scene": {
         "XENON_FRAME_TIMELINE": "1",
+        # Black, white, green and jumping frames: anomalies.log, and the frames
+        # after one go to a replayable GPU capture (gpu_replay).
+        "XENON_FRAME_ANOMALY": "1",
+        "XENON_ANOMALY_CAPTURE": "1",
     },
 }
 
@@ -99,12 +104,15 @@ def query_module(settings: dict, config: dict, run: Path) -> str:
     prepare = xenon / "build" / "windows-x64-release" / "xenon-prepare.exe"
     module = str(Path(config["modulePath"]) / "xenon-analysis").replace("/", "\\")
     content = config["contentPath"].replace("/", "\\")
-    lines = ["@echo off", f'call "{settings["vcvars"]}" >nul',
-             f'set PATH={settings["cmake_bin"]};%PATH%']
-    command = (f'"{prepare}" --content "{content}" --cache-root "{settings["prepare_cache"]}" '
+    lines = ["@echo off", f'call "{str(settings["vcvars"]).replace("/", chr(92))}" >nul',
+             f'set PATH={str(settings["cmake_bin"]).replace("/", chr(92))};%PATH%']
+    # The cache key hashes the path text, so spell paths as the preparation did
+    # (Windows backslashes) or the entry is not found.
+    win = lambda path: str(path).replace("/", "\\")
+    command = (f'"{prepare}" --content "{content}" --cache-root "{win(settings["prepare_cache"])}" '
                f'--module "{module}" --module-id {config["moduleId"]}')
     if settings.get("observations"):
-        command += f' --observations "{settings["observations"]}"'
+        command += f' --observations "{win(settings["observations"])}"'
     lines.append(command + " --query")
     bat = run / "query_module.cmd"
     bat.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
@@ -120,6 +128,22 @@ def query_module(settings: dict, config: dict, run: Path) -> str:
     return answer["nativeExtensionPath"].replace("\\", "/")
 
 
+def share_shader_cache(settings: dict, run: Path) -> None:
+    """One shader cache for every run: the session's shader_cache is a junction
+    to it, so a run does not compile every shader again in the middle of play
+    (a cold cache is most of the shader-compile and pipeline hitches a fresh
+    run shows). Entries are keyed by output format, so both renderers share it."""
+    shared = Path(settings["run_root"]).parent / "shader-cache"
+    shared.mkdir(parents=True, exist_ok=True)
+    link = run / "session" / "shader_cache"
+    if link.exists():
+        return
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(shared)], capture_output=True)
+    else:
+        link.symlink_to(shared, target_is_directory=True)
+
+
 def make_launch_config(settings: dict, args: argparse.Namespace, run: Path) -> Path:
     config = json.loads(Path(settings["template"]).read_text(encoding="utf-8"))
     stamp = run.name
@@ -133,6 +157,7 @@ def make_launch_config(settings: dict, args: argparse.Namespace, run: Path) -> P
         config["titleUpdatePath"] = args.title_update
     for folder in ("session", "screenshots", "frames"):
         (run / folder).mkdir(parents=True, exist_ok=True)
+    share_shader_cache(settings, run)
     if settings.get("observations"):
         config["adaptiveObservationPath"] = settings["observations"].replace("\\", "/")
     if not args.dry_run:
@@ -216,6 +241,16 @@ def summarise_perf(run: Path, skip_seconds: int) -> dict:
     return out
 
 
+def summarise_anomalies(run: Path) -> dict:
+    """What the frame-anomaly detector (XENON_FRAME_ANOMALY) saw, if it ran."""
+    logs = sorted(run.rglob("anomalies.log"), key=lambda p: p.stat().st_mtime)
+    captures = sorted(p.name for p in run.rglob("gpu_capture_anomaly_*.xgc"))
+    if not logs:
+        return {"log": False, "captures": captures}
+    lines = [l.strip() for l in logs[-1].read_text(errors="replace").splitlines() if l.strip()]
+    return {"log": True, "count": len(lines), "first": lines[:5], "captures": captures}
+
+
 def run_summary(run: Path) -> dict:
     result = subprocess.run([sys.executable, "-I", str(REPO / "tools" / "run_summary.py"), str(run), "--json"],
                             capture_output=True, text=True)
@@ -229,6 +264,7 @@ def write_report(run: Path, args: argparse.Namespace, outcome: str, started: flo
     report = {"run": run.name, "profile": args.profile, "renderer": args.renderer,
               "input_script": bool(args.input_script), "wall_seconds": round(time.time() - started, 1),
               "outcome": outcome, "perf": summarise_perf(run, args.skip_seconds),
+              "anomalies": summarise_anomalies(run),
               "summary": run_summary(run)}
     (run / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     (run / "report.txt").write_text(render(report), encoding="utf-8")
@@ -249,6 +285,14 @@ def render(report: dict) -> str:
         if name in perf:
             m = perf[name]
             lines.append(f"  {label:28} mean {m['mean']:9.2f}   median {m['p50']:9.2f}   max {m['max']:9.2f}")
+    anomalies = report.get("anomalies", {})
+    if anomalies.get("log"):
+        lines.append(f"  frame anomalies logged: {anomalies['count']}")
+        lines += [f"    {l[:150]}" for l in anomalies.get("first", [])]
+        if anomalies.get("captures"):
+            lines.append(f"    GPU captures: {', '.join(anomalies['captures'])}")
+    else:
+        lines.append("  frame anomaly detector was not running (profile clean)")
     return "\n".join(lines) + "\n"
 
 
