@@ -66,7 +66,7 @@ Status on 23 December 2026, from the project owner's testing and unattended runs
 
 - **Unattended test runs.** `tools/development/run_capture.py` runs the game for a fixed time with a scripted controller, saves screenshots and reports frame times; `tools/development/frames_sheet.py` turns the screenshots into contact sheets.
 - **GPU captures record guest memory as each drain read it.** They used to snapshot it when recording ended, so long replays showed stripes, blocks and garbled text that the game never drew.
-- **Flash diagnostics.** When the picture turns white, the screen-wide passes of the last 32 frames are written to `post_history.log` with their shader constants.
+- **Flash diagnostics.** When the picture suddenly changes brightness or turns white, the screen-wide passes of the last 32 frames are written to `post_history.log` with their shader constants.
 - **Logs count repeats** instead of writing the same entry again.
 - **Preparation** waits out a short Windows file hold before promoting a build, instead of failing with "Access is denied".
 - **Project Gracemeria** has a revision profile for the US disc with Title Update 2.
@@ -128,7 +128,7 @@ The frame rate here is the 30 fps the game asks for, so it shows headroom, not a
   - `draw-bench`, a deterministic renderer benchmark, and `gpu-replay`, which replays a frame captured from a live session as a benchmark of real work. `gpu-replay --shader-cache` fills a session's shader and pipeline cache from a capture;
   - a host sampling profiler, with symbols in Release builds, that names generated code by guest function;
   - every kernel call is timed. `slow_events.log` lists non-wait calls and callbacks over 5 ms, and `hitches.log` reports frames well over the recent median with what each guest thread was running (`XENON_HITCH_LOG=0` turns it off);
-  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; when the picture turns white, the screen-wide passes and resolves of the last 32 frames, with their shader constants, are written to `post_history.log`, each distinct one once with the frames it was in; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found (of `XENON_ANOMALY_CAPTURE_FRAMES` frames, default 2);
+  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; when the picture suddenly changes brightness or turns white, the screen-wide passes and resolves of the last 32 frames, with their shader constants, are written to `post_history.log`, each distinct one once with the frames it was in; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found (of `XENON_ANOMALY_CAPTURE_FRAMES` frames, default 2);
   - `bottlenecks.log` ranks where a run's time went (GPU counters, slow kernel calls, hitches), and `tools/run_summary.py` reduces a run to frame-time percentiles, audio rate, per-draw cost and wait totals, and fails when a metric regresses past a budget against a saved baseline;
   - the host sampler and guest profiler report which guest function called each hot or blocking call (`blocked_callers.log`);
   - fault reports name the `.pdata` function around a fault, with its prolog length and exception handler;

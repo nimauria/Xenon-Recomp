@@ -65,16 +65,22 @@ void test_classification() {
 
 }  // namespace
 
-// When the post-pass history is written: entering white, once per entry.
-void test_turns_white() {
-  using xenon::core::turns_white;
+// When the post-pass history is written: a sudden change, or going white.
+void test_post_history_trigger() {
+  using xenon::core::wants_post_history;
   const auto scene = solid(110, 120, 130);
   const auto white = solid(235, 235, 235);
-  assert(turns_white(scene, white));
-  assert(!turns_white(white, white));   // still white
-  assert(!turns_white(white, scene));   // leaving it
-  assert(!turns_white(scene, solid(180, 190, 195)));  // a brighter scene
-  assert(!turns_white(FrameColorStats{}, white));     // no previous frame
+  const auto dark = solid(40, 60, 64);
+  assert(wants_post_history("", scene, white));
+  assert(!wants_post_history("", white, white));  // still white
+  assert(!wants_post_history("", white, scene));
+  assert(!wants_post_history("", FrameColorStats{}, white));
+  // The drop to the dark frames after a frame of bright blocks.
+  const auto kind = classify_frame_change(solid(150, 150, 140), dark);
+  assert(kind == "brightness jump" && wants_post_history(kind, solid(150, 150, 140), dark));
+  // A run of black frames is not a reason to write it again.
+  assert(!wants_post_history("black", scene, solid(0, 0, 0)));
+  assert(!wants_post_history("still black", solid(0, 0, 0), solid(0, 0, 0)));
 }
 
 void test_capture_gate() {
@@ -259,7 +265,7 @@ void test_av_sync() {
 int main() {
   test_stats();
   test_classification();
-  test_turns_white();
+  test_post_history_trigger();
   test_capture_gate();
   test_capture_gate_budget();
   test_capture_frames_option();
