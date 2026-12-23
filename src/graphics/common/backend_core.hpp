@@ -1967,6 +1967,8 @@ class BackendCore {
   struct GpuTraceConfig {
     std::uint32_t width{}, height{}, events{};
     std::filesystem::path trigger{};
+    std::uint64_t skip{};
+    std::uint32_t image_base{};
   };
   static const GpuTraceConfig& gpu_trace_config() {
     static const GpuTraceConfig config = [] {
@@ -1978,6 +1980,10 @@ class BackendCore {
       parsed.width = width;
       parsed.height = height;
       parsed.events = events && *events ? std::uint32_t(std::strtoul(events, nullptr, 10)) : 3000u;
+      if (const char* skip = std::getenv("XENON_GPU_TRACE_SKIP"); skip && *skip)
+        parsed.skip = std::strtoull(skip, nullptr, 10);
+      if (const char* image = std::getenv("XENON_GPU_TRACE_IMAGE_BASE"); image && *image)
+        parsed.image_base = std::uint32_t(std::strtoul(image, nullptr, 16));
       if (const char* trigger = std::getenv("XENON_GPU_TRACE_TRIGGER"); trigger && *trigger)
         parsed.trigger = trigger;
       return parsed;
@@ -2001,8 +2007,10 @@ class BackendCore {
                               .count();
       *trace_file << "(trace starts at steady " << now_ms << " ms)\n";
     }
+    // The skipped events keep their numbers, so a later trace of the same
+    // capture lines up with this one.
+    if (trace_index++ < gpu_trace_config().skip) return;
     *trace_file << line << '\n';
-    ++trace_index;
     if (--trace_events_left == 0) {
       *trace_file << "(trace ends)\n";
       trace_file->flush();
@@ -2025,6 +2033,9 @@ class BackendCore {
     ++traces_taken;
     trace_events_left = config.events;
   }
+  // XENON_GPU_TRACE_SKIP=<n> leaves the first n events out (to reach a later
+  // frame of a long capture); XENON_GPU_TRACE_IMAGE_BASE=<hex address> limits
+  // the images below to resolves to that address, at any size.
   // XENON_GPU_TRACE_IMAGES=1 (with XENON_GPU_TRACE): while a trace runs, the
   // destination of every colour resolve to an 8_8_8_8, 16_16_FLOAT,
   // 16_16_16_16_FLOAT or 32_FLOAT texture is also written as
@@ -2052,13 +2063,19 @@ class BackendCore {
   }
   void trace_resolve_image(const CopyResolveState& copy, const ResolveRectangle& rectangle) {
     if (!tracing() || !trace_images_enabled() || !memory || copy.destination_array) return;
+    const auto& config = gpu_trace_config();
+    if (trace_index <= config.skip) return;
+    if (config.image_base != 0u && copy.destination_base != config.image_base) return;
     const auto format = copy.destination_format;
     if (format != 6u && format != 31u && format != 32u && format != 36u) return;
     const auto width = static_cast<std::uint32_t>(rectangle.right - rectangle.left);
     const auto height = static_cast<std::uint32_t>(rectangle.bottom - rectangle.top);
     // Intermediate targets only (up to 640x720): whole frames are what
     // XENON_FRAME_DUMP already saves, at 3.7 MB a resolve here.
-    if (!width || !height || std::uint64_t(width) * height > 640u * 720u) return;
+    // One destination asked for by address is written whatever its size.
+    if (!width || !height ||
+        (config.image_base == 0u && std::uint64_t(width) * height > 640u * 720u))
+      return;
     const auto bytes_per_pixel = format == 32u ? 8u : 4u;
     const auto pitch_aligned = (std::uint32_t(copy.destination_pitch) + 31u) & ~31u;
     // A GPU resolve stays GPU-owned until something reads it (resolve
