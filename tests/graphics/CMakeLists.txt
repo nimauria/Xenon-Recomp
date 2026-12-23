@@ -334,5 +334,7 @@ if(XENON_BUILD_TESTS)
       failure_log_tests.cpp xenon_graphics)
     xenon_add_standalone_test(xenon_gpu_post_history_tests
       post_history_tests.cpp xenon_graphics)
+    xenon_add_standalone_test(xenon_gpu_resolve_history_tests
+      resolve_history_tests.cpp xenon_graphics)
   endif()
 endif()

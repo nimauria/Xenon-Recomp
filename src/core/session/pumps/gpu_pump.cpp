@@ -20,6 +20,7 @@
 #include "xenon/gpu/display_vblank.hpp"
 #include "xenon/gpu/perf_stats.hpp"
 #include "xenon/gpu/post_history.hpp"
+#include "xenon/gpu/resolve_history.hpp"
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/logging/activity_trace.hpp"
 #include "xenon/logging/logger.hpp"
@@ -296,6 +297,11 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame,
                                 last_frame_stats_.luminance);
         for (const auto& line : gpu::post_pass_history().report())
           logging::append_run_log("post_history.log", "%s\n", line.c_str());
+        // XENON_RESOLVE_SNAPSHOTS=1: the images the last frames' resolves
+        // wrote, in a folder named by this frame.
+        if (const std::filesystem::path probes = logging::probe_log_directory(); !probes.empty())
+          gpu::resolve_history().request_dump(probes / ("resolves_" + std::to_string(now_ms) + "_" +
+                                                        std::to_string(index)));
       }
       if (dark.ended_length != 0u) {
         logging::append_run_log("anomalies.log", "%lld ms frame %llu: black run ended after %u frames\n",

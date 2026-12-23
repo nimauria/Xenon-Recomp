@@ -1,5 +1,6 @@
 #include "xenon/gpu/graphics_system.hpp"
 #include "xenon/gpu/post_history.hpp"
+#include "xenon/gpu/resolve_history.hpp"
 
 #include <algorithm>
 #include <array>
@@ -515,6 +516,7 @@ void GraphicsSystem::set_swap_callback(std::function<void(const FrontBufferSwap&
         // processor runs execute_ir() before it), so that frame ends here.
         if (temporal_.active()) temporal_.end_frame();
         if (post_pass_history_enabled()) post_pass_history().end_frame();
+        if (resolve_history().enabled()) resolve_history().end_frame();
         if (callback) callback(swap);
       });
 }

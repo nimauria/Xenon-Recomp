@@ -39,6 +39,7 @@ if(XENON_ENABLE_GRAPHICS)
     common/perf_stats.cpp
     common/post_history.cpp
     common/readback_publisher.cpp
+    common/resolve_history.cpp
     common/sampler_state.cpp
     common/texture_replacement.cpp
   )
