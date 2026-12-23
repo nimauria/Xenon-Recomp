@@ -62,9 +62,21 @@ void PostPassHistory::add(std::string pass) {
   current_.passes.push_back(std::move(pass));
 }
 
+void PostPassHistory::tally(std::string line) {
+  std::scoped_lock lock(mutex_);
+  ++current_.tallies[std::move(line)];
+}
+
+PostPassHistory::Frame PostPassHistory::closed(Frame frame) {
+  for (const auto& [line, count] : frame.tallies)
+    frame.passes.push_back(line + " (" + std::to_string(count) + " times)");
+  frame.tallies.clear();
+  return frame;
+}
+
 void PostPassHistory::end_frame() {
   std::scoped_lock lock(mutex_);
-  frames_.push_back(std::move(current_));
+  frames_.push_back(closed(std::move(current_)));
   current_ = {};
   while (frames_.size() > kFrames) frames_.pop_front();
 }
@@ -79,10 +91,11 @@ std::vector<std::string> PostPassHistory::report() const {
   std::vector<Seen> seen;
   std::unordered_map<std::string_view, std::size_t> at;
   std::size_t left_out = 0;
-  const bool open = !current_.passes.empty();
+  const bool open = !current_.passes.empty() || !current_.tallies.empty();
+  const Frame drawing = closed(current_);
   const auto total = frames_.size() + (open ? 1u : 0u);
   for (std::size_t n = 0; n < total; ++n) {
-    const Frame& frame = n < frames_.size() ? frames_[n] : current_;
+    const Frame& frame = n < frames_.size() ? frames_[n] : drawing;
     const int number = static_cast<int>(n) - static_cast<int>(total) + 1;
     left_out += frame.left_out;
     for (const auto& pass : frame.passes) {

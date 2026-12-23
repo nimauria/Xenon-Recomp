@@ -57,6 +57,22 @@ void test_report_is_bounded() {
   assert(has(history.report()[0], "3 pass(es) over the per-frame limit"));
 }
 
+// Skipped commands come hundreds to a frame: they are counted per frame and
+// must not push the passes drawn after them out of it.
+void test_tallies_do_not_crowd_out_passes() {
+  PostPassHistory history;
+  for (std::size_t i = 0; i < PostPassHistory::kPassesPerFrame * 2u; ++i) history.tally("skip");
+  history.add("composite");
+  const auto open = history.report();
+  assert(open.size() == 3u && has(open[0], "still being drawn"));
+  history.end_frame();
+  const auto lines = history.report();
+  assert(lines[1] == "[f0 x1] composite");
+  assert(lines[2] == "[f0 x1] skip (" + std::to_string(PostPassHistory::kPassesPerFrame * 2u) +
+                         " times)");
+  assert(!has(lines[0], "left out"));
+}
+
 void test_descriptions() {
   using namespace xenon::gpu;
   ir::DrawPacket draw{};
@@ -108,6 +124,7 @@ void test_descriptions() {
 int main() {
   test_report_groups_repeats();
   test_report_is_bounded();
+  test_tallies_do_not_crowd_out_passes();
   test_descriptions();
   return 0;
 }
