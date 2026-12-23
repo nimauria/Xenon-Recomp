@@ -19,6 +19,7 @@
 #include "xenon/core/frame_dump.hpp"
 #include "xenon/gpu/display_vblank.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/post_history.hpp"
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/logging/activity_trace.hpp"
 #include "xenon/logging/logger.hpp"
@@ -282,6 +283,18 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame,
             stats.mean_g, stats.mean_b, stats.dark_fraction, stats.bright_fraction,
             stats.green_fraction, gpu::perf::last_frame_timeline_line().c_str());
       };
+      // The settings of the last frames' passes, when the picture turns
+      // white (post_history.log); a few times a run at most.
+      if (constexpr int kPostHistoryReports = 12;
+          turns_white(last_frame_stats_, stats) && post_history_reports_ < kPostHistoryReports) {
+        ++post_history_reports_;
+        logging::append_run_log("post_history.log", "--- %lld ms frame %llu: luminance %.1f (was %.1f)\n",
+                                static_cast<long long>(now_ms),
+                                static_cast<unsigned long long>(index), stats.luminance,
+                                last_frame_stats_.luminance);
+        for (const auto& line : gpu::post_pass_history().report())
+          logging::append_run_log("post_history.log", "%s\n", line.c_str());
+      }
       if (dark.ended_length != 0u) {
         logging::append_run_log("anomalies.log", "%lld ms frame %llu: black run ended after %u frames\n",
                                 static_cast<long long>(now_ms),

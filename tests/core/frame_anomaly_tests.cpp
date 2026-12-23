@@ -65,6 +65,18 @@ void test_classification() {
 
 }  // namespace
 
+// When the post-pass history is written: entering white, once per entry.
+void test_turns_white() {
+  using xenon::core::turns_white;
+  const auto scene = solid(110, 120, 130);
+  const auto white = solid(235, 235, 235);
+  assert(turns_white(scene, white));
+  assert(!turns_white(white, white));   // still white
+  assert(!turns_white(white, scene));   // leaving it
+  assert(!turns_white(scene, solid(180, 190, 195)));  // a brighter scene
+  assert(!turns_white(FrameColorStats{}, white));     // no previous frame
+}
+
 void test_capture_gate() {
   using xenon::core::AnomalyCaptureGate;
   // Off: never arms.
@@ -247,6 +259,7 @@ void test_av_sync() {
 int main() {
   test_stats();
   test_classification();
+  test_turns_white();
   test_capture_gate();
   test_capture_gate_budget();
   test_capture_frames_option();

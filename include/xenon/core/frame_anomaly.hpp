@@ -36,6 +36,10 @@ struct FrameColorStats {
 [[nodiscard]] std::string_view classify_frame_change(const FrameColorStats& previous,
                                                      const FrameColorStats& current);
 
+// The picture just went white (luminance 200 or more, from below it): when the
+// record of the last frames' post-processing passes is written out.
+[[nodiscard]] bool turns_white(const FrameColorStats& previous, const FrameColorStats& current);
+
 // Sustained dark frames. classify_frame_change() only flags a frame that turns
 // black out of a bright one, so a fade that dims over several frames, or a
 // picture that stays black for seconds after the flag, says nothing more. This

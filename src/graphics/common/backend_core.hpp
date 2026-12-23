@@ -79,6 +79,7 @@
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/gpu/gpu_resolve.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/post_history.hpp"
 #include "xenon/gpu/pipeline_build.hpp"
 #include <thread>
 #include "xenon/gpu/guest_read_sync.hpp"
@@ -1825,6 +1826,25 @@ class BackendCore {
     }
     draw_batch = std::move(batch);
     return draw_batch.get();
+  }
+
+  // The frame-anomaly watch's record of screen-wide passes (post_history.hpp).
+  void record_post_pass(const ir::DrawPacket& draw, const DrawResourceState& state) {
+    if (!is_post_pass(draw, state)) return;
+    PostPassSources sources;
+    const auto used = [&](std::uint64_t hash) -> const std::vector<std::uint16_t>* {
+      const auto found = decoded_shaders.find(hash);
+      return found == decoded_shaders.end() ? nullptr : &found->second.reflection.float_constants;
+    };
+    sources.vertex_constants = used(draw.vertex_shader.hash);
+    sources.pixel_constants = used(draw.pixel_shader.hash);
+    sources.register_value = [this](std::uint32_t index) {
+      return resource_state.register_value(index);
+    };
+    sources.read_guest = [this](std::uint32_t address, std::span<std::byte> out) {
+      return memory && memory->copy_physical_range(address & 0x1FFFFFFFu, out);
+    };
+    post_pass_history().add(describe_post_pass(draw, state, sources));
   }
 
   void note_draw(const ir::DrawPacket& draw, const DrawResourceState& state) {

@@ -695,6 +695,8 @@ class XenonSession final : public cpu::RuntimeServices {
   // after an anomaly are still saved (GPU pump thread only).
   FrameColorStats last_frame_stats_{};
   int anomaly_followups_{};
+  // How often post_history.log has been written this run (GPU pump thread).
+  int post_history_reports_{};
   // XENON_ANOMALY_CAPTURE=1: a detected frame anomaly also arms the GPU frame
   // capture (limits: XENON_ANOMALY_CAPTURE_COUNT / _COOLDOWN_MS).
   AnomalyCaptureGate anomaly_capture_gate_{AnomalyCaptureGate::options_from_environment()};

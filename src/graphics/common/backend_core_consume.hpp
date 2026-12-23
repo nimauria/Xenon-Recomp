@@ -179,6 +179,7 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
         trace(line);
       }
       perf::add(perf::Counter::Resolves, 1u);
+      if (post_pass_history_enabled()) post_pass_history().add(describe_post_resolve(state));
       consume_resolve(state);
       if (tracing() && !error.empty()) trace("  resolve failed: " + error);
       report_slow("resolve");
@@ -187,6 +188,7 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
       draw_trail_count = 0;
     } else {
       note_draw(*draw, state);
+      if (post_pass_history_enabled()) record_post_pass(*draw, state);
       perf::add(perf::Counter::Draws, 1u);
       consume_draw(draw, state);
       if (tracing() && !error.empty()) trace("  draw failed: " + error);
