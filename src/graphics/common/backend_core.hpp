@@ -2179,9 +2179,26 @@ class BackendCore {
                "  the " + std::to_string(draw_trail_count) + " draw(s) before it" +
                    (draw_trail_count > kept ? " (last " + std::to_string(kept) + " shown)" : "") +
                    ":");
-    for (std::size_t i = draw_trail_count - kept; i < draw_trail_count; ++i)
+    // Consecutive identical draws are one line with their count.
+    std::string previous;
+    std::size_t times = 0;
+    const auto emit = [&] {
+      if (times == 0u) return;
       logger.log(xenon::logging::Level::Warning, "gpu",
-                 "  " + describe_draw(draw_trail[i % kDrawTrailLength]));
+                 "  " + previous +
+                     (times > 1u ? " (" + std::to_string(times) + " times in a row)" : ""));
+    };
+    for (std::size_t i = draw_trail_count - kept; i < draw_trail_count; ++i) {
+      auto line = describe_draw(draw_trail[i % kDrawTrailLength]);
+      if (times != 0u && line == previous) {
+        ++times;
+        continue;
+      }
+      emit();
+      previous = std::move(line);
+      times = 1u;
+    }
+    emit();
   }
 
   [[nodiscard]] static std::string describe_draw(const DrawTrailEntry& e) {
