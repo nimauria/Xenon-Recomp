@@ -81,10 +81,14 @@ class AnomalyCaptureGate {
     std::uint32_t max_count{12};
     std::uint64_t cooldown_ms{2'000};
     std::uint64_t max_bytes{std::uint64_t{4} << 30};  // images and captures together
+    std::uint32_t frames{2};                          // frames each capture records
   };
   // XENON_ANOMALY_CAPTURE=1 (on), XENON_ANOMALY_CAPTURE_COUNT (default 12),
   // XENON_ANOMALY_CAPTURE_COOLDOWN_MS (default 2000),
-  // XENON_ANOMALY_CAPTURE_MAX_MB (default 4096).
+  // XENON_ANOMALY_CAPTURE_MAX_MB (default 4096),
+  // XENON_ANOMALY_CAPTURE_FRAMES (default 2, 1 to 600): the frames after an
+  // anomaly that each capture records. A fault that shows a few frames after
+  // the one that flagged it needs a longer capture.
   [[nodiscard]] static Options options_from_environment();
 
   // Two constructors rather than `Options options = {}`: GCC cannot use a

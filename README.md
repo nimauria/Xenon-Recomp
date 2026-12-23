@@ -124,7 +124,7 @@ The frame rate here is the 30 fps the game asks for, so it shows headroom, not a
   - `draw-bench`, a deterministic renderer benchmark, and `gpu-replay`, which replays a frame captured from a live session as a benchmark of real work. `gpu-replay --shader-cache` fills a session's shader and pipeline cache from a capture;
   - a host sampling profiler, with symbols in Release builds, that names generated code by guest function;
   - every kernel call is timed. `slow_events.log` lists non-wait calls and callbacks over 5 ms, and `hitches.log` reports frames well over the recent median with what each guest thread was running (`XENON_HITCH_LOG=0` turns it off);
-  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found;
+  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found (of `XENON_ANOMALY_CAPTURE_FRAMES` frames, default 2);
   - `bottlenecks.log` ranks where a run's time went (GPU counters, slow kernel calls, hitches), and `tools/run_summary.py` reduces a run to frame-time percentiles, audio rate, per-draw cost and wait totals, and fails when a metric regresses past a budget against a saved baseline;
   - the host sampler and guest profiler report which guest function called each hot or blocking call (`blocked_callers.log`);
   - fault reports name the `.pdata` function around a fault, with its prolog length and exception handler;
