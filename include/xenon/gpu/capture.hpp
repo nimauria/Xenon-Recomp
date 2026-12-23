@@ -4,7 +4,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "xenon/gpu/edram.hpp"
@@ -69,17 +72,58 @@ struct CapturedPhysicalRange {
   std::vector<std::byte> bytes{};
 };
 
-// Portable capture schema v1. The physical snapshots are post-frontend /
-// pre-backend state, exactly matching FrontendSubmissionCapture::commands.
+// Guest memory the CPU rewrote during a recording: `bytes` take effect at
+// `physical_address` before the command at `command_index` is replayed.
+struct CapturedMemoryUpdate {
+  std::uint64_t command_index{};
+  std::uint32_t physical_address{};
+  std::vector<std::byte> bytes{};
+};
+
+// Follows the guest memory a recording's commands read, one 4 KiB page at a
+// time, as the recording goes: what each page held when first read, and each
+// later change. Without it a long recording replays its first frames with
+// buffers and textures as the last frame left them.
+class CaptureMemoryTimeline {
+ public:
+  static constexpr std::uint32_t kPageBytes = 4096u;
+
+  // The page at `page_address` held `bytes` for the commands from
+  // `command_index` on. Calls come in command order.
+  void observe(std::uint64_t command_index, std::uint32_t page_address,
+               std::span<const std::byte> bytes);
+  // The GPU writes this memory: its contents come from replaying the work, so
+  // no CPU update is recorded or applied for it.
+  void exclude(std::uint32_t address, std::uint32_t size);
+  [[nodiscard]] bool excluded(std::uint32_t page_address) const;
+
+  // Sets every observed byte of `ranges` to its first-read value and returns
+  // the later changes, in command order.
+  [[nodiscard]] std::vector<CapturedMemoryUpdate> finish(
+      std::vector<CapturedPhysicalRange>& ranges);
+
+ private:
+  struct Page {
+    std::vector<std::byte> first{};
+    std::vector<std::byte> current{};
+  };
+  std::unordered_map<std::uint32_t, Page> pages_{};
+  std::unordered_set<std::uint32_t> excluded_{};
+  std::vector<CapturedMemoryUpdate> updates_{};
+};
+
+// Portable capture schema v2 (v1 files, without memory updates, still load).
+// The physical snapshots are post-frontend / pre-backend state, matching FrontendSubmissionCapture::commands.
 // EDRAM is always the complete canonical 10 MiB store so backend replay has no
 // hidden dependency on native render-target ownership from a previous frame.
 struct PortableSubmissionCapture {
-  static constexpr std::uint32_t kSchemaVersion = 1;
+  static constexpr std::uint32_t kSchemaVersion = 2;
 
   std::uint32_t schema_version{kSchemaVersion};
   std::uint64_t memory_epoch{};
   FrontendSubmissionCapture frontend{};
   std::vector<CapturedPhysicalRange> physical_ranges{};
+  std::vector<CapturedMemoryUpdate> memory_updates{};
   std::vector<std::byte> edram{};
   bool complete{true};
   std::vector<std::string> diagnostics{};

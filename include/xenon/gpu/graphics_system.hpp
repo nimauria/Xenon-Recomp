@@ -27,6 +27,8 @@
 
 namespace xenon::gpu {
 
+struct CaptureRecorderState;
+
 class GraphicsSystem {
  public:
   explicit GraphicsSystem(memory::AddressSpace& memory);
@@ -277,6 +279,7 @@ class GraphicsSystem {
                                                  bool restore_edram);
 
   struct FrameCaptureRecording {
+    std::shared_ptr<CaptureRecorderState> memory{};
     std::filesystem::path path{};
     std::uint32_t frames{};
     bool started{};
