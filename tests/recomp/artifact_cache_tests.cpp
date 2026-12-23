@@ -1,8 +1,10 @@
 #include <cassert>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 #include "xenon/recomp/artifact_cache.hpp"
 
@@ -147,6 +149,28 @@ int main() {
       if (item.path().filename().string().find(".rollback-") != std::string::npos) ++rollback_dirs;
     }
     assert(rollback_dirs == 0);
+  }
+
+  // 5b. Something still has a file of the build open for a moment (a scanner,
+  //     straight after linking): Windows will not rename the directory until
+  //     it lets go, and the commit waits for that instead of failing.
+  {
+    auto staging = store.begin_staging(key);
+    std::filesystem::copy_file(module_b, staging.directory() / "module_export.dll",
+                               std::filesystem::copy_options::overwrite_existing);
+    { std::ofstream scanned(staging.directory() / "scanned.txt"); scanned << "held"; }
+    std::ifstream held(staging.directory() / "scanned.txt");
+    assert(held.is_open());
+    std::thread release([&held] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      held.close();
+    });
+    xenon::recomp::ArtifactCacheEntry entry;
+    std::string error;
+    const bool committed = staging.commit("module_export.dll", entry, error);
+    release.join();
+    assert(committed);
+    assert(std::filesystem::exists(entry.native_extension_path));
   }
 
   // 6. Committing a staging directory whose file fails to load/export the

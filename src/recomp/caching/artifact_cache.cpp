@@ -3,6 +3,7 @@
 
 #include "xenon/xbox/xex_crypto.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -11,6 +12,7 @@
 #include <sstream>
 #include <span>
 #include <system_error>
+#include <thread>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -23,6 +25,22 @@ namespace xenon::recomp {
 namespace {
 
 constexpr const char* kManifestFileName = ".xenon-artifact-manifest";
+
+// Renames a directory, waiting out a short hold on it. Windows refuses to
+// rename a directory while anything has a file in it open, and a scanner often
+// does just after a module was linked: that is "Access is denied" for a moment,
+// not a failed build. Any other error is returned at once.
+void rename_when_released(const std::filesystem::path& from, const std::filesystem::path& to,
+                          std::error_code& ec) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  auto pause = std::chrono::milliseconds(20);
+  for (;;) {
+    std::filesystem::rename(from, to, ec);
+    if (ec != std::errc::permission_denied || std::chrono::steady_clock::now() >= deadline) return;
+    std::this_thread::sleep_for(pause);
+    pause = (std::min)(pause * 2, std::chrono::milliseconds(500));
+  }
+}
 
 std::string hex_encode(const xbox::crypto::Sha1Digest& digest) {
   static constexpr char kHex[] = "0123456789abcdef";
@@ -253,14 +271,14 @@ bool ArtifactStagingBuild::commit(const std::filesystem::path& native_extension_
 
   const bool had_old = std::filesystem::exists(entry_path, ec);
   if (had_old) {
-    std::filesystem::rename(entry_path, backup_path, ec);
+    rename_when_released(entry_path, backup_path, ec);
     if (ec) {
       error = "failed to stage the previous artifact aside for atomic replace: " + ec.message();
       return false;  // entry_path untouched; caller's staging dir is discarded by the destructor
     }
   }
 
-  std::filesystem::rename(directory_, entry_path, ec);
+  rename_when_released(directory_, entry_path, ec);
   if (ec) {
     error = "failed to promote the staged artifact: " + ec.message();
     if (had_old) {
