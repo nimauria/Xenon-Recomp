@@ -145,6 +145,223 @@ void replay_shader_preamble(Backend& backend,
   emit_program(capture.initial_pixel_program);
 }
 
+// The guest memory a stretch of commands reads or writes, followed command by
+// command: the resource state and shaders they leave carry into the next call.
+struct RangeCollector {
+  ResourceStateTracker tracker{};
+  std::unordered_map<std::uint64_t, DecodedShader> shaders{};
+  std::optional<ShaderProgram> active_vertex{};
+  std::optional<ShaderProgram> active_pixel{};
+  std::vector<PendingRange> ranges{};
+  bool complete{true};
+  std::vector<std::string> diagnostics{};
+
+  explicit RangeCollector(const FrontendSubmissionCapture& start)
+      : active_vertex(start.initial_vertex_program), active_pixel(start.initial_pixel_program) {
+    seed_resource_state(tracker, start.initial_registers);
+    add_program(shaders, active_vertex);
+    add_program(shaders, active_pixel);
+  }
+
+  bool add(const ir::Command& command, memory::AddressSpace& memory, Backend& backend,
+           std::string* error) {
+    if (const auto* write = std::get_if<ir::RegisterWrite>(&command)) {
+      tracker.apply(*write);
+      return true;
+    }
+    if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
+      tracker.apply(*run);
+      return true;
+    }
+    if (const auto* write = std::get_if<ir::PhysicalMemoryWrite>(&command)) {
+      if (!add_range(ranges, write->physical_address, 4u,
+                     CaptureRangeUsage::FrontendSideEffect, error)) {
+                return false;
+      }
+      return true;
+    }
+    if (const auto* indirect = std::get_if<ir::IndirectBuffer>(&command)) {
+      if (!add_range(ranges, indirect->physical_address,
+                     std::uint64_t(indirect->dword_count) * 4u,
+                     CaptureRangeUsage::IndirectBuffer, error)) {
+                return false;
+      }
+      return true;
+    }
+    if (const auto* load = std::get_if<ir::ShaderLoad>(&command)) {
+      if (load->decoded) shaders.insert_or_assign(load->program.hash(), *load->decoded);
+      if (load->program.stage() == ShaderStage::Vertex) {
+        active_vertex = load->program;
+      } else {
+        active_pixel = load->program;
+      }
+      if (!load->immediate && load->physical_address) {
+        if (!add_range(ranges, load->physical_address,
+                       std::uint64_t(load->program.dwords().size()) * 4u,
+                       CaptureRangeUsage::ShaderSource, error)) {
+                    return false;
+        }
+      }
+      return true;
+    }
+    if (const auto* shader_packet = std::get_if<ir::ShaderPacket>(&command)) {
+      if (shader_packet->opcode == Type3Opcode::ImStore &&
+          shader_packet->payload.size() == 2u) {
+        const auto stage = shader_packet->payload[0] & 0x3u;
+        const auto& program = stage == 0u ? active_vertex : active_pixel;
+        if (stage <= 1u && program) {
+          if (!add_range(ranges,
+                         cpu_to_gpu_address(shader_packet->payload[0] & ~0x3u),
+                         std::uint64_t(program->dwords().size()) * 4u,
+                         CaptureRangeUsage::FrontendSideEffect, error) ||
+              !add_range(ranges, cpu_to_gpu_address(shader_packet->payload[1]),
+                         4u, CaptureRangeUsage::FrontendSideEffect, error)) {
+                        return false;
+          }
+        }
+      }
+      return true;
+    }
+    if (const auto* event = std::get_if<ir::EventPacket>(&command)) {
+      if (event->opcode == Type3Opcode::EventWriteShaderDone &&
+          event->payload.size() == 3u && (event->payload[1] & ~0x3u)) {
+        if (!add_range(ranges,
+                       cpu_to_gpu_address(event->payload[1] & ~0x3u), 4u,
+                       CaptureRangeUsage::FrontendSideEffect, error)) {
+                    return false;
+        }
+      } else if (event->opcode == Type3Opcode::EventWriteExtent &&
+                 event->payload.size() == 2u) {
+        if (!add_range(ranges,
+                       cpu_to_gpu_address(event->payload[1] & ~0x3u), 12u,
+                       CaptureRangeUsage::FrontendSideEffect, error)) {
+                    return false;
+        }
+      }
+      return true;
+    }
+    const auto* draw = std::get_if<ir::DrawPacket>(&command);
+    if (!draw) return true;
+
+    const auto state = tracker.snapshot();
+    if (draw->index_buffer.valid && draw->index_buffer.length_bytes) {
+      if (!add_range(ranges, draw->index_buffer.physical_address,
+                     draw->index_buffer.length_bytes,
+                     CaptureRangeUsage::IndexBuffer, error)) {
+                return false;
+      }
+    }
+
+    // If reflection is available, capture only texture slots sampled by the
+    // active shaders. If a shader identity cannot be reconstructed, capture
+    // every active texture descriptor and flag the artifact as conservative.
+    std::array<bool, 32> used_textures{};
+    bool reflection_known = true;
+    const auto mark_texture_usage = [&](const ir::ShaderReference& reference) {
+      if (!reference.valid) return;
+      const auto found = shaders.find(reference.hash);
+      if (found == shaders.end()) {
+        reflection_known = false;
+        return;
+      }
+      for (const auto slot : found->second.reflection.texture_fetch_constants) {
+        if (slot < used_textures.size()) used_textures[slot] = true;
+      }
+    };
+    mark_texture_usage(draw->vertex_shader);
+    mark_texture_usage(draw->pixel_shader);
+    if (!reflection_known) {
+      used_textures.fill(true);
+      complete = false;
+      diagnostics.emplace_back(
+          "A draw referenced a shader without captured reflection; all active texture slots were snapshotted conservatively.");
+    }
+    for (std::uint32_t slot = 0; slot < used_textures.size(); ++slot) {
+      if (!used_textures[slot] || !state.textures[slot]) continue;
+      if (!add_texture_ranges(ranges, *state.textures[slot], error)) {
+                return false;
+      }
+    }
+
+    // Vertex fetch ranges are small enough that retaining every active fetch
+    // descriptor is safer than depending on shader reflection for mini-fetch
+    // and dynamic-addressing corner cases.
+    for (const auto& group : state.vertex_buffers) {
+      for (const auto& vertex : group) {
+        if (!vertex || !vertex->valid || !vertex->size_dwords) continue;
+        if (!add_range(ranges, vertex->physical_address,
+                       std::uint64_t(vertex->size_dwords) * 4u,
+                       CaptureRangeUsage::VertexBuffer, error)) {
+                    return false;
+        }
+      }
+    }
+
+    const auto add_memexport = [&](const ir::ShaderReference& reference) -> bool {
+      if (!reference.valid) return true;
+      const auto found = shaders.find(reference.hash);
+      if (found == shaders.end() || !found->second.reflection.memory_exports) {
+        return true;
+      }
+      const auto plan = tracker.plan_memexport(found->second);
+      if (!plan.valid) {
+        set_error(error, "portable GPU capture could not plan shader memory export: " +
+                             plan.error);
+        return false;
+      }
+      if (plan.requires_dynamic_address_analysis) {
+        complete = false;
+        diagnostics.emplace_back(
+            "A shader uses a dynamically addressed memory export; statically known export ranges were captured, but arbitrary export targets cannot be proven complete.");
+      }
+      for (const auto& range : plan.ranges) {
+        if (!add_range(ranges, range.base_address_dwords << 2u,
+                       range.size_bytes, CaptureRangeUsage::MemoryExport,
+                       error)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    if (!add_memexport(draw->vertex_shader) || !add_memexport(draw->pixel_shader)) {
+            return false;
+    }
+
+    if (state.edram_mode == EdramMode::Copy) {
+      const auto& vertices = state.vertex_buffers[0][0];
+      if (!vertices || !vertices->valid || vertices->size_dwords < 6u) {
+        complete = false;
+        diagnostics.emplace_back(
+            "A resolve draw lacks the conventional six-dword vertex stream; its destination footprint could not be proven.");
+        return true;
+      }
+      constexpr std::uint32_t kResolveVertexBytes = 6u * sizeof(std::uint32_t);
+      if (!backend.make_guest_memory_cpu_visible(vertices->physical_address,
+                                                  kResolveVertexBytes)) {
+                set_error(error, "portable GPU capture could not expose resolve vertices through Memory V2");
+        return false;
+      }
+      std::array<std::byte, kResolveVertexBytes> vertex_snapshot{};
+      if (!memory.copy_physical_range(vertices->physical_address,
+                                      vertex_snapshot)) {
+                set_error(error, "portable GPU capture could not snapshot resolve vertices");
+        return false;
+      }
+      const auto plan = plan_resolve(state, vertex_snapshot,
+                                     vertices->physical_address);
+      if (!plan.valid) {
+        complete = false;
+        diagnostics.emplace_back(
+            "A resolve destination could not be planned: " + plan.error);
+      } else if (!add_resolve_destination_range(
+                     ranges, state, plan.rectangle, plan.depth, error)) {
+                return false;
+      }
+    }
+    return true;
+  }
+};
+
 // `edram_image`, when given, is the canonical EDRAM the commands start from,
 // taken earlier (a live recording's start); otherwise the backend's EDRAM is
 // made canonical and taken now.
@@ -199,222 +416,17 @@ bool build_portable_capture(memory::AddressSpace& memory, Edram& edram,
     }
   }
 
-  auto tracker = std::make_unique<ResourceStateTracker>();
-  seed_resource_state(*tracker, frontend_capture.initial_registers);
-  std::unordered_map<std::uint64_t, DecodedShader> shaders;
-  add_program(shaders, frontend_capture.initial_vertex_program);
-  add_program(shaders, frontend_capture.initial_pixel_program);
-  std::optional<ShaderProgram> active_vertex = frontend_capture.initial_vertex_program;
-  std::optional<ShaderProgram> active_pixel = frontend_capture.initial_pixel_program;
-
+  auto collector = std::make_unique<RangeCollector>(frontend_capture);
   for (const auto& command : frontend_capture.commands) {
-    if (const auto* write = std::get_if<ir::RegisterWrite>(&command)) {
-      tracker->apply(*write);
-      continue;
-    }
-    if (const auto* run = std::get_if<ir::RegisterWriteRun>(&command)) {
-      tracker->apply(*run);
-      continue;
-    }
-    if (const auto* write = std::get_if<ir::PhysicalMemoryWrite>(&command)) {
-      if (!add_range(ranges, write->physical_address, 4u,
-                     CaptureRangeUsage::FrontendSideEffect, error)) {
-        finish_backend();
-        return false;
-      }
-      continue;
-    }
-    if (const auto* indirect = std::get_if<ir::IndirectBuffer>(&command)) {
-      if (!add_range(ranges, indirect->physical_address,
-                     std::uint64_t(indirect->dword_count) * 4u,
-                     CaptureRangeUsage::IndirectBuffer, error)) {
-        finish_backend();
-        return false;
-      }
-      continue;
-    }
-    if (const auto* load = std::get_if<ir::ShaderLoad>(&command)) {
-      if (load->decoded) shaders.insert_or_assign(load->program.hash(), *load->decoded);
-      if (load->program.stage() == ShaderStage::Vertex) {
-        active_vertex = load->program;
-      } else {
-        active_pixel = load->program;
-      }
-      if (!load->immediate && load->physical_address) {
-        if (!add_range(ranges, load->physical_address,
-                       std::uint64_t(load->program.dwords().size()) * 4u,
-                       CaptureRangeUsage::ShaderSource, error)) {
-          finish_backend();
-          return false;
-        }
-      }
-      continue;
-    }
-    if (const auto* shader_packet = std::get_if<ir::ShaderPacket>(&command)) {
-      if (shader_packet->opcode == Type3Opcode::ImStore &&
-          shader_packet->payload.size() == 2u) {
-        const auto stage = shader_packet->payload[0] & 0x3u;
-        const auto& program = stage == 0u ? active_vertex : active_pixel;
-        if (stage <= 1u && program) {
-          if (!add_range(ranges,
-                         cpu_to_gpu_address(shader_packet->payload[0] & ~0x3u),
-                         std::uint64_t(program->dwords().size()) * 4u,
-                         CaptureRangeUsage::FrontendSideEffect, error) ||
-              !add_range(ranges, cpu_to_gpu_address(shader_packet->payload[1]),
-                         4u, CaptureRangeUsage::FrontendSideEffect, error)) {
-            finish_backend();
-            return false;
-          }
-        }
-      }
-      continue;
-    }
-    if (const auto* event = std::get_if<ir::EventPacket>(&command)) {
-      if (event->opcode == Type3Opcode::EventWriteShaderDone &&
-          event->payload.size() == 3u && (event->payload[1] & ~0x3u)) {
-        if (!add_range(ranges,
-                       cpu_to_gpu_address(event->payload[1] & ~0x3u), 4u,
-                       CaptureRangeUsage::FrontendSideEffect, error)) {
-          finish_backend();
-          return false;
-        }
-      } else if (event->opcode == Type3Opcode::EventWriteExtent &&
-                 event->payload.size() == 2u) {
-        if (!add_range(ranges,
-                       cpu_to_gpu_address(event->payload[1] & ~0x3u), 12u,
-                       CaptureRangeUsage::FrontendSideEffect, error)) {
-          finish_backend();
-          return false;
-        }
-      }
-      continue;
-    }
-    const auto* draw = std::get_if<ir::DrawPacket>(&command);
-    if (!draw) continue;
-
-    const auto state = tracker->snapshot();
-    if (draw->index_buffer.valid && draw->index_buffer.length_bytes) {
-      if (!add_range(ranges, draw->index_buffer.physical_address,
-                     draw->index_buffer.length_bytes,
-                     CaptureRangeUsage::IndexBuffer, error)) {
-        finish_backend();
-        return false;
-      }
-    }
-
-    // If reflection is available, capture only texture slots sampled by the
-    // active shaders. If a shader identity cannot be reconstructed, capture
-    // every active texture descriptor and flag the artifact as conservative.
-    std::array<bool, 32> used_textures{};
-    bool reflection_known = true;
-    const auto mark_texture_usage = [&](const ir::ShaderReference& reference) {
-      if (!reference.valid) return;
-      const auto found = shaders.find(reference.hash);
-      if (found == shaders.end()) {
-        reflection_known = false;
-        return;
-      }
-      for (const auto slot : found->second.reflection.texture_fetch_constants) {
-        if (slot < used_textures.size()) used_textures[slot] = true;
-      }
-    };
-    mark_texture_usage(draw->vertex_shader);
-    mark_texture_usage(draw->pixel_shader);
-    if (!reflection_known) {
-      used_textures.fill(true);
-      capture->complete = false;
-      capture->diagnostics.emplace_back(
-          "A draw referenced a shader without captured reflection; all active texture slots were snapshotted conservatively.");
-    }
-    for (std::uint32_t slot = 0; slot < used_textures.size(); ++slot) {
-      if (!used_textures[slot] || !state.textures[slot]) continue;
-      if (!add_texture_ranges(ranges, *state.textures[slot], error)) {
-        finish_backend();
-        return false;
-      }
-    }
-
-    // Vertex fetch ranges are small enough that retaining every active fetch
-    // descriptor is safer than depending on shader reflection for mini-fetch
-    // and dynamic-addressing corner cases.
-    for (const auto& group : state.vertex_buffers) {
-      for (const auto& vertex : group) {
-        if (!vertex || !vertex->valid || !vertex->size_dwords) continue;
-        if (!add_range(ranges, vertex->physical_address,
-                       std::uint64_t(vertex->size_dwords) * 4u,
-                       CaptureRangeUsage::VertexBuffer, error)) {
-          finish_backend();
-          return false;
-        }
-      }
-    }
-
-    const auto add_memexport = [&](const ir::ShaderReference& reference) -> bool {
-      if (!reference.valid) return true;
-      const auto found = shaders.find(reference.hash);
-      if (found == shaders.end() || !found->second.reflection.memory_exports) {
-        return true;
-      }
-      const auto plan = tracker->plan_memexport(found->second);
-      if (!plan.valid) {
-        set_error(error, "portable GPU capture could not plan shader memory export: " +
-                             plan.error);
-        return false;
-      }
-      if (plan.requires_dynamic_address_analysis) {
-        capture->complete = false;
-        capture->diagnostics.emplace_back(
-            "A shader uses a dynamically addressed memory export; statically known export ranges were captured, but arbitrary export targets cannot be proven complete.");
-      }
-      for (const auto& range : plan.ranges) {
-        if (!add_range(ranges, range.base_address_dwords << 2u,
-                       range.size_bytes, CaptureRangeUsage::MemoryExport,
-                       error)) {
-          return false;
-        }
-      }
-      return true;
-    };
-    if (!add_memexport(draw->vertex_shader) || !add_memexport(draw->pixel_shader)) {
+    if (!collector->add(command, memory, backend, error)) {
       finish_backend();
       return false;
     }
-
-    if (state.edram_mode == EdramMode::Copy) {
-      const auto& vertices = state.vertex_buffers[0][0];
-      if (!vertices || !vertices->valid || vertices->size_dwords < 6u) {
-        capture->complete = false;
-        capture->diagnostics.emplace_back(
-            "A resolve draw lacks the conventional six-dword vertex stream; its destination footprint could not be proven.");
-        continue;
-      }
-      constexpr std::uint32_t kResolveVertexBytes = 6u * sizeof(std::uint32_t);
-      if (!backend.make_guest_memory_cpu_visible(vertices->physical_address,
-                                                  kResolveVertexBytes)) {
-        finish_backend();
-        set_error(error, "portable GPU capture could not expose resolve vertices through Memory V2");
-        return false;
-      }
-      std::array<std::byte, kResolveVertexBytes> vertex_snapshot{};
-      if (!memory.copy_physical_range(vertices->physical_address,
-                                      vertex_snapshot)) {
-        finish_backend();
-        set_error(error, "portable GPU capture could not snapshot resolve vertices");
-        return false;
-      }
-      const auto plan = plan_resolve(state, vertex_snapshot,
-                                     vertices->physical_address);
-      if (!plan.valid) {
-        capture->complete = false;
-        capture->diagnostics.emplace_back(
-            "A resolve destination could not be planned: " + plan.error);
-      } else if (!add_resolve_destination_range(
-                     ranges, state, plan.rectangle, plan.depth, error)) {
-        finish_backend();
-        return false;
-      }
-    }
   }
+  if (!collector->complete) capture->complete = false;
+  for (auto& diagnostic : collector->diagnostics)
+    capture->diagnostics.push_back(std::move(diagnostic));
+  ranges.insert(ranges.end(), collector->ranges.begin(), collector->ranges.end());
 
   auto merged = merge_ranges(std::move(ranges));
   capture->physical_ranges.reserve(merged.size());
@@ -448,6 +460,47 @@ bool build_portable_capture(memory::AddressSpace& memory, Edram& edram,
 }
 
 }  // namespace
+
+struct CaptureRecorderState {
+  explicit CaptureRecorderState(const FrontendSubmissionCapture& start) : collector(start) {}
+  RangeCollector collector;
+  CaptureMemoryTimeline timeline{};
+  std::size_t processed{};
+  std::string error{};
+
+  // Takes the memory the commands since the last call read, as it is now that
+  // they have run. Runs behind the recorded work.
+  void observe(const std::vector<ir::Command>& commands, memory::AddressSpace& memory,
+               Backend& backend, Edram& edram) {
+    if (!error.empty() || processed >= commands.size()) return;
+    backend.begin_submission(memory, edram);
+    const auto first = processed;
+    for (; processed < commands.size() && error.empty(); ++processed)
+      static_cast<void>(collector.add(commands[processed], memory, backend, &error));
+    auto ranges = merge_ranges(std::move(collector.ranges));
+    collector.ranges.clear();
+    constexpr auto kPage = CaptureMemoryTimeline::kPageBytes;
+    constexpr auto kGpuWritten =
+        CaptureRangeUsage::ResolveDestination | CaptureRangeUsage::MemoryExport;
+    for (const auto& range : ranges)
+      if ((range.usage & kGpuWritten) != CaptureRangeUsage::None)
+        timeline.exclude(range.begin, range.end - range.begin);
+    std::array<std::byte, kPage> page{};
+    for (const auto& range : ranges) {
+      if ((range.usage & kGpuWritten) != CaptureRangeUsage::None) continue;
+      if (!backend.make_guest_memory_cpu_visible(range.begin, range.end - range.begin)) {
+        error = "portable GPU capture could not read a guest resource as it was used";
+        break;
+      }
+      for (std::uint64_t at = range.begin / kPage * kPage; at < range.end; at += kPage) {
+        const auto address = static_cast<std::uint32_t>(at);
+        if (!timeline.excluded(address) && memory.copy_physical_range(address, page))
+          timeline.observe(first, address, page);
+      }
+    }
+    backend.end_submission();
+  }
+};
 
 GraphicsSystem::GraphicsSystem(memory::AddressSpace& memory)
     : memory_(memory), command_processor_(memory_, registers_, stream_) {
@@ -801,6 +854,7 @@ void GraphicsSystem::begin_frame_capture(Backend& backend, std::uint32_t physica
   frontend.initial_registers = registers_.snapshot();
   frontend.initial_vertex_program = command_processor_.active_vertex_program();
   frontend.initial_pixel_program = command_processor_.active_pixel_program();
+  recording.memory = std::make_shared<CaptureRecorderState>(frontend);
   recording.swaps_at_start = command_processor_.statistics().front_buffer_swaps;
   recording.started = true;
 }
@@ -808,6 +862,9 @@ void GraphicsSystem::begin_frame_capture(Backend& backend, std::uint32_t physica
 void GraphicsSystem::end_frame_capture_if_done(Backend& backend, std::uint32_t next_read_index) {
   auto& recording = *frame_capture_;
   ++recording.drains;
+  executor_.run([&] {
+    recording.memory->observe(recording.frontend.commands, memory_, backend, edram_);
+  });
   if (command_processor_.statistics().front_buffer_swaps - recording.swaps_at_start <
       recording.frames)
     return;
@@ -831,12 +888,18 @@ void GraphicsSystem::end_frame_capture_if_done(Backend& backend, std::uint32_t n
     built = build_portable_capture(memory_, edram_, backend, std::move(frontend), *capture,
                                    &result.error, &recording.edram);
   });
+  if (built && !recording.memory->error.empty()) {
+    built = false;
+    result.error = recording.memory->error;
+  }
   if (built) {
+    capture->memory_updates = recording.memory->timeline.finish(capture->physical_ranges);
     capture->complete = false;
     capture->diagnostics.emplace_back(
         "Recorded live across " + std::to_string(result.drains) +
-        " ring drains: guest memory was snapshotted when the recording ended, so bytes the CPU "
-        "rewrote during it hold their final values.");
+        " ring drains: guest memory is as each drain read it, with " +
+        std::to_string(capture->memory_updates.size()) +
+        " page updates for what the CPU rewrote during the recording.");
     result.physical_bytes = capture->physical_byte_count();
     std::error_code ignored;
     if (recording.path.has_parent_path())
@@ -1087,7 +1150,24 @@ bool GraphicsSystem::replay_portable_capture_now(
         ir::RegisterWrite{i, capture.frontend.initial_registers.values[i]});
   }
   replay_shader_preamble(backend, capture.frontend);
-  for (const auto& command : capture.frontend.commands) backend.consume(command);
+  std::size_t next_update = 0;
+  const auto& updates = capture.memory_updates;
+  for (std::size_t index = 0; index < capture.frontend.commands.size(); ++index) {
+    if (next_update < updates.size() && updates[next_update].command_index <= index) {
+      // The work before this point has read the old bytes: submit it first.
+      backend.end_submission();
+      for (; next_update < updates.size() && updates[next_update].command_index <= index;
+           ++next_update) {
+        if (!memory_.write_physical(updates[next_update].physical_address,
+                                    updates[next_update].bytes)) {
+          set_error(error, "portable GPU capture could not apply a memory update");
+          return false;
+        }
+      }
+      backend.begin_submission(memory_, edram_);
+    }
+    backend.consume(capture.frontend.commands[index]);
+  }
   backend.end_submission();
   if (timing) {
     const auto end = Clock::now();

@@ -1,5 +1,6 @@
 #include "xenon/gpu/capture.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <fstream>
@@ -522,7 +523,52 @@ bool read_frontend(Reader& in, FrontendSubmissionCapture& capture) {
 std::uint64_t PortableSubmissionCapture::physical_byte_count() const noexcept {
   std::uint64_t total{};
   for (const auto& range : physical_ranges) total += range.bytes.size();
+  for (const auto& update : memory_updates) total += update.bytes.size();
   return total;
+}
+
+void CaptureMemoryTimeline::observe(std::uint64_t command_index, std::uint32_t page_address,
+                                    std::span<const std::byte> bytes) {
+  if (excluded(page_address)) return;
+  auto& page = pages_[page_address];
+  if (page.first.empty()) {
+    page.first.assign(bytes.begin(), bytes.end());
+    page.current = page.first;
+    return;
+  }
+  if (std::equal(bytes.begin(), bytes.end(), page.current.begin(), page.current.end())) return;
+  page.current.assign(bytes.begin(), bytes.end());
+  updates_.push_back({command_index, page_address, page.current});
+}
+
+void CaptureMemoryTimeline::exclude(std::uint32_t address, std::uint32_t size) {
+  if (!size) return;
+  const auto last = (address + (size - 1u)) / kPageBytes;
+  for (auto page = address / kPageBytes; page <= last; ++page)
+    excluded_.insert(page * kPageBytes);
+}
+
+bool CaptureMemoryTimeline::excluded(std::uint32_t page_address) const {
+  return excluded_.contains(page_address);
+}
+
+std::vector<CapturedMemoryUpdate> CaptureMemoryTimeline::finish(
+    std::vector<CapturedPhysicalRange>& ranges) {
+  for (auto& range : ranges) {
+    const std::uint64_t begin = range.physical_address, end = begin + range.bytes.size();
+    for (auto address = begin / kPageBytes * kPageBytes; address < end; address += kPageBytes) {
+      const auto found = pages_.find(static_cast<std::uint32_t>(address));
+      if (found == pages_.end() || excluded(found->first)) continue;
+      const auto from = (std::max)(begin, address);
+      const auto to = (std::min)(end, address + found->second.first.size());
+      if (from < to)
+        std::copy_n(found->second.first.begin() + static_cast<std::ptrdiff_t>(from - address),
+                    to - from,
+                    range.bytes.begin() + static_cast<std::ptrdiff_t>(from - begin));
+    }
+  }
+  std::erase_if(updates_, [&](const auto& update) { return excluded(update.physical_address); });
+  return std::move(updates_);
 }
 
 bool save_portable_capture(const PortableSubmissionCapture& capture,
@@ -564,6 +610,17 @@ bool save_portable_capture(const PortableSubmissionCapture& capture,
       return false;
     }
   }
+  if (!out.integer<std::uint64_t>(capture.memory_updates.size())) {
+    set_error(error, "failed while writing portable GPU memory updates");
+    return false;
+  }
+  for (const auto& update : capture.memory_updates) {
+    if (!out.integer(update.command_index) || !out.integer(update.physical_address) ||
+        !out.blob(update.bytes)) {
+      set_error(error, "failed while writing portable GPU memory updates");
+      return false;
+    }
+  }
   if (!out.blob(capture.edram) ||
       !out.integer<std::uint64_t>(capture.diagnostics.size())) {
     set_error(error, "failed while writing portable GPU EDRAM/diagnostics");
@@ -591,7 +648,8 @@ std::optional<PortableSubmissionCapture> load_portable_capture(
   PortableSubmissionCapture capture{};
   if (!in.bytes(magic.data(), magic.size()) || magic != kMagic ||
       !in.integer(capture.schema_version) ||
-      capture.schema_version != PortableSubmissionCapture::kSchemaVersion ||
+      capture.schema_version < 1u ||
+      capture.schema_version > PortableSubmissionCapture::kSchemaVersion ||
       !in.integer(endian_marker) || endian_marker != kEndianMarker ||
       !in.integer(register_count) || register_count != RegisterFile::kRegisterCount ||
       !in.integer(capture.memory_epoch) || !in.boolean(capture.complete) ||
@@ -618,6 +676,28 @@ std::optional<PortableSubmissionCapture> load_portable_capture(
       return std::nullopt;
     }
   }
+  if (capture.schema_version >= 2u) {
+    std::uint64_t update_count{};
+    constexpr std::uint64_t kSmallestUpdate =
+        sizeof(std::uint64_t) * 2 + sizeof(std::uint32_t);
+    if (!in.integer(update_count) || update_count > kMaximumVectorElements ||
+        !in.holds(update_count, kSmallestUpdate)) {
+      set_error(error, "portable GPU capture memory update table is invalid");
+      return std::nullopt;
+    }
+    capture.memory_updates.resize(static_cast<std::size_t>(update_count));
+    std::uint64_t previous{};
+    for (auto& update : capture.memory_updates) {
+      if (!in.integer(update.command_index) || !in.integer(update.physical_address) ||
+          !in.blob(update.bytes) || update.command_index < previous ||
+          std::uint64_t(update.physical_address) + update.bytes.size() > UINT64_C(0x20000000)) {
+        set_error(error, "portable GPU capture memory update is invalid");
+        return std::nullopt;
+      }
+      previous = update.command_index;
+    }
+  }
+  capture.schema_version = PortableSubmissionCapture::kSchemaVersion;
   if (!in.blob(capture.edram) || capture.edram.size() != Edram::kSize) {
     set_error(error, "portable GPU capture EDRAM image is invalid");
     return std::nullopt;

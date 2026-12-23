@@ -43,6 +43,7 @@ class Logger {
  public:
   static Logger& instance();
 
+  ~Logger();
   Logger(const Logger&) = delete;
   Logger& operator=(const Logger&) = delete;
 
@@ -81,15 +82,15 @@ class Logger {
   // created; an empty path closes every file.
   //
   // A problem hit every frame must not fill the disk or bury the rest of the
-  // file: an entry identical to an earlier one (same category, level and
-  // message) is written for its first kRepeatsWritten occurrences, then once
-  // per kRepeatInterval further ones with "(repeated N times)" appended. A
+  // log: an entry identical to an earlier one (same category, level and
+  // message) is counted, not repeated. It is written the first time, then at
+  // the 10th, 100th, 1000th and so on with "(happened N times)" appended, and
+  // closing the files (or starting others) writes each one's exact total. The
+  // default console writer counts the same way; a sink gets every entry. A
   // category file stops at `file_byte_limit` with a final line saying so.
   bool set_error_directory(const std::string& directory, Level min_level = Level::Warning,
                            std::uint64_t file_byte_limit = kErrorFileByteLimit);
   [[nodiscard]] std::string error_directory() const;
-  static constexpr std::uint64_t kRepeatsWritten = 20u;
-  static constexpr std::uint64_t kRepeatInterval = 1000u;
   static constexpr std::uint64_t kErrorFileByteLimit = std::uint64_t{64} << 20;
 
   // Writes one entry to its category's error file only - not to the sink or
@@ -143,7 +144,19 @@ class Logger {
   std::map<std::string, std::unique_ptr<ErrorFile>, std::less<>> error_files_;
   // Occurrences of each distinct entry this run, keyed by
   // "<level>\n<category>\n<message>".
-  std::unordered_map<std::string, std::uint64_t> error_repeats_;
+  struct Tally {
+    Level level{};
+    std::uint64_t count{};
+    std::uint64_t reported{};  // the count the last written line stood for
+  };
+  using Tallies = std::unordered_map<std::string, Tally>;
+  // Counts one more occurrence: the count to write it with, or 0 to drop it.
+  static std::uint64_t tally(Tallies& tallies, Level level, std::string_view category,
+                             std::string_view message);
+  void write_error_line(Level level, std::string_view category, std::string_view message);
+  void write_error_totals();  // the caller holds error_file_mutex_
+  Tallies error_repeats_;
+  Tallies console_repeats_;  // guarded by stream_mutex_
   Level error_file_level_{Level::Warning};
   std::uint64_t error_file_byte_limit_{kErrorFileByteLimit};
   std::atomic<std::uint64_t> error_file_lines_{0};

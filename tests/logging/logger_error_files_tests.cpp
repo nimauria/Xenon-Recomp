@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -85,29 +87,46 @@ int main() {
   logger.log(Level::Error, "guest", "through log()");
   assert(sink_calls == 1 && read_lines(recorded / "guest.log").size() == 2u);
 
-  // A repeated entry is written kRepeatsWritten times, then once per
-  // kRepeatInterval more, saying how many there have been. A different
-  // message, level or category counts separately.
-  const auto repeats = Logger::kRepeatsWritten + 2u * Logger::kRepeatInterval;
-  for (std::uint64_t i = 0; i < repeats; ++i) {
-    logger.record(Level::Warning, "audio", "underrun");
-  }
+  // A repeated entry is counted, not repeated: written the first time, at the
+  // 10th, 100th and 1000th, and its exact total when the files close. A
+  // different message, level or category counts separately.
+  for (int i = 0; i < 2345; ++i) logger.record(Level::Warning, "audio", "underrun");
   logger.record(Level::Error, "audio", "underrun");
   logger.record(Level::Warning, "audio", "a different problem");
-  const auto audio = read_lines(recorded / "audio.log");
-  assert(audio.size() == Logger::kRepeatsWritten + 2u + 2u);
-  const auto first_summary = audio[Logger::kRepeatsWritten];
-  assert(first_summary.find(" warning: underrun (repeated " +
-                            std::to_string(Logger::kRepeatsWritten + Logger::kRepeatInterval) +
-                            " times)") != std::string::npos);
-  assert(audio[Logger::kRepeatsWritten + 1u].find(
-             "(repeated " + std::to_string(repeats) + " times)") != std::string::npos);
-  assert(audio[Logger::kRepeatsWritten + 2u].find(" error: underrun") != std::string::npos);
-  assert(audio.back().find(" warning: a different problem") != std::string::npos);
-  // A new run starts counting again.
+  auto audio = read_lines(recorded / "audio.log");
+  assert(audio.size() == 6u);
+  assert(audio[0].find("happened") == std::string::npos);
+  assert(audio[1].find(" warning: underrun (happened 10 times)") != std::string::npos);
+  assert(audio[2].find("(happened 100 times)") != std::string::npos);
+  assert(audio[3].find("(happened 1000 times)") != std::string::npos);
+  assert(audio[4].find(" error: underrun") != std::string::npos);
+  assert(audio[5].find(" warning: a different problem") != std::string::npos);
+  // Closing writes the total of what was counted since its last line, once, and
+  // nothing for an entry whose last line already said its count. A new run
+  // starts counting again.
   assert(logger.set_error_directory(recorded.string()));
+  audio = read_lines(recorded / "audio.log");
+  assert(audio.size() == 7u);
+  assert(audio[6].find(" warning: underrun (happened 2345 times in total)") != std::string::npos);
   logger.record(Level::Warning, "audio", "underrun");
-  assert(read_lines(recorded / "audio.log").back().find("repeated") == std::string::npos);
+  assert(read_lines(recorded / "audio.log").back().find("happened") == std::string::npos);
+
+  // The default console writer counts the same way; a sink gets every entry.
+  {
+    logger.set_error_directory("");
+    logger.set_sink({});
+    std::ostringstream console;
+    auto* const previous = std::cout.rdbuf(console.rdbuf());
+    for (int i = 0; i < 25; ++i) logger.log(Level::Warning, "gpu", "same draw");
+    std::cout.rdbuf(previous);
+    const auto text = console.str();
+    assert(std::count(text.begin(), text.end(), '\n') == 2);
+    assert(text.find("same draw (happened 10 times)") != std::string::npos);
+    int delivered = 0;
+    logger.set_sink([&](Level, std::string_view, std::string_view) { ++delivered; });
+    for (int i = 0; i < 25; ++i) logger.log(Level::Warning, "gpu", "same draw");
+    assert(delivered == 25);
+  }
 
   // Each category file stops at its byte limit, and says so once.
   const auto limited = root / "errors" / "2026-10-30_21-10-00";

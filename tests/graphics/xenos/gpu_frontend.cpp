@@ -1200,7 +1200,7 @@ void test_live_frame_capture_records_whole_frames(bool backend_thread) {
   assert(std::equal(pattern.begin(), pattern.end(), capture->edram.begin() + 4096) &&
          "EDRAM as the recording started");
   assert(!capture->complete && !capture->diagnostics.empty() &&
-         "a live recording says its memory is from the end");
+         "a live recording is marked as recorded live");
 
   // It replays the same four draws, elsewhere.
   AddressSpace replay_memory;
@@ -1211,6 +1211,80 @@ void test_live_frame_capture_records_whole_frames(bool backend_thread) {
   assert(replay.replay_portable_capture(replayed, *capture, &error, &timing));
   assert(replayed.draws_executed == 4);
   assert(timing.consume_ns > 0u);
+  std::filesystem::remove(path);
+}
+
+// Regression: a recording saved guest memory once, when it ended, so a long
+// one replayed its first frames with the buffers of its last (AC6: garbled
+// text, stripes and blocks that were never on screen). Each draw replays with
+// the bytes it read, and memory the CPU left alone is stored once.
+void test_live_frame_capture_follows_memory_rewrites(bool backend_thread) {
+  AddressSpace memory;
+  assert(memory.initialize());
+  xenon::gpu::GraphicsSystem graphics(memory);
+  if (backend_thread) graphics.start_backend_thread();
+  constexpr std::uint32_t ring = 0x0100B000;
+  constexpr std::uint32_t indices = 0x01400000;
+  constexpr std::uint32_t initiator = make_draw_initiator(
+      PrimitiveType::TriangleStrip, DrawSource::Dma, 12, IndexFormat::UInt32,
+      MajorMode::Explicit, true);
+  constexpr std::uint32_t dma_size =
+      (static_cast<std::uint32_t>(Endian::Swap8In32) << 30) | 12u;
+  std::vector<std::uint32_t> draw{make_packet_type3(Type3Opcode::DrawIndx, 4), 0u,
+                                  initiator, indices, dma_size};
+  std::uint32_t at = 0;
+  const auto drain = [&](OrderRecordingBackend& backend, std::vector<std::uint32_t> words) {
+    for (std::uint32_t i = 0; i < words.size(); ++i) store_be32(memory, ring + (at + i) * 4u, words[i]);
+    const auto end = at + static_cast<std::uint32_t>(words.size());
+    assert(graphics.submit_ring(backend, ring, 1024, at, end) == end);
+    at = end;
+  };
+  OrderRecordingBackend backend(memory, indices);
+  const auto path = std::filesystem::temp_directory_path() /
+                    (std::string("xenon_capture_rewrite_test_") + (backend_thread ? "1" : "0") + ".xgc");
+  std::filesystem::remove(path);
+  graphics.arm_frame_capture(path, 1);
+  store_be32(memory, indices, 0x11111111u);
+  drain(backend, draw);
+  store_be32(memory, indices, 0x22222222u);
+  drain(backend, draw);
+  drain(backend, draw);  // unchanged: no further update
+  xenon::gpu::FrontBufferSwap flip{};
+  flip.base_address = 0x1F000000u;
+  flip.width = 1280u;
+  flip.height = 720u;
+  flip.pitch = 1280u * 4u;
+  flip.format = 6u;
+  flip.has_fetch_constant = true;
+  flip.fetch_constant = {0x8A000002u, 0x1F000086u, 0x059E04FFu, 0u, 0u, 0x200u};
+  auto last = draw;
+  for (const auto word : xenon::gpu::encode_front_buffer_swap(flip)) last.push_back(word);
+  store_be32(memory, indices, 0x33333333u);
+  drain(backend, last);
+  graphics.stop_backend_thread();
+  const auto result = graphics.take_frame_capture_result();
+  assert(result && result->ok);
+
+  std::string error;
+  const auto capture = xenon::gpu::load_portable_capture(path, &error);
+  assert(capture && error.empty());
+  assert(capture->memory_updates.size() == 2u);
+
+  AddressSpace replay_memory;
+  assert(replay_memory.initialize());
+  xenon::gpu::GraphicsSystem replay(replay_memory);
+  OrderRecordingBackend replayed(replay_memory, indices);
+  // Twice: each replay starts again from the first bytes.
+  for (int i = 0; i < 2; ++i)
+    assert(replay.replay_portable_capture(replayed, *capture, &error));
+  assert(replayed.draws_executed == 8);
+  assert(replayed.fence_when_drawn == backend.fence_when_drawn ||
+         (replayed.fence_when_drawn.size() == 8u &&
+          std::equal(backend.fence_when_drawn.begin(), backend.fence_when_drawn.end(),
+                     replayed.fence_when_drawn.begin()) &&
+          std::equal(backend.fence_when_drawn.begin(), backend.fence_when_drawn.end(),
+                     replayed.fence_when_drawn.begin() + 4)));
+  assert(replayed.fence_when_drawn[0] != replayed.fence_when_drawn[1]);
   std::filesystem::remove(path);
 }
 
@@ -3065,6 +3139,7 @@ int main() {
     test_ring_effects_follow_the_work_before_them(backend_thread);
     test_front_buffer_swap_follows_the_work_before_it(backend_thread);
     test_live_frame_capture_records_whole_frames(backend_thread);
+    test_live_frame_capture_follows_memory_rewrites(backend_thread);
     test_temporal_frames_end_at_the_front_buffer_swap(backend_thread);
     test_backend_thread_matches_inline_execution(backend_thread);
     test_deferred_writes_reach_frontend_reads(backend_thread);
