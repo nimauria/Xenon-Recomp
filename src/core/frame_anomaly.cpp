@@ -174,6 +174,8 @@ AnomalyCaptureGate::Options AnomalyCaptureGate::options_from_environment() {
   options.cooldown_ms = number("XENON_ANOMALY_CAPTURE_COOLDOWN_MS", options.cooldown_ms);
   const auto megabytes = number("XENON_ANOMALY_CAPTURE_MAX_MB", options.max_bytes >> 20);
   options.max_bytes = (std::min<std::uint64_t>)(megabytes, std::uint64_t{1} << 24) << 20;
+  options.frames = static_cast<std::uint32_t>(std::clamp<std::uint64_t>(
+      number("XENON_ANOMALY_CAPTURE_FRAMES", options.frames), 1u, 600u));
   return options;
 }
 

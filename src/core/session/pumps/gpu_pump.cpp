@@ -301,7 +301,7 @@ void XenonSession::dump_presented_frame(const gpu::PresentationFrame& frame,
               anomaly_capture_gate_.should_arm(static_cast<std::uint64_t>(now_ms))) {
             const auto path = probe_directory / ("gpu_capture_anomaly_" + std::to_string(now_ms) +
                                                  "_" + std::to_string(index) + ".xgc");
-            graphics_system_->arm_frame_capture(path, 2u);
+            graphics_system_->arm_frame_capture(path, anomaly_capture_gate_.options().frames);
             logging::append_run_log("anomalies.log", "%lld ms frame %llu: GPU capture armed -> %s\n",
                                     static_cast<long long>(now_ms),
                                     static_cast<unsigned long long>(index), path.string().c_str());

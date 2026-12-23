@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,34 @@ void test_capture_gate_budget() {
   assert(!images.try_charge_bytes(~std::uint64_t{0}));
 }
 
+void set_environment(const char* name, const char* value) {
+#if defined(_WIN32)
+  _putenv_s(name, value);  // an empty value removes the variable
+#else
+  if (*value)
+    setenv(name, value, 1);
+  else
+    unsetenv(name);
+#endif
+}
+
+// XENON_ANOMALY_CAPTURE_FRAMES: how long each armed capture runs. A fault can
+// show several frames after the one that flagged it (AC6's white flash, then
+// coloured blocks three frames later), past the default two.
+void test_capture_frames_option() {
+  using xenon::core::AnomalyCaptureGate;
+  const auto frames = [](const char* value) {
+    set_environment("XENON_ANOMALY_CAPTURE_FRAMES", value);
+    return AnomalyCaptureGate::options_from_environment().frames;
+  };
+  assert(frames("") == 2u);
+  assert(frames("8") == 8u);
+  assert(frames("0") == 1u);
+  assert(frames("100000") == 600u);
+  assert(frames("eight") == 2u);
+  set_environment("XENON_ANOMALY_CAPTURE_FRAMES", "");
+}
+
 void test_dark_runs() {
   using xenon::core::DarkRunDetector;
   using xenon::core::FrameColorStats;
@@ -220,6 +249,7 @@ int main() {
   test_classification();
   test_capture_gate();
   test_capture_gate_budget();
+  test_capture_frames_option();
   test_dark_runs();
   test_av_sync();
   return 0;
