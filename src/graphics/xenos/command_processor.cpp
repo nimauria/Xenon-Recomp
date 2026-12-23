@@ -1,5 +1,6 @@
 #include "xenon/gpu/command_processor.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/post_history.hpp"
 
 #include <algorithm>
 #include <array>
@@ -827,6 +828,15 @@ void CommandProcessor::execute_cond_exec(
   }
   reader.skip(payload[3]);
   stats_.conditional_exec_dwords_skipped += payload[3];
+  // Work left out of a frame belongs in the flash record of that frame.
+  if (post_pass_history_enabled()) {
+    char line[160];
+    std::snprintf(line, sizeof(line),
+                  "skipped cond_exec dwords=%u [%08X]=%08X [%08X]=%08X ref=%08X",
+                  unsigned(payload[3]), unsigned(address0), unsigned(value0), unsigned(address1),
+                  unsigned(value1), unsigned(payload[2]));
+    post_pass_history().tally(line);
+  }
 }
 
 void CommandProcessor::execute_cond_write(
@@ -1511,6 +1521,16 @@ static void begin_pm4_activity(std::optional<logging::ActivityScope>& activity,
                             payload.size() > 1 ? payload[1] : 0u, 0u});
 }
 
+void CommandProcessor::note_predicated_skip(const PacketHeader& header) const {
+  if (!post_pass_history_enabled()) return;
+  char line[128];
+  std::snprintf(line, sizeof(line), "skipped predicated %s select=%016llX mask=%016llX",
+                type3_opcode_name(static_cast<std::uint32_t>(header.opcode) & 0x7Fu).c_str(),
+                static_cast<unsigned long long>(bin_select_),
+                static_cast<unsigned long long>(bin_mask_));
+  post_pass_history().tally(line);
+}
+
 void CommandProcessor::execute_constant_packet(Reader& reader, const PacketHeader& header) {
   if (reader.remaining() < header.count) {
     throw std::runtime_error("truncated Xenos type-3 packet");
@@ -1525,6 +1545,7 @@ void CommandProcessor::execute_constant_packet(Reader& reader, const PacketHeade
   // A failed predicate suppresses the whole packet, as for every type-3 packet.
   if (header.predicate && !predicate_passes()) {
     ++stats_.predicated_packets_skipped;
+    note_predicated_skip(header);
     return;
   }
   if (payload.empty()) {
@@ -1571,6 +1592,7 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
   // been consumed from the ring, before it can mutate state or emit IR.
   if (header.predicate && !predicate_passes()) {
     ++stats_.predicated_packets_skipped;
+    note_predicated_skip(header);
     return;
   }
 

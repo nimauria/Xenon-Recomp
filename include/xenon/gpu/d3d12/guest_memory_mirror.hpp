@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -87,6 +89,14 @@ class GuestMemoryMirror {
     return mirror_.resource();
   }
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
+  // Queues a copy of the range, as the GPU holds it, into a snapshot buffer of
+  // `capacity` bytes (allocated on first use) at `offset`. No wait, no
+  // coherency change and nothing written to guest memory (resolve_history.hpp).
+  [[nodiscard]] bool record_snapshot(std::uint32_t address, std::uint32_t size,
+                                     std::uint64_t offset, std::uint64_t capacity);
+  // The snapshot buffer, mapped; empty before the first record_snapshot(). The
+  // caller waits for the queue to go idle first.
+  [[nodiscard]] std::span<const std::byte> snapshot_bytes();
 
  private:
   static constexpr std::uint32_t kTransferSize = 16u * 1024u * 1024u;
@@ -104,6 +114,8 @@ class GuestMemoryMirror {
   // Regions of upload_ the GPU may still be copying from.
   StagingRing upload_ring_{};
   Buffer readback_{};
+  Buffer snapshot_{};
+  ID3D12Device* device_{};
   // Regions of readback_ the GPU may still be writing or the publisher has
   // not written into guest memory yet.
   StagingRing readback_ring_{};

@@ -36,6 +36,14 @@ struct FrameColorStats {
 [[nodiscard]] std::string_view classify_frame_change(const FrameColorStats& previous,
                                                      const FrameColorStats& current);
 
+// Whether to write out the record of the last frames' post-processing passes:
+// a sudden change (`kind` from classify_frame_change), or the picture going
+// white (luminance 200 or more, from below it) by smaller steps. Not for runs
+// of black frames. AC6's frame of coloured blocks is bright but not white, and
+// shows up as the jump to the dark frames after it.
+[[nodiscard]] bool wants_post_history(std::string_view kind, const FrameColorStats& previous,
+                                      const FrameColorStats& current);
+
 // Sustained dark frames. classify_frame_change() only flags a frame that turns
 // black out of a bright one, so a fade that dims over several frames, or a
 // picture that stays black for seconds after the flag, says nothing more. This

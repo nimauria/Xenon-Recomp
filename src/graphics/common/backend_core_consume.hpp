@@ -179,6 +179,7 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
         trace(line);
       }
       perf::add(perf::Counter::Resolves, 1u);
+      if (post_pass_history_enabled()) post_pass_history().add(describe_post_resolve(state));
       consume_resolve(state);
       if (tracing() && !error.empty()) trace("  resolve failed: " + error);
       report_slow("resolve");
@@ -187,6 +188,7 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
       draw_trail_count = 0;
     } else {
       note_draw(*draw, state);
+      if (post_pass_history_enabled()) record_post_pass(*draw, state);
       perf::add(perf::Counter::Draws, 1u);
       consume_draw(draw, state);
       if (tracing() && !error.empty()) trace("  draw failed: " + error);
@@ -337,6 +339,8 @@ void BackendCore<Derived, Api>::consume_resolve(
         mirror.mark_gpu_write(gpu.range_address, gpu.range_size);
         note_gpu_guest_write(gpu.range_address, gpu.range_size);
         note_backend_write(texture_dirty, guest_reads, gpu.range_address, gpu.range_size);
+        snapshot_resolve(resolve_plan.copy, rectangle, gpu.range_address, gpu.range_size, true,
+                         false);
         // Guest code may read what it resolved; the copy lands with the work
         // (unless the title's module says its CPU never does).
         if (resolve_readback == ResolveReadback::Always &&
@@ -415,6 +419,8 @@ void BackendCore<Derived, Api>::consume_resolve(
                  resolve_plan.copy.destination_base);
     note_backend_write(texture_dirty, guest_reads, written.modified_address,
                        written.modified_size);
+    snapshot_resolve(resolve_plan.copy, rectangle, written.modified_address,
+                     written.modified_size, true, true);
     if (!clear_depth_resolve_region(state, rectangle, samples))
       return;
     return;
@@ -482,6 +488,7 @@ void BackendCore<Derived, Api>::consume_resolve(
       mirror.mark_gpu_write(gpu.range_address, gpu.range_size);
       note_gpu_guest_write(gpu.range_address, gpu.range_size);
       note_backend_write(texture_dirty, guest_reads, gpu.range_address, gpu.range_size);
+      snapshot_resolve(state.copy, rectangle, gpu.range_address, gpu.range_size, false, false);
       if (state.copy.color_clear_enabled && !self().gpu_color_clear(*owner, clear)) return;
       // Guest code may read what it resolved, and it reads CPU memory. The
       // copy is queued with the work and lands as the GPU finishes it; the
@@ -630,6 +637,8 @@ void BackendCore<Derived, Api>::consume_resolve(
     return;
   }
   note_backend_write(texture_dirty, guest_reads, written.modified_address, written.modified_size);
+  snapshot_resolve(state.copy, rectangle, written.modified_address, written.modified_size, false,
+                   true);
   // Keep resolve correctness failures separate from presentation failures.
   note_resolve(false, static_cast<std::uint8_t>(format), state.copy.destination_format,
                rectangle,

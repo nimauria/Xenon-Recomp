@@ -29,6 +29,7 @@ bool GuestMemoryMirror::initialize(ID3D12Device* device, CommandQueue& queue,
   }
   memory_ = &memory;
   queue_ = &queue;
+  device_ = device;
   // Staged uploads are recorded ahead of whatever ordered work comes next.
   queue.set_pending_work_flush([this] { (void)flush_pending_uploads(); });
   coherency_.reset(memory::kPhysicalMemorySize, false);
@@ -54,6 +55,8 @@ void GuestMemoryMirror::reset() noexcept {
   memory_ = nullptr;
   queue_ = nullptr;
   readback_.reset();
+  snapshot_.reset();
+  device_ = nullptr;
   upload_.reset();
   mirror_.reset();
   pending_.clear();
@@ -245,6 +248,46 @@ bool GuestMemoryMirror::queue_cpu_visibility(
     publisher_.push(range, *offset, value);
   }
   return true;
+}
+
+bool GuestMemoryMirror::record_snapshot(std::uint32_t address, std::uint32_t size,
+                                        std::uint64_t offset, std::uint64_t capacity) {
+  if (!memory_ || !queue_ || !size || offset + size > capacity ||
+      std::uint64_t(address) + size > memory::kPhysicalMemorySize) {
+    error_ = "D3D12 resolve snapshot range is invalid";
+    return false;
+  }
+  if (!snapshot_.resource() &&
+      !snapshot_.initialize(device_, capacity, D3D12_HEAP_TYPE_READBACK,
+                            D3D12_RESOURCE_STATE_COPY_DEST)) {
+    error_ = "failed to allocate the D3D12 resolve snapshot buffer";
+    return false;
+  }
+  if (!flush_pending_uploads()) return false;
+  const auto state_before_copy = state_;
+  if (!queue_->execute_async([&](ID3D12GraphicsCommandList* list, std::uint32_t, std::uint32_t) {
+        if (state_before_copy != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+          D3D12_RESOURCE_BARRIER barrier{};
+          barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+          barrier.Transition.pResource = mirror_.resource();
+          barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+          barrier.Transition.StateBefore = state_before_copy;
+          barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+          list->ResourceBarrier(1, &barrier);
+        }
+        list->CopyBufferRegion(snapshot_.resource(), offset, mirror_.resource(), address, size);
+      })) {
+    error_ = queue_->error();
+    return false;
+  }
+  state_ = D3D12_RESOURCE_STATE_COPY_SOURCE;
+  return true;
+}
+
+std::span<const std::byte> GuestMemoryMirror::snapshot_bytes() {
+  std::span<std::byte> bytes;
+  if (!snapshot_.resource() || !snapshot_.map(bytes)) return {};
+  return bytes;
 }
 
 bool GuestMemoryMirror::wait_readbacks(std::uint64_t value) {

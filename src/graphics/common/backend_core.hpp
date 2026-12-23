@@ -79,6 +79,8 @@
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/gpu/gpu_resolve.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/post_history.hpp"
+#include "xenon/gpu/resolve_history.hpp"
 #include "xenon/gpu/pipeline_build.hpp"
 #include <thread>
 #include "xenon/gpu/guest_read_sync.hpp"
@@ -1827,6 +1829,80 @@ class BackendCore {
     return draw_batch.get();
   }
 
+  // Keeps what a resolve wrote for the anomaly watch (resolve_history.hpp):
+  // a queued GPU copy of the mirror, or the bytes themselves when the CPU
+  // wrote them into guest memory. A snapshot that cannot be taken is logged
+  // and leaves the resolve alone.
+  void snapshot_resolve(const CopyResolveState& copy, const ResolveRectangle& rectangle,
+                        std::uint32_t address, std::uint32_t size, bool depth, bool from_cpu) {
+    auto& history = resolve_history();
+    if (!history.enabled() || !size) return;
+    ResolveSnapshot snapshot;
+    snapshot.range_address = address;
+    snapshot.range_size = size;
+    snapshot.destination_base = copy.destination_base;
+    snapshot.pitch = copy.destination_pitch;
+    snapshot.format = copy.destination_format;
+    snapshot.endian = copy.destination_endian;
+    snapshot.array = copy.destination_array;
+    snapshot.depth = depth;
+    snapshot.left = rectangle.left;
+    snapshot.top = rectangle.top;
+    snapshot.right = rectangle.right;
+    snapshot.bottom = rectangle.bottom;
+    if (from_cpu) {
+      snapshot.host_bytes.resize(size);
+      if (memory->copy_physical_range(address, snapshot.host_bytes))
+        static_cast<void>(history.add(std::move(snapshot)));
+      return;
+    }
+    const auto offset = history.add(std::move(snapshot));
+    if (offset && !mirror.record_snapshot(address, size, *offset, history.ring_bytes())) {
+      history.set_enabled(false);
+      xenon::logging::Logger::instance().log(
+          xenon::logging::Level::Error, "gpu",
+          "resolve snapshots are off for the rest of the run: " + mirror.error());
+    }
+  }
+
+  // Writes the kept resolves out when the watch has asked for them. The wait
+  // is taken only then.
+  void write_requested_resolve_snapshots() {
+    auto& history = resolve_history();
+    const auto directory = history.take_dump_request();
+    if (!directory || !ready) return;
+    if (!queue.wait_idle()) {
+      error = queue.error();
+      ready = false;
+      return;
+    }
+    const auto snapshots = history.snapshots();
+    const auto written = write_resolve_snapshots(*directory, snapshots, mirror.snapshot_bytes());
+    xenon::logging::Logger::instance().log(
+        xenon::logging::Level::Info, "gpu",
+        "resolve snapshots: " + std::to_string(snapshots.size()) + " resolves, " +
+            std::to_string(written) + " images");
+  }
+
+  // The frame-anomaly watch's record of screen-wide passes (post_history.hpp).
+  void record_post_pass(const ir::DrawPacket& draw, const DrawResourceState& state) {
+    if (!is_post_pass(draw, state)) return;
+    PostPassSources sources;
+    const auto used = [&](std::uint64_t hash) -> const std::vector<std::uint16_t>* {
+      const auto found = decoded_shaders.find(hash);
+      return found == decoded_shaders.end() ? nullptr : &found->second.reflection.float_constants;
+    };
+    sources.vertex_constants = used(draw.vertex_shader.hash);
+    sources.pixel_constants = used(draw.pixel_shader.hash);
+    sources.register_value = [this](std::uint32_t index) {
+      return resource_state.register_value(index);
+    };
+    sources.read_guest = [this](std::uint32_t address, std::span<std::byte> out) {
+      return memory && memory->copy_physical_range(address & 0x1FFFFFFFu, out);
+    };
+    post_pass_history().add(describe_post_pass(draw, state, sources));
+  }
+
   void note_draw(const ir::DrawPacket& draw, const DrawResourceState& state) {
     auto& entry = draw_trail[draw_trail_count % kDrawTrailLength];
     ++draw_trail_count;
@@ -2052,15 +2128,6 @@ class BackendCore {
     }();
     return enabled;
   }
-  [[nodiscard]] static float trace_half_to_float(std::uint16_t half) noexcept {
-    const std::uint32_t sign = (half >> 15u) & 1u, exponent = (half >> 10u) & 31u,
-                        mantissa = half & 1023u;
-    float value;
-    if (exponent == 0u) value = std::ldexp(static_cast<float>(mantissa), -24);
-    else if (exponent == 31u) value = mantissa ? std::nanf("") : INFINITY;
-    else value = std::ldexp(static_cast<float>(mantissa | 1024u), static_cast<int>(exponent) - 25);
-    return sign ? -value : value;
-  }
   void trace_resolve_image(const CopyResolveState& copy, const ResolveRectangle& rectangle) {
     if (!tracing() || !trace_images_enabled() || !memory || copy.destination_array) return;
     const auto& config = gpu_trace_config();
@@ -2087,91 +2154,20 @@ class BackendCore {
     if (range == 0u || range > 0xFFFFFFFFull ||
         !make_guest_memory_cpu_visible(copy.destination_base, static_cast<std::uint32_t>(range)))
       return;
-    // Each pixel's value as up to four floats, in the guest's component order.
-    std::vector<std::array<float, 4>> pixels(std::size_t(width) * height);
-    for (std::uint32_t y = 0; y < height; ++y) {
-      for (std::uint32_t x = 0; x < width; ++x) {
-        const auto tiled = tiled_offset_2d(static_cast<std::uint32_t>(rectangle.left) + x,
-                                           static_cast<std::uint32_t>(rectangle.top) + y,
-                                           pitch_aligned, bytes_per_pixel);
-        const auto address = std::uint64_t(copy.destination_base) + tiled;
-        std::array<std::byte, 16> block{};
-        if (address + bytes_per_pixel > memory::kPhysicalMemorySize ||
-            !memory->copy_physical_range(static_cast<std::uint32_t>(address & ~15ull), block))
-          return;
-        apply_endian128(block, copy.destination_endian);
-        const auto* p = block.data() + (address & 15ull);
-        const auto u8 = [&](std::size_t i) { return std::to_integer<std::uint8_t>(p[i]); };
-        const auto u16 = [&](std::size_t i) {
-          return static_cast<std::uint16_t>(u8(i) | (u8(i + 1) << 8u));
-        };
-        auto& out = pixels[std::size_t(y) * width + x];
-        if (format == 6u) {
-          for (std::size_t c = 0; c < 4; ++c) out[c] = u8(c) / 255.0f;
-        } else if (format == 31u) {
-          out = {trace_half_to_float(u16(0)), trace_half_to_float(u16(2)), 0.0f, 1.0f};
-        } else if (format == 32u) {
-          for (std::size_t c = 0; c < 4; ++c) out[c] = trace_half_to_float(u16(c * 2));
-        } else {
-          std::uint32_t word = u8(0) | (u8(1) << 8u) | (u8(2) << 16u) | (std::uint32_t(u8(3)) << 24u);
-          const auto value = std::bit_cast<float>(word);
-          out = {value, value, value, 1.0f};
-        }
-      }
-    }
-    // Float formats: scale the finite colour values to 0..1 over the image.
-    float low = 0.0f, high = 1.0f;
-    if (format != 6u) {
-      low = INFINITY;
-      high = -INFINITY;
-      for (const auto& pixel : pixels)
-        for (std::size_t c = 0; c < 3; ++c)
-          if (std::isfinite(pixel[c])) {
-            low = (std::min)(low, pixel[c]);
-            high = (std::max)(high, pixel[c]);
-          }
-      if (!(high > low)) {
-        low = 0.0f;
-        high = 1.0f;
-      }
-    }
-    std::vector<std::uint8_t> bmp;
-    const auto put16 = [&](std::uint32_t v) {
-      bmp.push_back(static_cast<std::uint8_t>(v));
-      bmp.push_back(static_cast<std::uint8_t>(v >> 8u));
-    };
-    const auto put32 = [&](std::uint32_t v) {
-      put16(v);
-      put16(v >> 16u);
-    };
-    const auto pixel_bytes = width * height * 4u;
-    bmp.push_back('B');
-    bmp.push_back('M');
-    put32(54u + pixel_bytes);
-    put32(0u);
-    put32(54u);
-    put32(40u);
-    put32(width);
-    put32(static_cast<std::uint32_t>(-static_cast<std::int32_t>(height)));  // top-down
-    put16(1u);
-    put16(32u);
-    put32(0u);
-    put32(pixel_bytes);
-    put32(2835u);
-    put32(2835u);
-    put32(0u);
-    put32(0u);
-    const auto to_byte = [&](float v) {
-      const float scaled = (v - low) / (high - low);
-      return static_cast<std::uint8_t>(std::isfinite(scaled) ? std::clamp(scaled, 0.0f, 1.0f) * 255.0f + 0.5f
-                                                             : 255.0f);
-    };
-    for (const auto& pixel : pixels) {
-      bmp.push_back(to_byte(pixel[2]));
-      bmp.push_back(to_byte(pixel[1]));
-      bmp.push_back(to_byte(pixel[0]));
-      bmp.push_back(255u);
-    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(range));
+    if (!memory->copy_physical_range(copy.destination_base, bytes)) return;
+    ResolveSnapshot snapshot;
+    snapshot.range_address = snapshot.destination_base = copy.destination_base;
+    snapshot.range_size = static_cast<std::uint32_t>(range);
+    snapshot.pitch = copy.destination_pitch;
+    snapshot.format = format;
+    snapshot.endian = copy.destination_endian;
+    snapshot.left = rectangle.left;
+    snapshot.top = rectangle.top;
+    snapshot.right = rectangle.right;
+    snapshot.bottom = rectangle.bottom;
+    const auto image = encode_resolve_image(snapshot, bytes);
+    if (image.bmp.empty()) return;
     const auto directory = xenon::logging::Logger::instance().error_directory();
     char name[96];
     std::snprintf(name, sizeof(name), "trace%u_%llu_%08X_%ux%u_f%u.bmp", traces_taken,
@@ -2181,7 +2177,8 @@ class BackendCore {
                                           : std::filesystem::path(directory)) /
                            name,
                        std::ios::binary | std::ios::trunc);
-    file.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
+    file.write(reinterpret_cast<const char*>(image.bmp.data()),
+               static_cast<std::streamsize>(image.bmp.size()));
   }
   std::unique_ptr<std::ofstream> trace_file{};
   std::uint32_t trace_events_left{};

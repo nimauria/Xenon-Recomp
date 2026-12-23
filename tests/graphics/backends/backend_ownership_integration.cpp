@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/resolve_history.hpp"
 #include "xenon/gpu/backend_capabilities.hpp"
 #include "xenon/gpu/edram.hpp"
 #include "xenon/gpu/edram_surface.hpp"
@@ -554,6 +555,8 @@ void run_gpu_resolve_of_msaa_alias(Backend& backend, std::string_view name) {
   // Resolve it as the 1x surface: Convert to k_8_8_8_8 with red/blue swapped,
   // 8-in-32 endian, then clear.
   const auto before = backend.performance_counters().gpu_resolves;
+  resolve_history().clear();
+  resolve_history().set_enabled(true);
   set_surface(kViewPitch, kViewHeight, 0u);
   set_resolve_fetch(backend);
   write_register(backend, 0x2208, static_cast<std::uint32_t>(EdramMode::Copy));
@@ -596,7 +599,33 @@ void run_gpu_resolve_of_msaa_alias(Backend& backend, std::string_view name) {
     assert(read_edram_sample(edram, view, x, y)[0] == kColorClear);
   for (const auto [x, y] : {std::pair{96u, 0u}, std::pair{159u, 31u}})
     assert(read_edram_sample(edram, view, x, y)[0] == seeded(x, y));
+
+  // The snapshot of that resolve, copied on the GPU and written out when asked
+  // for, holds the pixels guest memory got.
+  const auto snapshots = resolve_history().snapshots();
+  assert(snapshots.size() == 1u && snapshots[0].host_bytes.empty());
+  assert(snapshots[0].destination_base == kDestination);
+  const auto directory = std::filesystem::temp_directory_path() / "xenon_resolve_snapshot_test";
+  std::filesystem::remove_all(directory);
+  resolve_history().request_dump(directory);
   backend.end_submission();
+  std::vector<std::byte> guest(snapshots[0].range_size);
+  assert(memory.copy_physical_range(snapshots[0].range_address, guest));
+  const auto expected_image = encode_resolve_image(snapshots[0], guest);
+  std::filesystem::path written;
+  for (const auto& entry : std::filesystem::directory_iterator(directory))
+    if (entry.path().extension() == ".bmp") written = entry.path();
+  std::ifstream file(written, std::ios::binary);
+  const std::vector<char> bytes{std::istreambuf_iterator<char>(file), {}};
+  if (expected_image.bmp.empty() || bytes.size() != expected_image.bmp.size() ||
+      std::memcmp(bytes.data(), expected_image.bmp.data(), bytes.size()) != 0) {
+    std::cerr << name << ": the resolve snapshot differs from what guest memory got\n";
+    assert(false);
+  }
+  file.close();
+  std::filesystem::remove_all(directory);
+  resolve_history().set_enabled(false);
+  resolve_history().clear();
   std::cout << name << " GPU resolve of a 4x MSAA alias: ok\n";
 }
 

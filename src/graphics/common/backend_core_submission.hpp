@@ -61,6 +61,7 @@ void BackendCore<Derived, Api>::end_submission(bool submit) {
   performance.submission_time_ns += static_cast<std::uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now() - submission_started).count());
+  write_requested_resolve_snapshots();
   if (!ready || !submit) return;
   if (!queue.flush()) {
     error = queue.error();

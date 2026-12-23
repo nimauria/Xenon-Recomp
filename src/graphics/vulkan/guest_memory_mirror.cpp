@@ -39,6 +39,8 @@ bool GuestMemoryMirror::initialize(VkPhysicalDevice physical_device,
   }
   memory_ = &memory;
   queue_ = &queue;
+  physical_device_ = physical_device;
+  device_ = device;
   // Staged uploads are recorded ahead of whatever ordered work comes next.
   queue.set_pending_work_flush([this] { (void)flush_pending_uploads(); });
   coherency_.reset(memory::kPhysicalMemorySize, false);
@@ -64,6 +66,9 @@ void GuestMemoryMirror::reset() noexcept {
   memory_ = nullptr;
   queue_ = nullptr;
   readback_.reset();
+  snapshot_.reset();
+  physical_device_ = VK_NULL_HANDLE;
+  device_ = VK_NULL_HANDLE;
   upload_.reset();
   mirror_.reset();
   pending_.clear();
@@ -280,6 +285,60 @@ bool GuestMemoryMirror::queue_cpu_visibility(
     publisher_.push(range, *offset, value);
   }
   return true;
+}
+
+bool GuestMemoryMirror::record_snapshot(std::uint32_t address, std::uint32_t size,
+                                        std::uint64_t offset, std::uint64_t capacity) {
+  if (!memory_ || !queue_ || !size || offset + size > capacity ||
+      std::uint64_t(address) + size > memory::kPhysicalMemorySize) {
+    error_ = "Vulkan resolve snapshot range is invalid";
+    return false;
+  }
+  if (!snapshot_.buffer() &&
+      !snapshot_.initialize(physical_device_, device_, capacity,
+                            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            Buffer::kCpuReadback)) {
+    error_ = "failed to allocate the Vulkan resolve snapshot buffer";
+    return false;
+  }
+  if (!flush_pending_uploads()) return false;
+  if (!queue_->execute_async([&](VkCommandBuffer command, std::uint32_t, std::uint32_t) {
+        VkBufferMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+        barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+        barrier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+        barrier.buffer = mirror_.buffer();
+        barrier.offset = address;
+        barrier.size = size;
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dependency.bufferMemoryBarrierCount = 1;
+        dependency.pBufferMemoryBarriers = &barrier;
+        vkCmdPipelineBarrier2(command, &dependency);
+        const VkBufferCopy copy{address, offset, size};
+        vkCmdCopyBuffer(command, mirror_.buffer(), snapshot_.buffer(), 1, &copy);
+        barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        barrier.buffer = snapshot_.buffer();
+        barrier.offset = offset;
+        vkCmdPipelineBarrier2(command, &dependency);
+      })) {
+    error_ = queue_->error();
+    return false;
+  }
+  // The copy reads the mirror: later writes must wait for it.
+  shader_read_state_ = true;
+  return true;
+}
+
+std::span<const std::byte> GuestMemoryMirror::snapshot_bytes() {
+  std::span<std::byte> bytes;
+  if (!snapshot_.buffer() || !snapshot_.map(bytes)) return {};
+  return bytes;
 }
 
 bool GuestMemoryMirror::wait_readbacks(std::uint64_t value) {

@@ -22,7 +22,7 @@ The long-term goal is an adaptive, cross-platform Xbox 360 recompilation platfor
 >
 > Xenon is under active development. Much of the core infrastructure is implemented and covered by automated tests, but running commercial games is still experimental. **No commercial Xbox 360 game is currently confirmed playable**, and there is no public release or release date. You cannot yet download Xenon and play your Xbox 360 library with it.
 >
-> The first title, Ace Combat 6, now loads through the main menu into the first mission with its characters, aircraft and terrain drawn correctly. It is not yet playable: cutscene synchronisation, stretches of black screen and several rendering faults are still being fixed. Mission audio now keeps up in a 12-minute test run, and the parts the game presents at 60 fps were reported to run at double speed in earlier testing, which has not been re-checked. See [Current milestone](#current-milestone-project-gracemeria).
+> The first title, Ace Combat 6, loads through the main menu into the first mission and flies it at the 30 fps the game asks for, with its characters, aircraft and terrain drawn correctly. It is not yet playable: the mission still has one-frame white flashes and other rendering faults, and sustained play is unconfirmed. See [Current milestone](#current-milestone-project-gracemeria).
 
 > [!NOTE]
 > Xenon does not distribute Xbox 360 games, executables, firmware, title updates, DLC, encryption keys or any other proprietary content. You must supply content from lawful sources.
@@ -51,21 +51,25 @@ The long-term goal is an adaptive, cross-platform Xbox 360 recompilation platfor
 
 **Project Gracemeria** is the integration effort for *Ace Combat 6: Fires of Liberation*. It is the first real title used to exercise the whole stack.
 
-Current status, from the project owner's runtime testing up to 21 November 2026:
+Status on 23 December 2026, from the project owner's testing and unattended runs of the US disc:
 
-- **The game loads through the main menu into the first mission, and its geometry is now drawn correctly.**
-  - Characters and aircraft are no longer contorted or torn. Three VMX128 instructions that AC6's CPU skinning uses were wired wrongly: vperm128's control register, vsel128's mask, and the halfword unpacks. Comparing with rexglue found them; the xenia hardware test corpus, which now runs on both CPU paths, confirms them.
-  - The grid of black triangles over the terrain, runway and sea is gone: vertex fetch indices now tolerate the host's reciprocal error.
-  - The cloud and distant-texture corruption is gone: 2D mips and cube faces were being read from the wrong address.
-- **Parts the game presents at 60 fps run at double speed.**
-  - AC6 advances one fixed 1/30 s step per frame, and asks for 60 fps in its menus and briefing. So the briefing, its voice lines and the music after the main menu play too fast.
-  - Xenon paces presents exactly as the game asks.
-  - The fix is a frame step that follows real time: the briefing and cutscenes hold 30 fps while gameplay runs at 60 fps or higher. It belongs in the Project Gracemeria module, where ports of those hooks are being brought up.
-- **In-engine cutscenes and missions run at a low frame rate, with stutter.**
-  - The GPU sits mostly idle. The cost is CPU-side command processing plus shader compiles the first time each shader is used.
-  - A persistent shader cache now keeps compiled shaders between sessions.
-  - Audio decodes in real time, and in a 12-minute run on 21 November the game's audio callbacks held 187.5 a second with no underruns (see [Latest progress](#latest-progress-12-to-21-november-2026)).
-- **Rendering faults remain in missions and cutscenes:** white or striped areas in the communication box, missing trees, one-frame flashes, floating shadow fragments on cutscene characters, blocky smoke and explosions, and ghosting. The 21 November run also showed stretches of black screen, the first two cutscenes out of sync, and a roughly one-second fade to white in the second cutscene; these are under investigation and none is explained yet.
+- **The game loads through the main menu, hangar and briefing into the first mission.** Geometry, HUD, the mission-failed screen and the replay view draw correctly in the frames checked.
+- **Missions run at 30 fps, which is what the game asks for.** In a 381 s run on 23 December the median was 30.0 frames a second, and in the typical second 99% of frames took no more than 33.7 ms.
+- **60 fps is not there yet.** With a timing-only override in the module (13 December), light scenes of about 890 draws held 16.7 ms and heavy scenes of about 1,700 draws took 33.4 ms. The limit is CPU-side graphics work and the waits between Xenon's graphics threads, not the GPU. The override also runs the game at double speed, because AC6 advances its simulation in fixed 1/30 s steps; a real 60 fps mode needs that handled in the Project Gracemeria module.
+- **Open rendering faults:**
+  - The screen turns white for one or two frames at points in the first mission, not only when the aircraft is hit. It is intermittent and unexplained.
+  - On 13 December the same point also showed a frame of large coloured blocks, followed by dark frames.
+  - Faults reported in November (the communication box, the gun camera, missing trees, shadow fragments on cutscene characters, blocky smoke, ghosting, cutscene synchronisation) have not been re-checked since and should be treated as open.
+- **Audio** last held the device's full rate in a 12-minute run on 21 November. That has not been re-measured since.
+
+### Latest progress (to 23 December 2026)
+
+- **Unattended test runs.** `tools/development/run_capture.py` runs the game for a fixed time with a scripted controller, saves screenshots and reports frame times; `tools/development/frames_sheet.py` turns the screenshots into contact sheets.
+- **GPU captures record guest memory as each drain read it.** They used to snapshot it when recording ended, so long replays showed stripes, blocks and garbled text that the game never drew.
+- **Flash diagnostics.** When the picture suddenly changes brightness or turns white, the screen-wide passes of the last 32 frames are written to `post_history.log` with their shader constants.
+- **Logs count repeats** instead of writing the same entry again.
+- **Preparation** waits out a short Windows file hold before promoting a build, instead of failing with "Access is denied".
+- **Project Gracemeria** has a revision profile for the US disc with Title Update 2.
 
 ### Latest progress (12 to 21 November 2026)
 
@@ -124,7 +128,8 @@ The frame rate here is the 30 fps the game asks for, so it shows headroom, not a
   - `draw-bench`, a deterministic renderer benchmark, and `gpu-replay`, which replays a frame captured from a live session as a benchmark of real work. `gpu-replay --shader-cache` fills a session's shader and pipeline cache from a capture;
   - a host sampling profiler, with symbols in Release builds, that names generated code by guest function;
   - every kernel call is timed. `slow_events.log` lists non-wait calls and callbacks over 5 ms, and `hitches.log` reports frames well over the recent median with what each guest thread was running (`XENON_HITCH_LOG=0` turns it off);
-  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found (of `XENON_ANOMALY_CAPTURE_FRAMES` frames, default 2);
+  - `XENON_FRAME_ANOMALY=1`, with `XENON_FRAME_DUMP`, saves black, white, green or sudden-brightness frames and lists them in `anomalies.log`; when the picture suddenly changes brightness or turns white, the screen-wide passes and resolves of the last 32 frames, with their shader constants, are written to `post_history.log`, each distinct one once with the frames it was in; `XENON_ANOMALY_CAPTURE=1` also arms a GPU capture when one is found (of `XENON_ANOMALY_CAPTURE_FRAMES` frames, default 2);
+  - with `XENON_RESOLVE_SNAPSHOTS=1` as well, each resolve's destination over the last 8 frames is copied aside on the GPU, and at such a change the images are written to a `resolves_<time>_<frame>` folder beside the other probe logs (both backends, at most 6 times a run; off by default because the copies cost GPU time and 192 MiB of memory);
   - `bottlenecks.log` ranks where a run's time went (GPU counters, slow kernel calls, hitches), and `tools/run_summary.py` reduces a run to frame-time percentiles, audio rate, per-draw cost and wait totals, and fails when a metric regresses past a budget against a saved baseline;
   - the host sampler and guest profiler report which guest function called each hot or blocking call (`blocked_callers.log`);
   - fault reports name the `.pdata` function around a fault, with its prolog length and exception handler;
@@ -135,7 +140,7 @@ The frame rate here is the 30 fps the game asks for, so it shows headroom, not a
   - `XENON_D3D12_ADAPTER=warp` forces the WARP software adapter.
 - **Hardening:** `xenon_input_fuzz_tests` mutates inputs for every parser of untrusted data; the XEX header and portable capture size bounds it found are fixed. `XENON_ENABLE_ASAN` and a `windows-x64-asan` preset build under AddressSanitizer.
 
-**Not yet measured:** whether any single change above is responsible for the audio rate or the CPU cost, whether the game's frames are still presented at double speed in the parts it runs at 60 fps, whether a warm shader cache removes the mission-load hitches, and any effect on the rendering faults.
+**Not measured:** whether any single change above is responsible for the audio rate or the CPU cost, and whether a warm shader cache removes the mission-load hitches.
 
 Earlier integration milestones on `development-restructure`:
 
@@ -207,11 +212,11 @@ Status labels:
 | Recompilation analysis and generation | Implemented foundation | Function discovery, control-flow and value analysis, module hints, sharded C++ generation and a content-addressed cache (Gen 5–11). Exercised on Ace Combat 6. Not shown to be reliable across retail titles generally. |
 | Kernel and guest threading | Integration ongoing | Handles, objects, threads, events, semaphores, mutants, timers, waits, spin locks and interlocked lists (one compare-and-swap each), file I/O and module management. Exercised by AC6 through the main menu into the first mission; wider title and gameplay validation remains. |
 | Runtime session | Integration ongoing | `XenonSession` ties the subsystems together for one title. `xenon_runtime_host` runs it in a separate process with SDL3 presentation. |
-| Xenos graphics frontend | Integration ongoing | PM4 processing, shader decoding and translation, textures, the EDRAM model, resolves and capture/replay have subsystem coverage. AC6 loads through the main menu into the first mission with correct geometry and terrain; cutscene and mission frame pacing and several rendering faults are being fixed; broader gameplay rendering remains unconfirmed. |
+| Xenos graphics frontend | Integration ongoing | PM4 processing, shader decoding and translation, textures, the EDRAM model, resolves and capture/replay have subsystem coverage. AC6 loads through the main menu into the first mission with correct geometry and terrain; missions run at the game's 30 fps; one-frame white flashes and other rendering faults are open; broader gameplay rendering remains unconfirmed. |
 | Vulkan backend | Tested infrastructure | Vulkan 1.3. Tests run on Linux CI against Mesa llvmpipe. Shares all command handling with Direct3D 12, including GPU-side EDRAM tile transfers. Not yet shown rendering a commercial title. |
-| Direct3D 12 backend | Integration ongoing | Feature level 12_0. Tests run on Windows CI against the Microsoft Basic Render Driver. AC6 reaches the first mission after the main menu with correct geometry; its cutscene and mission frame rates are under repair. |
+| Direct3D 12 backend | Integration ongoing | Feature level 12_0. Tests run on Windows CI against the Microsoft Basic Render Driver. AC6 reaches the first mission after the main menu with correct geometry; 60 fps in heavy scenes is not reached. |
 | Temporal enhancements | Planned; analysis groundwork implemented | Temporal maths, revision profiles, pass classification and probes exist. XeSS/FSR/DLSS upscaling, native AA, frame generation and their launcher controls are planned, with per-title validation and fallback gates. |
-| Audio and XMA | Working in tested AC6 sequence | SDL3 output, XMA decoding through FFmpeg `XMAFRAMES`, a voice mixer and Xbox render-driver callbacks, with regression coverage. AC6 audio decodes in real time; the music and voice lines after the main menu play fast only because the game runs at double speed there. In missions the render callbacks still run below the device's rate, so the audio crackles; broader title qualification remains. |
+| Audio and XMA | Working in tested AC6 sequence | SDL3 output, XMA decoding through FFmpeg `XMAFRAMES`, a voice mixer and Xbox render-driver callbacks, with regression coverage. AC6 audio decodes in real time and held the device's full rate in the last measured run (21 November); broader title qualification remains. |
 | Input | Implemented foundation | SDL3 controllers (Valve's Steam Controller included, without Steam), XInput on Windows, keyboard and mouse used interchangeably with a controller, profiles, HOTAS mapping, timed input scripts for repeatable runs and XAM guest marshalling. |
 | Filesystem and content management | Implemented foundation | VFS, host paths, GDFX disc images, STFS packages, Xbox path semantics, and title-update, DLC and save content services. |
 | XAM services | Implemented foundation | Offline users and profiles, locale, content, notifications and achievements. Explicit "unsupported" results instead of fabricated success. |
@@ -220,7 +225,7 @@ Status labels:
 | Game preparation | Experimental | `xenon-prepare` discovers, recompiles, builds and caches every XEX in a title. It requires a local C++ toolchain, and builds game modules with clang-cl on Windows when it is installed. Tested end to end with synthetic content in CI. |
 | Platform support | Under active development | Windows and Linux x86-64 only. See [Platform support](#platform-support). |
 
-**Component status is not game compatibility.** A subsystem that passes its own tests can still be incomplete or wrong for a specific title. Real-title validation has so far focused on Ace Combat 6, which loads through the main menu into the first mission with correct geometry. Cutscene and mission frame pacing, mission audio, several rendering faults and double-speed 60 fps sections are being fixed, and sustained gameplay is not yet confirmed.
+**Component status is not game compatibility.** A subsystem that passes its own tests can still be incomplete or wrong for a specific title. Real-title validation has so far focused on Ace Combat 6, which loads through the main menu into the first mission with correct geometry. One-frame white flashes, other rendering faults and 60 fps in heavy scenes are open, and sustained gameplay is not yet confirmed.
 
 ---
 
@@ -352,7 +357,7 @@ The hardware samples textures microseconds after the command processor passes a 
 **What has been demonstrated:**
 
 - subsystem and backend tests, including cross-backend EDRAM and resolve checks on software devices in CI;
-- Ace Combat 6's boot, logos, intro movie, main menu, cutscenes, briefing and first mission through Direct3D 12, with skinned characters, aircraft and terrain drawn correctly. Cutscene and mission frame pacing and the rendering faults listed under the [current milestone](#current-milestone-project-gracemeria) are active issues.
+- Ace Combat 6's boot, logos, intro movie, main menu, cutscenes, briefing and first mission through Direct3D 12, with skinned characters, aircraft and terrain drawn correctly. The rendering faults listed under the [current milestone](#current-milestone-project-gracemeria) are open.
 
 **What remains unconfirmed:** gameplay rendering and sustained play. Replaying captured retail command streams is also still outstanding.
 
@@ -409,7 +414,7 @@ Audio V1 implements the Xbox render-driver and XMA context semantics in Xenon. T
 
 The guest's render-driver callbacks are driven by **queue credits**. A credit is returned only when the host mixer consumes a frame the guest submitted, and the pump issues the next callback as soon as a credit is free. If a title's callback runs but submits nothing, the callbacks stop after eight invocations.
 
-Mixer, XMA and export regression tests cover the shared audio path. **AC6 audio decodes in real time through the first mission** (measured per XMA context on 12 November 2026). After the main menu, music and voice lines play fast only because the game itself runs at double speed where it presents at 60 fps. In missions the guest's render callbacks still run below the device's rate, so the audio crackles; see the [current milestone](#current-milestone-project-gracemeria). See [`AUDIO_V1.md`](docs/audio/AUDIO_V1.md) for current scope and historical investigation evidence.
+Mixer, XMA and export regression tests cover the shared audio path. **AC6 audio decodes in real time through the first mission** (measured per XMA context on 12 November 2026). The last measured run (21 November) held the device's full callback rate; see the [current milestone](#current-milestone-project-gracemeria). See [`AUDIO_V1.md`](docs/audio/AUDIO_V1.md) for current scope and historical investigation evidence.
 
 ---
 
@@ -725,7 +730,7 @@ These are goals in a rough order, not commitments or dates. Nothing here promise
 
 **Current priorities**
 
-1. Make AC6 playable: a real-time frame step so 30 fps sections stay at 30 while gameplay runs at 60 fps or higher, even cutscene and mission frame pacing, mission audio at the device's rate, and the open rendering faults. *(Active; the game reaches the first mission with correct geometry.)*
+1. Make AC6 playable: fix the white flash and the other open rendering faults, hold 60 fps in heavy scenes, then run gameplay at 60 fps or higher while cutscenes stay at 30. *(Active; the first mission runs at 30 fps.)*
 2. Validate sustained gameplay and full-title compatibility.
 3. Extend real-title rendering validation to Vulkan and keep Windows/Linux build and test workflows reliable.
 4. Deliver the shared [rendering enhancement plan](docs/graphics/UPSCALING_FRAME_GENERATION_PLAN.md): GPU inputs, native AA/upscaling, then frame generation, with per-title quality and fallback gates.

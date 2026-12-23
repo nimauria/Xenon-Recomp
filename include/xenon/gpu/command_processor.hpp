@@ -357,6 +357,8 @@ class CommandProcessor {
   // SET_CONSTANT / SET_CONSTANT2 / SET_SHADER_CONSTANTS: payload read into a
   // reused buffer, never a per-packet vector.
   void execute_constant_packet(Reader& reader, const PacketHeader& header);
+  // Adds a packet its predicate left out to the flash record (post_history).
+  void note_predicated_skip(const PacketHeader& header) const;
   void execute_mem_write(std::span<const std::uint32_t> payload);
   void execute_reg_rmw(std::span<const std::uint32_t> payload);
   void execute_reg_to_mem(std::span<const std::uint32_t> payload);

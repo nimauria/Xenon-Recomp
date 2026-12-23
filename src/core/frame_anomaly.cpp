@@ -43,6 +43,14 @@ FrameColorStats frame_color_stats(std::span<const std::byte> rgba8, std::uint32_
   return stats;
 }
 
+bool wants_post_history(std::string_view kind, const FrameColorStats& previous,
+                        const FrameColorStats& current) {
+  if (kind == "white" || kind == "brightness jump") return true;
+  constexpr double kWhite = 200.0;
+  return previous.valid && current.valid && previous.luminance < kWhite &&
+         current.luminance >= kWhite;
+}
+
 std::string_view classify_frame_change(const FrameColorStats& previous,
                                        const FrameColorStats& current) {
   if (!previous.valid || !current.valid) return {};
