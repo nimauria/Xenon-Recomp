@@ -1,19 +1,14 @@
 # Documentation guide
 
-Current status was updated on 11 November 2026. Runtime progress below comes
-from the project owner's testing; this documentation update did not rerun AC6.
+The [root README](../README.md#current-milestone-project-gracemeria) holds the current compatibility summary: Ace Combat 6 reaches its first mission at the 30 fps the game asks for, with open rendering faults, and no commercial title is confirmed playable. Dated history and measurements are in [Progress](PROGRESS.md). [Audio V1](audio/AUDIO_V1.md#current-validation-boundary) records audio scope. Generic fixes belong in Xenon; title profiles, generated code and title-specific changes belong in Project Gracemeria.
 
-## Current runtime milestone
+## Project documents
 
-Ace Combat 6 loads through the main menu into the first mission. Audio is
-fully working in that tested sequence. An FPS issue is actively being fixed.
-Sustained gameplay and full-title compatibility remain unconfirmed; no
-commercial title is confirmed playable.
-
-The [root README](../README.md#current-milestone-project-gracemeria) is the
-current compatibility summary. [Audio V1](audio/AUDIO_V1.md#current-validation-boundary)
-records audio scope. Generic fixes belong in Xenon; title profiles, generated
-code and title-specific changes belong in Project Gracemeria.
+- [Architecture overview](architecture/OVERVIEW.md): how Xenon works and where each component stands. [Project structure](architecture/PROJECT_STRUCTURE.md) covers source ownership and targets.
+- [Building and testing](development/BUILDING.md): requirements, presets, CMake options and CI.
+- [Packaged games](modules/PACKAGED_GAMES.md): giving someone a finished setup as a zip or one program, without game files.
+- [Diagnostics](development/DIAGNOSTICS.md): `XENON_*` environment variables, logs and tools.
+- [Progress](PROGRESS.md), [Roadmap](ROADMAP.md) and [Long-term vision](VISION.md).
 
 ## Rendering plans and implemented groundwork
 
@@ -33,8 +28,8 @@ Read these in order:
 
 The last three documents are plans. Their proposed settings, providers and
 schemas are not available features. Support depends on title inputs, backend,
-hardware and validation. Generic work can proceed while the current cutscene
-pacing issue is fixed; enhancement qualification needs a correct baseline.
+hardware and validation. Generic work can proceed while the open rendering
+faults are being fixed; enhancement qualification needs a correct baseline.
 
 ## Current plans and retained references
 

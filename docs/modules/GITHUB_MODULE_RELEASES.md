@@ -29,6 +29,23 @@ not need a separate game repository, GitHub Release, tag or uploaded ZIP.
 Changed files are visible through their digests even when the module version
 does not change.
 
+## Other repositories
+
+Users can add up to 16 GitHub repositories of their own choice under Discover,
+as `owner/name` or a github.com address with an optional `@branch`. Each needs
+the same layout (`catalog.json` and exported payloads under `games/`; see the
+[registry format](https://github.com/nimauria/Xenon-Modules/blob/main/docs/REGISTRY_FORMAT.md)).
+The official repository can be switched off but not removed. It wins when two
+repositories publish the same module ID, an installed module is updated only
+from the repository it came from, and other repositories can never claim to be
+official. Modules are native code, so adding a repository asks for a
+confirmation.
+
+To give someone a complete, playable setup instead of a module, make a
+[packaged game](PACKAGED_GAMES.md).
+
+## Publishing to the official repository
+
 To publish a reviewed package, module contributors work in `development/`,
 declare the export inputs in `project.json`, then run the repository's export
 and validation scripts:

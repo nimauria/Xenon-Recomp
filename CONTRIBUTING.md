@@ -4,7 +4,7 @@ Xenon is a solo-led, experimental project that is still changing quickly. There 
 
 ## Before you start
 
-- Read the [README](README.md) for the project's current state and the [documentation guide](docs/README.md) for references and plans. AC6 reaches its first mission after the main menu with working audio; an FPS issue is under repair and no commercial title is confirmed playable.
+- Read the [README](README.md) for the project's current state and the [documentation guide](docs/README.md) for references and plans. AC6 reaches its first mission at the 30 fps the game asks for, with open rendering faults, and no commercial title is confirmed playable.
 - Game module source and exported packages are maintained in the shared [Xenon-Modules repository](https://github.com/nimauria/Xenon-Modules). See the [module distribution guide](docs/modules/GITHUB_MODULE_RELEASES.md) before changing launcher/module integration.
 - Read [`docs/architecture/PROJECT_STRUCTURE.md`](docs/architecture/PROJECT_STRUCTURE.md) for source ownership, CMake targets and dependency rules, plus the subsystem document under [`docs/`](docs/) for the area you are changing.
 - For a large or architectural change, open an issue first so the approach can be agreed before you write the code.
@@ -36,7 +36,7 @@ Xenon is a solo-led, experimental project that is still changing quickly. There 
 
 ## AI-assisted contributions
 
-AI tools have played a part in accelerating progress on this project. AI-assisted contributions are accepted on the same terms as any other: every AI-assisted change is audited and checked before it is added or approved. It is reviewed against the code it touches and the Xbox 360 behaviour it claims to implement, and it must meet the same testing and documentation standards. You are responsible for understanding and verifying everything you submit.
+AI-assisted contributions are welcome and are held to the same review, testing and documentation requirements as any other. You are responsible for understanding and verifying everything you submit.
 
 ## Content you must not submit
 

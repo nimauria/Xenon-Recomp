@@ -141,6 +141,12 @@ CLAUDE.md
 /docs/**
 !/docs/**/
 !/docs/README.md
+!/docs/PROGRESS.md
+!/docs/ROADMAP.md
+!/docs/VISION.md
+!/docs/architecture/OVERVIEW.md
+!/docs/development/BUILDING.md
+!/docs/development/DIAGNOSTICS.md
 !/docs/coverage/**
 !/docs/architecture/PROJECT_STRUCTURE.md
 !/docs/audio/AUDIO_V1.md
@@ -170,6 +176,7 @@ CLAUDE.md
 !/docs/modules/CONTENT_SERVICES.md
 !/docs/modules/INPUT_API_V1.md
 !/docs/modules/GITHUB_MODULE_RELEASES.md
+!/docs/modules/PACKAGED_GAMES.md
 
 # Separate local checkout of the shared module payload repository.
 /module-repositories/

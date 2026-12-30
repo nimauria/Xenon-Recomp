@@ -12,13 +12,9 @@ launcher-side wiring. It supersedes any
 assumption that Xenon requires a loose `default.xex` as the only supported
 input.
 
-**Current launcher boundary (11 November 2026):** the worker/cache and runtime
-content-source paths exist. Launcher Next has the production runtime-host
-bridge, but persisted preparation jobs, cached-module registration and
-first-Play handoff remain [integration work](../../launcher-next/INTEGRATION.md#next-integration-stages).
-The legacy library/service details in section 2 describe the retired Qt
-implementation; they do not establish current CEF content identification or
-preparation support.
+Xenon Launcher runs the worker before the first Play and reuses its cache
+afterwards (section 5). The library details in section 2 describe the retired
+Qt launcher.
 
 ## 1. Disc image mounting (already-existing foundation)
 
@@ -254,8 +250,13 @@ xenon-prepare --content <path> --cache-root <dir>
               [--module <hint-package-dir>] [--module-id <id>]
               [--title-update <path>] [--config Release|Debug]
               [--status-file <path>] [--stop-signal <path>]
-              [--recomp-root <path>] [--force] [--query]
+              [--compiler auto|clang|msvc|<path>] [--jobs auto|<n>]
+              [--observations <path>] [--knowledge <path>]
+              [--recomp-root <path>] [--cmake <path>] [--force] [--query]
 ```
+
+Only `--content` and `--cache-root` are required. Everything else the build
+needs is found on the PC when it runs (section 7).
 
 `--query` never compiles — it only resolves identity and consults the cache,
 printing one line of JSON to stdout:
@@ -293,8 +294,7 @@ analysis.json`, see `include/xenon/recomp/module_hint_provider.hpp`) are two
 independent, narrower schemas that predate this pass. The bridge is a fixed
 convention: a module that wants automatic preparation ships its hint package
 at `<installed module directory>/xenon-analysis/`. Supply this directory as
-`xenon-prepare --module`. The retired Qt `PreparationService` resolved it
-automatically; equivalent CEF job wiring remains integration work. Each
+`xenon-prepare --module`; Xenon Launcher does so by itself. Each
 revision directory may also hold `hooks/*.cpp`, the routines its instruction hooks name; preparation
 compiles them into that disc's module, and their content is part of the
 cache key. One package can carry several revisions (one per supported
@@ -311,26 +311,21 @@ native extension to the runtime host through its existing launch contract.
 
 ## 5. Launcher wiring
 
-The CEF launcher owns authoritative workflows in `native/application/` and
-the runtime transport in `native/adapters/runtime_adapter.cpp` under
-`launcher-next/`. Its library import, package jobs and runtime-host launch
-path exist. They do not yet connect the complete preparation sequence below.
+The CEF launcher under `launcher-next/` owns the workflow
+(`native/application/prepare_jobs.cpp`):
 
-Remaining integration must:
-
-1. Resolve authoritative content identity and the matching installed module's
-   hint package; registration or a local import receipt is not compatibility proof.
-2. Check the artifact cache, then run `xenon-prepare` as a persisted job when
-   missing/stale, using its existing status-file and cancellation contracts.
-3. Register only validated output and hand it to the existing runtime launch
-   path; failed/cancelled preparation must retain the previous valid artifact.
-4. Report preparation and runtime outcomes separately. A successful build is
-   not a successful guest session.
-
-The former Qt `SessionController`/`PreparationService`/`QProcess` sequence is
-retired. It is not the current launcher's production preparation path. See
-[next integration stages](../../launcher-next/INTEGRATION.md#next-integration-stages)
-for acceptance work, including first-Play handoff and real content mounts.
+1. Play on a game whose module has a `xenon-analysis/` folder but no prebuilt
+   native extension queues a preparation job. Preparation can also be started
+   on its own.
+2. The job asks `xenon-prepare --query` first. A fresh cached module is used
+   at once; otherwise the worker runs with a status file and a stop signal, and
+   the launcher shows its progress and offers to cancel it.
+3. The worker decides what was built: its path is taken from a second
+   `--query`, stored with the game, and handed to the runtime host.
+4. A failed or cancelled preparation keeps the previous module. A missing
+   compiler gets its own message. A job interrupted by closing the launcher can
+   be retried.
+5. A successful preparation and a successful launch are reported separately.
 
 ## 6. Developer / loose-XEX workflow (preserved, Part 22)
 
@@ -359,54 +354,36 @@ Supported base-content shapes at this boundary are:
 - `.iso` and `.xgd` GDFX/XDVDFS images;
 - `.dvd` descriptors resolving to one of those images.
 
-## 7. Local compiler toolchain — STATUS: INCOMPLETE
+## 7. Local compiler toolchain
 
-Automatic preparation's `cmake --build` step still requires a real C++
-toolchain to already be present on the end user's machine (MSVC/Build Tools
-on Windows; a C++20 compiler + CMake on Linux) — Xenon does **not** bundle,
-silently download, or install one. This is the one requirement from the
-original task this pass does **not** satisfy:
+The `cmake --build` step needs a C++ toolchain on the PC: Visual Studio or its
+Build Tools on Windows, a C++20 compiler and CMake on Linux. Xenon does not
+bundle, download or install one.
 
-> "Normal users must NOT be required to install Visual Studio Build Tools,
-> CMake, Ninja, a compiler, Python manually."
+`xenon-prepare` finds the toolchain each time it runs
+(`include/xenon/recomp/build_toolchain.hpp`). No path is fixed when Xenon is
+built, so it works from any folder and any shell, and after Visual Studio was
+updated or moved:
 
-What exists today: `generate_project()`'s emitted `CMakeLists.txt` already
-minimizes what it needs from the toolchain (no graphics/audio/input, no
-tests, `XENON_DEPENDENCY_MODE SYSTEM`), and `xenon-prepare` gives a clean,
-specific failure (`unable to run cmake configure/build`, `exit code 5`)
-rather than a silent hang or crash when no toolchain is present — but the
-user must still resolve that themselves today.
+| Part | Where it looks, in order |
+| --- | --- |
+| Xenon's source tree | `--recomp-root`, `XENON_RECOMP_ROOT`, the source of the build folder the program is in, the folders above the program, `../share/xenon/source` |
+| CMake | `--cmake`, `XENON_CMAKE_COMMAND`, the one that build folder uses, `PATH`, Visual Studio's copy |
+| Ninja | `XENON_NINJA`, the one that build folder uses, `PATH`, Visual Studio's copy |
+| Developer environment (Windows) | The shell's own, or the newest Visual Studio with C++ tools |
+| Native compiler | `XENON_NATIVE_COMPILER`, the one that build folder uses, then `cl` on Windows or `CXX`, `c++`, `clang++`, `g++` |
+| Compiler for the game module | `--compiler`, `XENON_GAME_COMPILER`; otherwise clang-cl when it is installed and the native compiler is MSVC, else the native compiler |
 
-**Why this is not implemented in this pass, concretely:** distributing a
-compiler is an installer/legal/infrastructure decision, not a code change
-this pass can make unilaterally:
+When something is missing it stops before any work with exit code `5` and a
+message that says what to install or which option to pass; the status file says
+`Failed` with the same message.
 
-- MSVC's headers/import libraries are not independently redistributable
-  outside a Visual Studio/Build Tools installation — Xenon cannot legally
-  vendor a "portable MSVC."
-- A portable **clang-cl + lld-link** toolchain (LLVM's own releases are
-  liberally licensed and redistributable) is the realistic path, but it
-  still needs a C/C++ runtime and Windows SDK headers/import libraries to
-  link against — either the Windows SDK (redistributable standalone, not
-  part of Visual Studio) bundled alongside, or a `-fms-compatibility`
-  build still targeting an already-installed SDK. This needs to be built,
-  tested (does Xenon's existing MSVC-flag-conditional code — e.g. the
-  `/constexpr:steps...` flags in `CMakeLists.txt`/`generate_project()` —
-  need clang-cl equivalents?), and packaged by `cmake/Packaging.cmake`'s
-  installer, none of which this pass has touched.
-- On Linux, a modern GCC/Clang + CMake is normally provided by the distro's
-  package manager already; the realistic path there is a first-run
-  dependency check with a clear, actionable message (mirroring
-  `cmake/Dependencies.cmake`'s existing `xenon_dependency_help()` pattern
-  for SDL3/FFmpeg) rather than a bundled compiler.
+The cache key covers the compiler, linker and assembler that are used, not the
+text of `PATH`. A module prepared in a terminal is therefore reused when the
+launcher asks for the same one.
 
-**Recommended concrete next step** (not done here): (1) add a first-run
-"toolchain check" to the launcher (locate `cmake` + a working C++ compiler,
-surfacing `cmake/Dependencies.cmake`-style actionable guidance if missing,
-before ever reaching Play); (2) prototype a clang-cl + lld-link + Windows
-SDK portable bundle behind a new `XENON_BUNDLED_TOOLCHAIN` packaging option,
-verified against a real `xenon-prepare` build end to end; (3) only after
-that verification, wire the installer to offer it. None of the rest of this
-pass depends on this being solved — `xenon-prepare` works correctly today on
-any machine that already has a toolchain (exactly the environment used to
-build and test everything in this pass).
+**Not done:** preparing a game on a PC without any compiler. Shipping one is a
+licensing and packaging decision: MSVC's headers and import libraries may not
+be redistributed outside Visual Studio, and a bundled clang-cl still needs a
+Windows SDK. People who only want to play do not need any of this when they are
+given a [packaged game](../modules/PACKAGED_GAMES.md).
