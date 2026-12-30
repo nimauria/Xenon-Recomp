@@ -1,5 +1,5 @@
 // gpu-replay: replays a portable GPU capture (a live recording of a running
-// title - XENON_GPU_CAPTURE=1, see gpu_pump.cpp - or a single submission)
+// title - XENON_GPU_CAPTURE=1, see gpu_worker.cpp - or a single submission)
 // through a real native backend, repeatedly, and reports what it cost: a
 // deterministic renderer benchmark of a real workload, without the game.
 //

@@ -42,7 +42,12 @@ if(XENON_BUILD_TESTS)
   # that drives the Xenos frontend/backend from a live XenonSession): startup/
   # shutdown lifecycle, ring-buffer drain integration, and front-buffer/
   # interrupt-callback vsync dispatch. See the file's header comment.
-  add_executable(xenon_gpu_pump_tests gpu_pump_tests.cpp)
+  add_executable(xenon_gpu_pump_tests
+    gpu_pump_tests.cpp
+    gpu_pump_callback_tests.cpp
+    gpu_pump_present_tests.cpp
+    gpu_pump_ring_tests.cpp
+    gpu_pump_vblank_tests.cpp)
   target_link_libraries(xenon_gpu_pump_tests PRIVATE xenon_core)
   xenon_enable_test_asserts(xenon_gpu_pump_tests)
   add_test(NAME xenon_gpu_pump_tests COMMAND xenon_gpu_pump_tests)

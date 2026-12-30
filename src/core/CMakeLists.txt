@@ -34,6 +34,10 @@ add_library(xenon_core STATIC
   session/execution/guest_dispatch.cpp
   session/execution/runtime_services.cpp
   session/pumps/gpu_pump.cpp
+  session/pumps/gpu_worker.cpp
+  session/pumps/gpu_vsync.cpp
+  session/pumps/gpu_present.cpp
+  session/pumps/gpu_frame_diagnostics.cpp
   session/host_menu.cpp
   session/runtime_actions.cpp
   session/pumps/audio_callbacks.cpp
