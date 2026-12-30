@@ -1,0 +1,20 @@
+[package]
+name = "xenon-coverage"
+description = "Measures how much of the Xbox 360 Xenon implements, from its source and its CI results"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+regex = "1.13"
+roxmltree = "0.21"
+serde_json = "1.0"
+# Only for reading the CTest results that GitHub Actions stores as a zip.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[profile.dev]
+opt-level = 1
+
+# This crate stands alone; it is not part of any surrounding workspace.
+[workspace]

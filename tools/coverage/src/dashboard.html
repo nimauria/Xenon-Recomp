@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xenon coverage</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0e19; --panel: #121927; --raised: #172030; --line: #253146; --control: #6c7a94;
+  --text: #eef0f8; --muted: #b3bccd; --accent: #b9a1ff; --focus: #7fd9cb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 1180px; margin: auto; padding: 40px 24px 64px; }
+h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); letter-spacing: -.02em; text-wrap: balance; }
+h2 { margin: 40px 0 12px; font-size: 20px; }
+p { margin: 10px 0 0; max-width: 70ch; color: var(--muted); }
+code { font: 13px ui-monospace, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+button, input, select { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--control); border-radius: 8px; padding: 8px 12px; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 20px 0; color: var(--muted); font-size: 14px; }
+.key { display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 3px; outline: 1px solid #6c7a9466; }
+.areas { display: grid; gap: 12px; }
+.area { width: 100%; padding: 16px 18px; text-align: left; background: var(--panel); border-color: var(--line); border-radius: 12px; }
+.area:hover { background: var(--raised); }
+.area[aria-pressed=true] { border-color: var(--accent); }
+.area header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.area b { font-size: 17px; }
+.area small { display: block; margin-top: 8px; color: var(--muted); }
+.bar { display: flex; gap: 2px; height: 14px; margin-top: 10px; overflow: hidden; border-radius: 4px; background: #253146; }
+.bar i { flex: 0 0 auto; min-width: 2px; border-radius: 2px; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.filters input { flex: 1 1 260px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 9px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td .bar { width: 160px; margin: 5px 0 0; height: 10px; }
+.state { white-space: nowrap; }
+@media (max-width: 600px) {
+  th, td { padding: 8px 7px; }
+  td .bar { width: 56px; }
+}
+#more { display: block; margin: 16px auto 0; }
+#tip { position: fixed; z-index: 1; max-width: 280px; padding: 7px 11px; pointer-events: none; background: #1c2638; border: 1px solid var(--control); border-radius: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>How much of the Xbox 360 Xenon implements</h1>
+<p>Counted from the source code and test results at <code id="commit"></code>. This does not say which games run: most games use a small part of the kernel and system functions.</p>
+<div class="legend" id="legend"></div>
+<div class="areas" id="areas"></div>
+<h2 id="groups-title">Groups</h2>
+<div class="scroll"><table><thead><tr><th>Group</th><th>Progress</th><th class="n">Working</th><th class="n">Partial or stub</th><th class="n">Missing</th></tr></thead><tbody id="groups"></tbody></table></div>
+<h2>Operations</h2>
+<div class="filters">
+<input id="search" type="search" placeholder="Search by name, group or source file" aria-label="Search operations">
+<select id="state" aria-label="State"><option value="">Every state</option></select>
+</div>
+<p id="count" role="status" style="margin: 0 0 10px"></p>
+<div class="scroll"><table><thead><tr><th>Operation</th><th>State</th><th>What was found</th></tr></thead><tbody id="rows"></tbody></table></div>
+<button id="more" type="button">Show more</button>
+</main>
+<div id="tip" hidden></div>
+<script>
+const data = /*DATA*/null;
+const [AREA, GROUP, NAME, STATE, SOURCE, FOUND, TESTS, NOTE] = [0, 1, 2, 3, 4, 5, 6, 7];
+const $ = id => document.getElementById(id);
+const PAGE = 100;
+let area = null, shown = PAGE;
+
+// Text always goes in as text, never as markup.
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === "class") node.className = value; else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else node.setAttribute(name, value);
+  }
+  node.append(...children);
+  return node;
+}
+const swatch = color => { const key = el("span", {class: "key"}); key.style.background = color; return key; };
+const count = rows => data.states.map((_, state) => rows.filter(row => row[STATE] === state).length);
+const working = counts => counts.reduce((sum, n, state) => sum + (data.states[state].works ? n : 0), 0);
+const limited = counts => counts[3] + counts[4];
+
+function bar(counts) {
+  const total = counts.reduce((a, b) => a + b, 0), node = el("div", {class: "bar"});
+  data.states.forEach((state, i) => {
+    if (!counts[i] || state.id === "missing") return;
+    const part = el("i", {"data-tip": `${state.label}: ${counts[i]} of ${total}`});
+    part.style.background = state.color;
+    // The last part of a full bar needs no gap after it.
+    const gap = counts.slice(i + 1).some(Boolean) ? 2 : 0;
+    part.style.width = `calc(${counts[i] / total * 100}% - ${gap}px)`;
+    node.append(part);
+  });
+  const missing = counts[counts.length - 1];
+  if (missing) node.dataset.tip = `Missing: ${missing} of ${total}`;
+  return node;
+}
+
+function drawAreas() {
+  $("areas").replaceChildren(...data.areas.map((info, i) => {
+    const counts = count(data.rows.filter(row => row[AREA] === i)), total = counts.reduce((a, b) => a + b, 0);
+    return el("button", {type: "button", class: "area", "aria-pressed": area === i,
+      onclick: () => { area = area === i ? null : i; shown = PAGE; draw(); $("areas").children[i].focus(); }},
+      el("header", {}, el("b", {}, info.title), el("span", {}, `${working(counts)} of ${total} working (${(working(counts) / total * 100).toFixed(1)}%)`)),
+      bar(counts),
+      el("small", {}, data.states.map((s, n) => `${counts[n]} ${s.label.toLowerCase()}`).join("  ·  ")),
+      el("small", {}, `Counts ${info.scope}.`));
+  }));
+}
+
+function drawGroups() {
+  const groups = new Map();
+  for (const row of data.rows) {
+    if (area !== null && row[AREA] !== area) continue;
+    const key = `${row[AREA]}|${row[GROUP]}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  $("groups-title").textContent = area === null ? "Groups" : `Groups in ${data.areas[area].title}`;
+  $("groups").replaceChildren(...[...groups.values()].sort((a, b) => b.length - a.length).map(rows => {
+    const counts = count(rows);
+    return el("tr", {}, el("td", {}, rows[0][GROUP], area === null ? el("div", {}, el("code", {}, data.areas[rows[0][AREA]].title)) : ""),
+      el("td", {}, bar(counts)), el("td", {class: "n"}, `${working(counts)} of ${rows.length}`),
+      el("td", {class: "n"}, String(limited(counts))), el("td", {class: "n"}, String(counts[5])));
+  }));
+}
+
+function drawRows() {
+  const query = $("search").value.trim().toLowerCase(), state = $("state").value;
+  const rows = data.rows.filter(row => (area === null || row[AREA] === area) && (state === "" || row[STATE] === +state) &&
+    (!query || [row[NAME], row[GROUP], row[SOURCE]].some(text => text.toLowerCase().includes(query))));
+  $("count").textContent = rows.length ? `${rows.length} of ${data.rows.length} operations` : "No operation matches. Try a shorter search or another state.";
+  $("rows").replaceChildren(...rows.slice(0, shown).map(row => {
+    const about = data.states[row[STATE]];
+    const found = el("td", {}, row[NOTE] || row[FOUND]);
+    if (row[SOURCE]) found.append(el("div", {}, el("code", {}, row[SOURCE])));
+    if (row[TESTS].length) found.append(el("div", {}, el("code", {}, `named by ${row[TESTS].slice(0, 4).join(", ")}${row[TESTS].length > 4 ? ` and ${row[TESTS].length - 4} more` : ""}`)));
+    return el("tr", {}, el("td", {}, row[NAME], el("div", {}, el("code", {}, `${data.areas[row[AREA]].title} / ${row[GROUP]}`))),
+      el("td", {class: "state"}, swatch(about.color), about.label), found);
+  }));
+  $("more").hidden = rows.length <= shown;
+}
+
+function draw() { drawAreas(); drawGroups(); drawRows(); }
+
+$("commit").textContent = data.commit.slice(0, 12) || "an unknown revision";
+$("legend").append(...data.states.map(state => el("span", {}, swatch(state.color), `${state.label}: ${state.meaning}`)));
+$("state").append(...data.states.map((state, i) => el("option", {value: i}, state.label)));
+for (const id of ["search", "state"]) $(id).addEventListener("input", () => { shown = PAGE; drawRows(); });
+$("more").addEventListener("click", () => { shown += PAGE; drawRows(); });
+document.addEventListener("pointermove", event => {
+  const mark = event.target.closest?.("[data-tip]"), tip = $("tip");
+  tip.hidden = !mark;
+  if (!mark) return;
+  tip.textContent = mark.dataset.tip;
+  tip.style.left = `${Math.min(event.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`;
+  tip.style.top = `${Math.min(event.clientY + 16, innerHeight - tip.offsetHeight - 8)}px`;
+});
+draw();
+</script>
+</body>
+</html>
