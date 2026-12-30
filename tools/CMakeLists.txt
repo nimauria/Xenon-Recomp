@@ -101,3 +101,9 @@ if(TARGET xenon_graphics_dxc AND (TARGET xenon_graphics_d3d12 OR TARGET xenon_gr
   xenon_stage_runtime_dependencies(gpu-replay)
   xenon_enable_warnings(gpu-replay)
 endif()
+
+# Packaged games. miniz comes with the launcher, which a generated game
+# project's copy of this tree does not have.
+if(PROJECT_IS_TOP_LEVEL AND EXISTS "${XENON_SOURCE_DIR}/launcher-next/native/third_party/miniz/miniz.h")
+  add_subdirectory(xenon_package)
+endif()

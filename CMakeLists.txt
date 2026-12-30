@@ -66,4 +66,10 @@ if(XENON_BUILD_INSTALLER)
   message(FATAL_ERROR "The legacy installer is retired. Package the standalone launcher with npm run desktop:package in launcher-next.")
 endif()
 
+# Every license text a packaged game has to include (tools/xenon_package),
+# known once every dependency above has been resolved.
+if(TARGET xenon-package)
+  xenon_stage_package_licenses("${PROJECT_BINARY_DIR}/package-licenses")
+endif()
+
 xenon_embed_windows_manifest()
