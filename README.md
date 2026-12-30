@@ -116,13 +116,12 @@ The export lists are pinned research tables from the Xenia project (`tools/cover
 
 ## Test results used
 
-- linux: [run at `07a268839efa`](https://github.com/nimauria/Xenon-Recomp/actions/runs/51454476968)
-- windows: [run at `07a268839efa`](https://github.com/nimauria/Xenon-Recomp/actions/runs/51454476891)
+- linux: [run at `b98b09d1db51`](https://github.com/nimauria/Xenon-Recomp/actions/runs/52809927208)
+- windows: [run at `b98b09d1db51`](https://github.com/nimauria/Xenon-Recomp/actions/runs/52809927205)
 
 ## Problems
 
-- **warning**: linux test results are from 07a268839efa, not b98b09d1db51
-- **warning**: windows test results are from 07a268839efa, not b98b09d1db51
+None.
 
 ## Known limitations (51)
 

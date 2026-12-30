@@ -53,29 +53,16 @@
   },
   "ci": {
     "linux": {
-      "commit": "07a268839efad10ac77e756f5faefd4563cd2e7a",
-      "url": "https://github.com/nimauria/Xenon-Recomp/actions/runs/51454476968"
+      "commit": "b98b09d1db511f5a389716e7b129b3ca03d64464",
+      "url": "https://github.com/nimauria/Xenon-Recomp/actions/runs/52809927208"
     },
     "windows": {
-      "commit": "07a268839efad10ac77e756f5faefd4563cd2e7a",
-      "url": "https://github.com/nimauria/Xenon-Recomp/actions/runs/51454476891"
+      "commit": "b98b09d1db511f5a389716e7b129b3ca03d64464",
+      "url": "https://github.com/nimauria/Xenon-Recomp/actions/runs/52809927205"
     }
   },
   "commit": "b98b09d1db511f5a389716e7b129b3ca03d64464",
-  "problems": [
-    {
-      "detail": "linux test results are from 07a268839efa, not b98b09d1db51",
-      "id": null,
-      "kind": "ci_stale",
-      "severity": "warning"
-    },
-    {
-      "detail": "windows test results are from 07a268839efa, not b98b09d1db51",
-      "id": null,
-      "kind": "ci_stale",
-      "severity": "warning"
-    }
-  ],
+  "problems": [],
   "schema": 2,
   "test_results": {
     "xenon_activity_trace_tests": {
