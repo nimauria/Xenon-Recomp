@@ -128,10 +128,10 @@ struct DiscoveredFunction {
   // association is recoverable from the parent's own `ranges` instead. See
   // docs/recomp/ANALYSIS_HINT_SCHEMA_V2.md's "known limitations" section.
   std::optional<std::uint32_t> chunk_parent;
-  // Set when a NativeReplacement hint (Part 1.10) matched this address and
-  // Xenon has a real implementation for it (native_replacements.hpp) -
-  // generate_project() emits a call to that implementation instead of
-  // compiling guest bytes at this address.
+  // Set when a NativeReplacement hint matched this address and Xenon has a real
+  // implementation for it (native_replacements.hpp) - generate_project() emits
+  // a call to that implementation instead of compiling guest bytes at this
+  // address.
   std::optional<analysis::NativeReplacementKind> native_replacement;
   // Set when this candidate's start address is an XEX-native import record's
   // callable guest_thunk (xbox::XexImport::callable()) - the address is

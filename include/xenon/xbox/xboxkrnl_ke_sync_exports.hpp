@@ -1,12 +1,11 @@
 #pragma once
 
-// Ke* (kernel-mode) synchronization exports (AC6 Runtime Readiness pass).
-// Unlike the Nt* family (xboxkrnl_sync_exports.hpp, handle-based), these
-// operate on a raw X_DISPATCH_HEADER-based kernel object embedded directly
-// in guest memory, addressed by guest pointer - see
-// xex_dispatcher_header.hpp for the verified structure layout and
-// resolution mechanism, and docs/kernel/THREADING_V2.md for why Mutant
-// (type 2) is intentionally not supported here.
+// Ke* (kernel-mode) synchronization exports. Unlike the Nt* family
+// (xboxkrnl_sync_exports.hpp, handle-based), these operate on a raw
+// X_DISPATCH_HEADER-based kernel object embedded directly in guest memory,
+// addressed by guest pointer - see xex_dispatcher_header.hpp for the verified
+// structure layout and resolution mechanism, and docs/kernel/THREADING_V2.md
+// for why Mutant (type 2) is intentionally not supported here.
 //
 // Ordinals verified against the xenia-project/xenia xboxkrnl export table
 // (xboxkrnl_table.inc): KeInitializeEvent 0x70, KeInitializeSemaphore 0x74,

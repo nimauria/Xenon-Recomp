@@ -10,23 +10,21 @@
 
 namespace xenon::recomp::detail {
 
-// Part 2/3/9 (generated-code deduplication / shard ownership fix):
-// pre-emission validation. The hard invariant this whole pass exists to
-// enforce is ONE guest address -> ONE canonical function -> ONE emitted C++
-// definition. `codegen_items` is already guaranteed address-unique by this
-// point (report.functions was deduplicated by guest_start in
-// load_and_analyze() - see deduplicate_functions_by_address() - well before
-// generate_project() ever runs), so the address-collision branch below is a
-// second, independent check of the same invariant right before it actually
-// matters (belt-and-suspenders, per Part 9's "do not silently discard
-// conflicting function definitions"). The symbol-collision branch catches
-// the one class of conflict address-uniqueness alone can't: two DIFFERENT
-// addresses whose generated names collide (a hint-file authoring bug, since
-// Xenon derives every other name deterministically from its own address).
-// Per Part 13, a genuine name collision must fail codegen loudly - never be
-// silently renamed, suppressed, or worked around - so a real conflict here
-// is reported and generate_project() returns false before any C++ is
-// written for this run.
+// Pre-emission validation. The hard invariant this whole pass exists to enforce
+// is ONE guest address -> ONE canonical function -> ONE emitted C++ definition.
+// `codegen_items` is already guaranteed address-unique by this point
+// (report.functions was deduplicated by guest_start in load_and_analyze() - see
+// deduplicate_functions_by_address() - well before generate_project() ever
+// runs), so the address-collision branch below is a second, independent check
+// of the same invariant right before it actually matters (belt-and-suspenders,
+// per the rule "do not silently discard conflicting function definitions"). The
+// symbol-collision branch catches the one class of conflict address-uniqueness
+// alone can't: two DIFFERENT addresses whose generated names collide (a
+// hint-file authoring bug, since Xenon derives every other name
+// deterministically from its own address). A genuine name
+// collision must fail codegen loudly - never be silently renamed, suppressed,
+// or worked around - so a real conflict here is reported and generate_project()
+// returns false before any C++ is written for this run.
 bool validate_codegen_uniqueness(const std::vector<const DiscoveredFunction*>& codegen_items,
                                  const AnalysisReport& report, AnalysisDiagnostics& diagnostics,
                                  std::string& error) {

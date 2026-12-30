@@ -249,11 +249,11 @@ void diagnose_function_ownership(AnalysisReport& report, const ExecutableRangeIn
 }
 
 void deduplicate_unresolved(AnalysisReport& report) {
-  // Part 4 (over-discovery fix): deduplicate final unresolved diagnostics by
-  // (kind, address, target, detail) identity. The same physical site can
-  // legitimately surface more than once while it is being produced above -
-  // e.g. the exact same unresolved branch target referenced by several
-  // different branch instructions within one function's `branch_references`
+  // Deduplicate final unresolved diagnostics by (kind, address, target, detail)
+  // identity. The same physical site can legitimately surface more than once
+  // while it is being produced above - e.g. the exact same unresolved branch
+  // target referenced by several different branch instructions within one
+  // function's `branch_references`
   // - but that is repeated emission of the SAME finding, not multiple
   // distinct findings, and must not inflate the top-level counters computed
   // below. A sort+unique on the full identity tuple (rather than an

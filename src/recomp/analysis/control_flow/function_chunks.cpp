@@ -17,8 +17,8 @@ void ingest_function_chunks(CandidateScan& scan) {
   auto& direct_call_targets = scan.direct_call_targets;
   auto& chunk_words = scan.chunk_words;
   auto& child_ranges = scan.child_ranges;
-  // Read every discontinuous FunctionChunk owned by this parent (Part 14)
-  // and make it part of the same compiler input.
+  // Read every discontinuous FunctionChunk owned by this parent and make it
+  // part of the same compiler input.
   if (ctx.hint_set_v2) {
     const auto owned_count = static_cast<std::size_t>(
         std::count_if(ctx.hint_set_v2->chunks.begin(), ctx.hint_set_v2->chunks.end(),
@@ -27,20 +27,19 @@ void ingest_function_chunks(CandidateScan& scan) {
     child_ranges.reserve(owned_count);
     for (const auto& chunk : ctx.hint_set_v2->chunks) {
       if (chunk.parent_function != start) continue;
-      // Part 6/7 (generated-code deduplication / shard ownership fix): a
-      // chunk address that ALSO has its own independent top-level
-      // FunctionHint (canonicalize_candidate() deliberately lets that hint
-      // win over the chunk redirect - see has_independent_function_hint()'s
-      // doc comment) must never ALSO be stitched into this parent's
-      // compiled body. Without this guard the exact same guest bytes get
-      // compiled twice under two different canonical identities - this
-      // parent's name, and the independent function's own name - a real
-      // violation of the one-address/one-canonical-function invariant, even
-      // though the two resulting C++ symbols differ (so it never showed up
-      // as a duplicate-body compile error the way the codegen cache-key
-      // collision below did). Excluded, not merged: explicit hint data
-      // marking an address independent is authoritative over an unrelated
-      // chunk declaration that happens to also claim it.
+      // A chunk address that ALSO has its own independent top-level
+      // FunctionHint (canonicalize_candidate() deliberately lets that hint win
+      // over the chunk redirect - see has_independent_function_hint()'s doc
+      // comment) must never ALSO be stitched into this parent's compiled body.
+      // Without this guard the exact same guest bytes get compiled twice under
+      // two different canonical identities - this parent's name, and the
+      // independent function's own name - a real violation of the
+      // one-address/one-canonical-function invariant, even though the two
+      // resulting C++ symbols differ (so it never showed up as a duplicate-body
+      // compile error the way the codegen cache-key collision below did).
+      // Excluded, not merged: explicit hint data marking an address independent
+      // is authoritative over an unrelated chunk declaration that happens to
+      // also claim it.
       if (has_independent_function_hint(ctx.hint_set_v2, chunk.start)) {
         result.warnings.push_back(
             "FunctionChunk at 0x" + hex_string(chunk.start) + " declares parent 0x" + hex_string(start) +

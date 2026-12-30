@@ -9,12 +9,11 @@
 
 namespace xenon::recomp {
 
-// Sorted, indexed description of a XexImage's executable ranges (Part 7 of
-// the Recomp Analysis V2 pass) - replaces repeated linear scans over
-// `image.sections` (xbox::XexImage::sections is a flat, unsorted vector) in
-// every hot per-candidate/per-address check the analyzer performs. Built
-// once per analysis run from the immutable image, then queried read-only
-// (safe to share across analysis worker threads).
+// Sorted, indexed description of a XexImage's executable ranges - replaces
+// repeated linear scans over `image.sections` (xbox::XexImage::sections is a
+// flat, unsorted vector) in every hot per-candidate/per-address check the
+// analyzer performs. Built once per analysis run from the immutable image, then
+// queried read-only (safe to share across analysis worker threads).
 class ExecutableRangeIndex {
  public:
   explicit ExecutableRangeIndex(const xbox::XexImage& image);
@@ -50,7 +49,7 @@ enum class DiscoverySource : std::uint8_t {
   ModuleHint,
   // Recomp Analysis V3 (discovery-quality pass) additions - see
   // docs/recomp/RECOMP_ANALYSIS_V3.md for the full provenance/confidence model.
-  TlsCallback,         // XEX TLS directory callback address (Part 2) - a real,
+  TlsCallback,         // XEX TLS directory callback address - a real,
                        // generic loader-exposed entry point, not title-specific.
   ResolvedIndirect,    // legacy/coarse indirect-target provenance retained for
                        // report compatibility. New analysis records the more
@@ -67,8 +66,7 @@ enum class DiscoverySource : std::uint8_t {
                           // semantic function.
   ValidatedTailCall,   // a non-linked branch whose target's control-flow
                        // shape corroborates it being a genuine tail call to a
-                       // separate function rather than an internal jump
-                       // (Part 4/10).
+                       // separate function rather than an internal jump.
   PrologueHeuristic,   // recognized compiler prologue/epilogue pattern (Part
                        // 4) - supporting evidence only; Xenon never creates a
                        // function candidate from this alone.
@@ -90,14 +88,14 @@ enum class DiscoverySource : std::uint8_t {
                        // PointerTable; absorbed if CFG proves the address internal.
 };
 
-// Part 11: confidence is derived from evidence (DiscoverySource), not an
-// arbitrary single-source magic number. Returns the strongest single piece
-// of evidence's base confidence, plus a small corroboration bonus when two
-// or more independent sources agree on the same candidate (capped at 100).
-// Ordering here matches the tiers real Xbox 360 static analysis evidence
-// actually has: entry point/explicit module hint/verified unwind metadata
-// are as strong as generic evidence gets; a bare heuristic pattern with no
-// other corroboration is the weakest signal this scheme ever trusts.
+// Confidence is derived from evidence (DiscoverySource), not an arbitrary
+// single-source magic number. Returns the strongest single piece of evidence's
+// base confidence, plus a small corroboration bonus when two or more
+// independent sources agree on the same candidate (capped at 100). Ordering
+// here matches the tiers real Xbox 360 static analysis evidence actually has:
+// entry point/explicit module hint/verified unwind metadata are as strong as
+// generic evidence gets; a bare heuristic pattern with no other corroboration
+// is the weakest signal this scheme ever trusts.
 [[nodiscard]] std::uint32_t discovery_source_base_confidence(DiscoverySource source) noexcept;
 [[nodiscard]] std::uint32_t confidence_for_sources(const std::vector<DiscoverySource>& sources) noexcept;
 [[nodiscard]] const char* discovery_source_name(DiscoverySource source) noexcept;

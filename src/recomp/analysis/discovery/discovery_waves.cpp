@@ -11,8 +11,7 @@ void DiscoveryWaveEngine::process_frontier() {
   auto& discovered_evidence = discovered_evidence_;
   const auto& progress = progress_;
   while (!frontier.empty()) {
-    // Phase D (repeated per wave): canonicalize (chunk-owner redirect, Part
-    // 14) and validate every newly discovered candidate, then dedupe against
+    // Canonicalize (chunk-owner redirect) and validate every newly discovered candidate, then dedupe against
     // everything ever claimed in a previous wave - deterministically
     // address-sorted (std::set) so a wave's processing order, and therefore
     // every unresolved/warning entry it produces, never depends on
@@ -48,8 +47,8 @@ void DiscoveryWaveEngine::process_frontier() {
     const auto run_one = [&](std::size_t i) { results[i] = analyze_function_candidate(wave[i], ctx); };
     pool.parallel_for(wave.size(), run_one);
 
-    // Phase G (Part 2): deterministic merge - strictly in `wave`'s
-    // address-sorted order, identical for jobs=1 and jobs=N.
+    // Deterministic merge - strictly in `wave`'s address-sorted order,
+    // identical for jobs=1 and jobs=N.
     for (auto& result : results) {
       ++functions_analyzed;
       instruction_pattern_match_count += result.instruction_pattern_matches;

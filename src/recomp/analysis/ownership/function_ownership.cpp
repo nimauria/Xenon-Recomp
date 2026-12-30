@@ -22,23 +22,22 @@ namespace xenon::recomp::detail {
                      [address](const auto& block) { return block.guest_address == address; });
 }
 
-// Part 2 (generated-code deduplication / shard ownership fix): enforces "ONE
-// guest callable function address -> ONE canonical DiscoveredFunction
-// record" directly on `functions`, as a safety net against any discovery
-// path that manages to produce two entries sharing a guest_start. The wave
-// engine's `claimed` set (see load_and_analyze()'s wave loop) already
+// Enforces "ONE guest callable function address -> ONE canonical
+// DiscoveredFunction record" directly on `functions`, as a safety net against
+// any discovery path that manages to produce two entries sharing a guest_start.
+// The wave engine's `claimed` set (see load_and_analyze()'s wave loop) already
 // prevents this for every address-claiming path, and the FunctionChunk/
-// independent-FunctionHint mutual-exclusion fix above closes the one path
-// that could produce the same bytes under two canonical identities without
-// literally duplicating a guest_start - so this should never actually merge
-// anything in production. It exists anyway because Part 9's contract is "do
-// not silently discard conflicting function definitions" for ANY future
-// regression in this area, not just the ones already understood, and because
-// downstream passes (registry/codegen emission) must never have to
-// separately re-derive this invariant to stay correct. Requires `functions`
-// to already be sorted by guest_start. Duplicate entries are merged, not
-// dropped: provenance (`sources`) is unioned onto the kept record, and a
-// compiled record is always preferred over an uncompiled one.
+// independent-FunctionHint mutual-exclusion fix above closes the one path that
+// could produce the same bytes under two canonical identities without literally
+// duplicating a guest_start - so this should never actually merge anything in
+// production. It exists anyway because the contract is "do not silently discard
+// conflicting function definitions" for ANY future regression in this area, not
+// just the ones already understood, and because downstream passes
+// (registry/codegen emission) must never have to separately re-derive this
+// invariant to stay correct. Requires `functions` to already be sorted by
+// guest_start. Duplicate entries are merged, not dropped: provenance
+// (`sources`) is unioned onto the kept record, and a compiled record is always
+// preferred over an uncompiled one.
 std::size_t deduplicate_functions_by_address(std::vector<DiscoveredFunction>& functions,
                                              std::vector<std::string>& warnings) {
   std::size_t merged = 0;

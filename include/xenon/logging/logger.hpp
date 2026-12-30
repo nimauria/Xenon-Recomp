@@ -1,8 +1,6 @@
 #pragma once
 
-// Minimal leveled, category-tagged diagnostic logger (Phase 0 of the AC6
-// Runtime Readiness / Platform Fidelity pass). Every later diagnostic
-// addition in that pass (import capability audit, fallback accounting, GPU
+// Minimal leveled, category-tagged diagnostic logger. Every diagnostic (import capability audit, fallback accounting, GPU
 // telemetry, boot checkpoints, kernel-object liveness, ...) routes its
 // human-readable log lines through this instead of raw std::cout, so log
 // verbosity is controlled in one place and message construction can be
@@ -34,11 +32,9 @@ enum class Level : std::uint8_t {
 // Below the configured minimum level, logging costs one relaxed atomic load
 // plus a comparison - no allocation, no formatting. Callers that build
 // expensive messages should use log_if_enabled() (message built by a lambda,
-// only invoked when the level actually passes) rather than log(), so a
-// disabled Trace/Debug call is genuinely free in a release build. Default
-// minimum is Warning: routine diagnostics stay silent unless a caller opts
-// in, matching this pass's "diagnostics must be cheap in release" constraint
-// (spec Part 19).
+// only invoked when the level actually passes) rather than log(), so a disabled
+// Trace/Debug call is genuinely free in a release build. Default minimum is
+// Warning: routine diagnostics stay silent unless a caller opts in.
 class Logger {
  public:
   static Logger& instance();

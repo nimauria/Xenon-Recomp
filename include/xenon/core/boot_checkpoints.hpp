@@ -1,13 +1,12 @@
 #pragma once
 
-// Boot phase checkpoints (Part 15 of the AC6 Runtime Readiness / Platform
-// Fidelity pass). A structured, ordered record of platform-level,
-// game-agnostic milestones a session passes through while loading and
-// running a title, so a stalled/crashed run makes it obvious where progress
-// actually stopped - without hardcoding any game-state address or title-
-// specific signal. Every checkpoint here is something Xenon itself can
-// observe generically (a XEX finished loading, a guest thread was created,
-// ...), never something only a specific game's own code would signal.
+// Boot phase checkpoints. A structured, ordered record of platform-level,
+// game-agnostic milestones a session passes through while loading and running a
+// title, so a stalled/crashed run makes it obvious where progress actually
+// stopped - without hardcoding any game-state address or title- specific
+// signal. Every checkpoint here is something Xenon itself can observe
+// generically (a XEX finished loading, a guest thread was created, ...), never
+// something only a specific game's own code would signal.
 //
 // Deliberately excludes title-visible milestones like "reached the title
 // screen" or "mission load complete" - the pass's own instructions are

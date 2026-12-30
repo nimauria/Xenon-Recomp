@@ -104,16 +104,16 @@ void collect_seeds(const DriverOptions& effective, AnalysisReport& report,
       erase_seed(address);
   for (const auto& metadata : report.image.function_metadata)
     if (metadata.valid) add_seed(metadata.begin, DiscoverySource::UnwindMetadata);
-  // Part 2 (Recomp Analysis V3): a XEX TLS directory callback is a real,
-  // generic loader-exposed callable address - the loader itself invokes it
-  // on thread attach/detach, exactly as reachable as the entry point, just
-  // never reached via any direct call/branch a decode-time scan would ever
-  // find. No title ever needs a hint to tell Xenon this address is code.
+  // A XEX TLS directory callback is a real, generic loader-exposed callable
+  // address - the loader itself invokes it on thread attach/detach, exactly as
+  // reachable as the entry point, just never reached via any direct call/branch
+  // a decode-time scan would ever find. No title ever needs a hint to tell
+  // Xenon this address is code.
   if (report.image.tls && report.image.tls->callback_address != 0)
     add_seed(report.image.tls->callback_address, DiscoverySource::TlsCallback);
 
-  // Schema V2 seeding (Part 1.11: the driver actually uses this metadata
-  // during function discovery, not merely parses/stores it).
+  // Schema V2 seeding (the driver actually uses this metadata during function
+  // discovery, not merely parses/stores it).
   if (hint_set_v2) {
     for (const auto& function_hint : hint_set_v2->functions) {
       add_seed(function_hint.address, DiscoverySource::ModuleHint);
@@ -134,13 +134,13 @@ void collect_seeds(const DriverOptions& effective, AnalysisReport& report,
     for (const auto& table : hint_set_v2->switches)
       for (const auto target : resolve_switch_targets(table, range_index, report.warnings))
         add_seed(target, DiscoverySource::ControlFlowHint);
-    // Native replacement addresses are real, dispatchable entry points too
-    // (Part 1.10/1.11) - seeded so a `bl` to one is discoverable even when
-    // the hint set never separately lists it as a FunctionHint.
+    // Native replacement addresses are real, dispatchable entry points too -
+    // seeded so a `bl` to one is discoverable even when the hint set never
+    // separately lists it as a FunctionHint.
     for (const auto& replacement : hint_set_v2->native_replacements)
       add_seed(replacement.guest_address, DiscoverySource::ModuleHint);
-    // Data/ignored/invalid-instruction regions (Part 1.8) must never seed a
-    // function, regardless of source. CodeOverride regions remain eligible.
+    // Data/ignored/invalid-instruction regions must never seed a function,
+    // regardless of source. CodeOverride regions remain eligible.
     for (const auto& region : hint_set_v2->regions) {
       if (region.kind == analysis::RegionKind::CodeOverride) continue;
       erase_seed_range(region.start, region.end);

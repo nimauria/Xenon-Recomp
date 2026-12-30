@@ -35,19 +35,14 @@ namespace xenon::core {
 // Field layout of the guest-visible KPCR block. Xenon only ever writes/reads
 // the subset of the real 0x2D8-byte structure that TLS setup and stack-limit
 // queries need; the rest is zero-filled reserved space, matching what a real
-// Xbox 360 kernel would leave for fields this pass does not model.
+// Xbox 360 kernel would leave for fields nothing models.
 //
 // `current_thread` (offset 0x100, the KPCR's X_KPRCB.current_thread field -
-// see GuestKthreadLayout below) used to be one of those left-zero fields, on
-// the assumption that nothing reads a guest-visible KTHREAD back through
-// guest memory. That assumption is false: real AC6 compiled code contains a
-// tiny, extremely hot accessor - `lwz r11, 0x100(r13); lwz r3, 0x14C(r11)` -
+// see GuestKthreadLayout below) is not one of those zero fields: compiled
+// AC6 code contains a tiny, extremely hot accessor - `lwz r11, 0x100(r13); lwz r3, 0x14C(r11)` -
 // that dereferences this exact pointer to read the current thread's
-// thread_id (KTHREAD offset 0x14C in xenia-project/xenia's X_KTHREAD, our
-// research reference per CLAUDE.md - independently reimplemented here, not
-// copied). With current_thread left null, that load faults at guest address
-// 0x14C and kills the session before any guest code past early thread setup
-// can run. GuestKthreadLayout/kthread_address below close that gap.
+// thread_id (KTHREAD offset 0x14C, as in xenia-project/xenia's X_KTHREAD). With current_thread null, that load faults at guest address 0x14C before
+// any guest code past early thread setup can run.
 struct GuestKpcrLayout {
   static constexpr std::uint32_t kSize = 0x2D8;
   static constexpr std::uint32_t kTlsPtrOffset = 0x000;

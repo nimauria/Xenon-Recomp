@@ -1,11 +1,10 @@
 #pragma once
 
-// Production ModuleHintProviderV2 (Part 2 of the Gracemeria readiness pass):
-// reads real, installed game-module package data from disk and supplies the
-// Analysis Hint Schema V2 hint set for the effective executable revision the
-// Recomp Driver is actually analyzing.
+// Production ModuleHintProviderV2: reads real, installed game-module package
+// data from disk and supplies the Analysis Hint Schema V2 hint set for the
+// effective executable revision the Recomp Driver is actually analyzing.
 //
-// Module package layout on disk (Part 2.1):
+// Module package layout on disk:
 //
 //   <module_root>/
 //     manifest.json                        - {"moduleName": "...",
@@ -17,25 +16,23 @@
 //     revisions/<effective_image_hash_hex>/hooks/*.cpp    - the C++ routines its
 //                                             instruction hooks name (optional)
 //
-// "compatibilityVersion" (Part 16 of the automatic game preparation pass) is
-// an explicit, author-controlled identity distinct from the module's
-// cosmetic display version: a module author bumps it only when a change
-// could invalidate an already-prepared native module in a way analysis.json's
-// own content hash would not necessarily catch (native hook implementation
-// changes, guest patch semantics, anything living in the module's own native
-// code rather than in analysis.json data). A metadata-only update (cover art,
-// README, a display-version bump with no compatibility-affecting change)
-// leaves this field untouched, so the automatic preparation pipeline's
-// artifact cache (xenon/recomp/artifact_cache.hpp) correctly does not rebuild
-// for it. Defaults to "1" when absent, so a module that never needs this
-// distinction can omit the field entirely.
+// "compatibilityVersion" is an explicit, author-controlled identity distinct
+// from the module's cosmetic display version: a module author bumps it only
+// when a change could invalidate an already-prepared native module in a way
+// analysis.json's own content hash would not necessarily catch (native hook
+// implementation changes, guest patch semantics, anything living in the
+// module's own native code rather than in analysis.json data). A metadata-only
+// update (cover art, README, a display-version bump with no
+// compatibility-affecting change) leaves this field untouched, so the automatic
+// preparation pipeline's artifact cache (xenon/recomp/artifact_cache.hpp)
+// correctly does not rebuild for it. Defaults to "1" when absent, so a module
+// that never needs this distinction can omit the field entirely.
 //
 // <effective_image_hash_hex> is the same lowercase hex form
-// xbox::format_effective_image_hash() produces, so selecting the right
-// revision is an exact directory-name match against the currently loaded
-// executable's identity - never a "closest looking" fallback (Part 2.5).
-// A module with no data for the running revision is a clear, reported
-// failure, not a silent one.
+// xbox::format_effective_image_hash() produces, so selecting the right revision
+// is an exact directory-name match against the currently loaded executable's
+// identity - never a "closest looking" fallback. A module with no data for the
+// running revision is a clear, reported failure, not a silent one.
 
 #include <filesystem>
 #include <string>

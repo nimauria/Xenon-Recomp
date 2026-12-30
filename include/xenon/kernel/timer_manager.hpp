@@ -1,13 +1,10 @@
 #pragma once
 
-// Real timer-dispatch thread (Phase 3 of the AC6 Runtime Readiness pass).
-// Previously, KernelTimer::set() only ever signaled a timer immediately
-// when due_time == 0; nothing anywhere fired a timer with a real future due
-// time, so any guest code that set a periodic or delayed kernel timer and
-// waited on it would hang forever. One TimerManager per KernelProcess (see
-// KernelProcess::timer_manager()) owns a single dedicated host thread that
-// sleeps until the earliest due time among everything scheduled here, fires
-// due timers (KernelTimer::fire()), and re-arms periodic ones automatically.
+// Fires kernel timers whose due time lies in the future; KernelTimer::set()
+// itself only signals one that is due at once. One TimerManager per KernelProcess
+// (see KernelProcess::timer_manager()) owns a single dedicated host thread that
+// sleeps until the earliest due time among everything scheduled here, fires due
+// timers (KernelTimer::fire()), and re-arms periodic ones automatically.
 
 #include <condition_variable>
 #include <memory>

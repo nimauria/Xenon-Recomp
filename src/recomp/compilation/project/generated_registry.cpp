@@ -63,11 +63,10 @@ bool write_registry_header(const std::filesystem::path& generation_stage) {
   registry_header << "#pragma once\n#include <cstdint>\n#include \"xenon/cpu/runtime.hpp\"\nnamespace xenon::recomp {\n"
                      "void bind_compiled_registry(xenon::cpu::ExecutionContext&) noexcept;\n"
                      "xenon::cpu::NativeCompiledEntry lookup_compiled(void*, xenon::cpu::ExecutionContext&, xenon::cpu::GuestAddress, xenon::cpu::CompiledLookupKind);\n"
-                     // Part 1.9: setjmp/longjmp RuntimeHelper metadata, carried through to a
-                     // real generated symbol a runtime/codegen consumer can read - see
-                     // metadata.cpp for the values and docs/recomp/ANALYSIS_HINT_SCHEMA_V2.md for
-                     // what actually trapping/restoring at these addresses still requires
-                     // (a CPU V2 change out of scope for this pass).
+                     // Setjmp/longjmp RuntimeHelper metadata, carried through to a real generated
+                     // symbol a runtime/codegen consumer can read - see metadata.cpp for the
+                     // values and docs/recomp/ANALYSIS_HINT_SCHEMA_V2.md for what actually
+                     // trapping/restoring at these addresses still requires.
                      "extern const bool kHasSetJmpAddress;\n"
                      "extern const std::uint32_t kSetJmpAddress;\n"
                      "extern const bool kHasLongJmpAddress;\n"
@@ -90,22 +89,19 @@ bool write_registry_source(const std::filesystem::path& generation_stage, const 
     registry_text << "#include \"xenon/recomp/runtime_helpers.hpp\"\n";
   }
   if (has_native_replacements) {
-    // A NativeReplacement hint (Part 1.10) means Xenon owns the
-    // implementation at this address - the lookup_compiled() switch below
-    // calls straight into xenon_recomp's own native_replacements.cpp
-    // instead of a generated shard function.
+    // A NativeReplacement hint means Xenon owns the implementation at this
+    // address - the lookup_compiled() switch below calls straight into
+    // xenon_recomp's own native_replacements.cpp instead of a generated shard
+    // function.
     registry_text << "#include \"xenon/recomp/native_replacements.hpp\"\n";
   }
   // Function shards (functions/shard_*.cpp) define each compiled function at
   // global scope (see backend_cpp_aot.cpp's codegen - `using namespace
   // xenon::cpu;` then a bare `ExecutionResult <name>(...)`), so these
   // forward declarations must also be at global scope to name the same
-  // symbol. Declaring them inside `namespace xenon::recomp` here was a real,
-  // previously-undetected bug: a static-library-only build (xenon_game)
-  // never needs to actually resolve these references (archiving doesn't
-  // link), so the mismatched-namespace declarations silently built an
-  // *unrelated*, always-undefined xenon::recomp::<name> symbol that only a
-  // real caller linking a full executable/shared module would ever notice.
+  // symbol. Inside `namespace xenon::recomp` they would name unrelated,
+  // undefined symbols, which building the static library alone does not
+  // notice: archiving never resolves references.
   // Native-replacement entries are excluded from every loop below: they have
   // no generated shard function to declare/reference, only a
   // lookup_compiled() case pointing at Xenon's own implementation.

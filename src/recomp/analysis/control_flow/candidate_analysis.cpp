@@ -14,10 +14,9 @@ namespace {
 // `result` is final.
 bool try_short_circuit_candidate(GuestAddress start, const AnalysisContext& ctx,
                                  FunctionAnalysisResult& result) {
-  // Runtime-helper short-circuit (Part 1.5/1.9): these guest addresses are
-  // deliberately executed by Xenon's own generic runtime helper
-  // implementations - discovery must not also decode/compile the original
-  // guest helper body.
+  // Runtime-helper short-circuit: these guest addresses are deliberately
+  // executed by Xenon's own generic runtime helper implementations - discovery
+  // must not also decode/compile the original guest helper body.
   const auto helper_it =
       std::find_if(ctx.expanded_runtime_helpers.begin(), ctx.expanded_runtime_helpers.end(),
                    [start](const auto& helper) { return helper.address == start; });
@@ -26,7 +25,7 @@ bool try_short_circuit_candidate(GuestAddress start, const AnalysisContext& ctx,
     return true;
   }
 
-  // Native replacement short-circuit (Part 1.10/1.11).
+  // Native replacement short-circuit.
   if (ctx.hint_set_v2) {
     const auto replacement_it =
         std::find_if(ctx.hint_set_v2->native_replacements.begin(), ctx.hint_set_v2->native_replacements.end(),
@@ -113,13 +112,12 @@ bool establish_scan_bounds(CandidateScan& scan) {
   function.guest_start = start;
   function.name = ctx.known_names.contains(start) ? sanitize_cpp_name(ctx.known_names.at(start), start)
                                                    : cpp_name(start);
-  // Part 1 (Recomp Analysis V3): attach every piece of evidence that led
-  // here - an original seed's source, plus every DiscoverySource any
-  // discoverer(s) tagged this address with across earlier waves. A
-  // candidate reached only through decode-time discovery with no evidence
-  // recorded at all (should not normally happen - every discovery call site
-  // tags a source) falls back to DirectBranch, matching the previous
-  // algorithm's behavior for that edge case.
+  // Attach every piece of evidence that led here - an original seed's source,
+  // plus every DiscoverySource any discoverer(s) tagged this address with
+  // across earlier waves. A candidate reached only through decode-time
+  // discovery with no evidence recorded at all (should not normally happen -
+  // every discovery call site tags a source) falls back to DirectBranch,
+  // matching the previous algorithm's behavior for that edge case.
   if (ctx.seeds.contains(start)) add_source(function, ctx.seeds.at(start));
   if (const auto evidence = ctx.discovered_evidence.find(start); evidence != ctx.discovered_evidence.end())
     for (const auto source : evidence->second) add_source(function, source);
@@ -142,8 +140,8 @@ bool establish_scan_bounds(CandidateScan& scan) {
     for (const auto boundary : hint.function_boundaries)
       if (boundary > start && (!metadata_end || boundary < *metadata_end)) metadata_end = boundary;
   if (ctx.hint_set_v2) {
-    // This function's own explicit end/size (Part 1.4) takes precedence
-    // over anything inferred from other hints' addresses below.
+    // This function's own explicit end/size takes precedence over anything
+    // inferred from other hints' addresses below.
     for (const auto& function_hint : ctx.hint_set_v2->functions) {
       if (function_hint.address != start) continue;
       if (function_hint.end) {
@@ -227,11 +225,10 @@ void finalize_candidate(CandidateScan& scan) {
     } else {
       function.ir = compile_result.function;
       function.compiled = true;
-      // Part 11 (Recomp Analysis V3): confidence is evidence-based
-      // (confidence_for_sources()), not the single arbitrary
-      // internal-branch-boundary check this used to be alone. That signal
-      // is kept as a secondary modifier - a function whose own scan crossed
-      // an address that was ALSO independently discovered as a branch
+      // Confidence is evidence-based (confidence_for_sources()), not the single
+      // arbitrary internal-branch-boundary check this used to be alone. That
+      // signal is kept as a secondary modifier - a function whose own scan
+      // crossed an address that was ALSO independently discovered as a branch
       // target suggests possible boundary ambiguity worth a small penalty,
       // regardless of how strong the function's own provenance is.
       function.confidence = confidence_for_sources(function.sources);
@@ -262,12 +259,12 @@ void finalize_candidate(CandidateScan& scan) {
 }  // namespace
 
 // Analyzes exactly one already-canonicalized, already-claimed candidate
-// address: decode scan, FunctionChunk (Part 14) integration, and static
-// compilation. Reads only `ctx` (immutable/shared) and `start`; every output
-// is local to the returned result. Safe to call concurrently for different
-// `start` values from multiple threads (cpu::Decoder and
-// cpu::StaticFunctionCompiler are both stateless - see worker_pool.hpp's
-// design note and docs/recomp/RECOMP_ANALYSIS_V2.md's reentrancy audit).
+// address: decode scan, FunctionChunk integration, and static compilation.
+// Reads only `ctx` (immutable/shared) and `start`; every output is local to the
+// returned result. Safe to call concurrently for different `start` values from
+// multiple threads (cpu::Decoder and cpu::StaticFunctionCompiler are both
+// stateless - see worker_pool.hpp's design note and
+// docs/recomp/RECOMP_ANALYSIS_V2.md's reentrancy audit).
 //
 // This is a faithful extraction of the previous serial algorithm's per-
 // address loop body: the chunk-owner redirect and "already discovered"

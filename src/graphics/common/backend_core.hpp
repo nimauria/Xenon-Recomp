@@ -361,19 +361,19 @@ class BackendCore {
   // written to the "gpu" error log, rate-limited per reason.
   GpuFailureLog failure_log{};
   GpuResolveCensus resolve_census{};
-  // Part 7 of the AC6 Runtime Readiness pass - see GpuUnsupportedCounters's
-  // doc comment. Incremented at the point each category is actually
-  // detected, never inferred after the fact from error strings.
+  // See GpuUnsupportedCounters's doc comment. Incremented at the point each
+  // category is actually detected, never inferred after the fact from error
+  // strings.
   GpuUnsupportedCounters unsupported{};
   // Each distinct configuration behind the occurrence counters in
   // `unsupported` (sampler, fallback shader, blend, depth/stencil), with its
   // count: one run shows exactly what is missing.
   GpuUnsupportedCensus unsupported_census{};
-  // Part 9 - see GpuShaderCoverage's doc comment. Only the primary
-  // ir::ShaderLoad path counts as a "discovered" shader (decoded_shaders
-  // already keys on that); the float20-depth/writable-guest-memory variant
-  // lowerings are re-lowerings of an already-discovered shader, not new
-  // discoveries, so they are not double-counted here.
+  // See GpuShaderCoverage's doc comment. Only the primary ir::ShaderLoad path
+  // counts as a "discovered" shader (decoded_shaders already keys on that); the
+  // float20-depth/writable-guest-memory variant lowerings are re-lowerings of
+  // an already-discovered shader, not new discoveries, so they are not
+  // double-counted here.
   std::uint64_t shader_translation_failures{};
   std::chrono::steady_clock::time_point submission_started{};
   std::deque<std::pair<std::uint64_t, std::shared_ptr<void>>> retired_resources{};

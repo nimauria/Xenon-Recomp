@@ -61,11 +61,10 @@ PointerTableScanResult scan_static_pointer_tables(
     const std::map<GuestAddress, DiscoverySource>& known_starts);
 
 // --- Per-candidate analysis context ---------------------------------------
-// Immutable, read-only-shared inputs every per-candidate analysis worker
-// needs (Part 2/4 of the Recomp Analysis V2 pass). Built once by
-// load_and_analyze() before any wave runs; never mutated afterward, so
-// sharing a single instance (by const reference) across worker threads is
-// safe.
+// Immutable, read-only-shared inputs every per-candidate analysis worker needs.
+// Built once by load_and_analyze() before any wave runs; never mutated
+// afterward, so sharing a single instance (by const reference) across worker
+// threads is safe.
 struct AnalysisContext {
   const xbox::XexImage& image;
   const ExecutableRangeIndex& range_index;
@@ -78,13 +77,13 @@ struct AnalysisContext {
   std::filesystem::path graph_cache;
   graph::Versions graph_versions;
   std::uint64_t configuration_hash;
-  // Part 1 (Recomp Analysis V3): every DiscoverySource ever attached to a
-  // runtime-discovered (non-seed) candidate address, accumulated by the
-  // single calling thread between waves (see load_and_analyze()) and only
-  // ever read - never written - by workers during a wave, exactly like
-  // `seeds` above. Lets a candidate discovered via, say, both a direct call
-  // from one function and a validated tail call from another carry BOTH
-  // pieces of evidence once it is finally claimed and analyzed.
+  // Every DiscoverySource ever attached to a runtime-discovered (non-seed)
+  // candidate address, accumulated by the single calling thread between waves
+  // (see load_and_analyze()) and only ever read - never written - by workers
+  // during a wave, exactly like `seeds` above. Lets a candidate discovered via,
+  // say, both a direct call from one function and a validated tail call from
+  // another carry BOTH pieces of evidence once it is finally claimed and
+  // analyzed.
   const std::map<GuestAddress, std::vector<DiscoverySource>>& discovered_evidence;
   // The hint set's instruction hooks; each compiled function takes the ones
   // inside its ranges.
@@ -102,10 +101,10 @@ GuestAddress canonicalize_candidate(GuestAddress start, const analysis::Analysis
                                     bool& cyclic);
 const xbox::XexImport* find_callable_import_thunk(const xbox::XexImage& image, GuestAddress address);
 
-// Worker-local output of analyzing exactly one candidate address (Part 2's
-// FunctionAnalysisResult). Contains no reference to shared state - a wave's
-// results are merged into AnalysisReport by the single calling thread only,
-// in deterministic address order (see load_and_analyze()).
+// Worker-local output of analyzing exactly one candidate address
+// (FunctionAnalysisResult). Contains no reference to shared state - a wave's
+// results are merged into AnalysisReport by the single calling thread only, in
+// deterministic address order (see load_and_analyze()).
 struct FunctionAnalysisResult {
   enum class Outcome {
     Rejected,  // never becomes a DiscoveredFunction (matches the old algorithm's `continue`)
@@ -115,10 +114,9 @@ struct FunctionAnalysisResult {
   Outcome outcome{Outcome::Rejected};
   DiscoveredFunction function;
   // Raw (not yet canonicalized/deduped) new candidates, each tagged with WHY
-  // this analysis pass believes it is a function start (Part 1 of the
-  // Recomp Analysis V3 pass) - carried through so the eventual candidate's
-  // own `sources`/confidence reflect real provenance instead of a generic
-  // fallback the moment it is claimed in a later wave.
+  // this analysis pass believes it is a function start - carried through so the
+  // eventual candidate's own `sources`/confidence reflect real provenance
+  // instead of a generic fallback the moment it is claimed in a later wave.
   std::vector<std::pair<GuestAddress, DiscoverySource>> discovered;
   std::vector<UnresolvedReference> unresolved;
   std::vector<std::string> warnings;
@@ -126,16 +124,16 @@ struct FunctionAnalysisResult {
   std::size_t resolved_indirect_via_dataflow{};    // Gen 6 aggregate generic value-analysis hits
   std::size_t resolved_indirect_via_backward_slice{};
   std::size_t resolved_indirect_via_readonly_table{};
-  std::size_t resolved_indirect_via_jump_table{};  // Part 8: switch/jump-table recovery hits
+  std::size_t resolved_indirect_via_jump_table{};  // switch/jump-table recovery hits
 };
 
 // Analyzes exactly one already-canonicalized, already-claimed candidate
-// address: decode scan, FunctionChunk (Part 14) integration, and static
-// compilation. Reads only `ctx` (immutable/shared) and `start`; every output
-// is local to the returned result. Safe to call concurrently for different
-// `start` values from multiple threads (cpu::Decoder and
-// cpu::StaticFunctionCompiler are both stateless - see worker_pool.hpp's
-// design note and docs/recomp/RECOMP_ANALYSIS_V2.md's reentrancy audit).
+// address: decode scan, FunctionChunk integration, and static compilation.
+// Reads only `ctx` (immutable/shared) and `start`; every output is local to the
+// returned result. Safe to call concurrently for different `start` values from
+// multiple threads (cpu::Decoder and cpu::StaticFunctionCompiler are both
+// stateless - see worker_pool.hpp's design note and
+// docs/recomp/RECOMP_ANALYSIS_V2.md's reentrancy audit).
 //
 // This is a faithful extraction of the previous serial algorithm's per-
 // address loop body: the chunk-owner redirect and "already discovered"

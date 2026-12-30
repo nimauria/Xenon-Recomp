@@ -213,9 +213,9 @@ bool validate_hint_set(const AnalysisHintSetV2& hint_set, std::vector<std::strin
                        " which is not itself a function hint in this set");
     }
   }
-  // Cycle detection over the parent_function graph (Part 1.5: "no parent
-  // cycles"). Walk each function's parent chain with a visited-set per walk;
-  // a repeated address means a cycle.
+  // Cycle detection over the parent_function graph ("no parent cycles"). Walk
+  // each function's parent chain with a visited-set per walk; a repeated
+  // address means a cycle.
   for (const auto& function : hint_set.functions) {
     std::unordered_set<std::uint32_t> visited;
     std::uint32_t current = function.address;
@@ -342,10 +342,10 @@ bool validate_hint_set(const AnalysisHintSetV2& hint_set, std::vector<std::strin
     }
   }
 
-  // Instruction-pattern hints (Part 2): a skip of less than 4 bytes could
-  // never even skip past the matched word itself, and PPC instructions are
-  // always 4-byte aligned; an all-zero mask would match every instruction
-  // word, which is never a meaningful pattern.
+  // Instruction-pattern hints: a skip of less than 4 bytes could never even
+  // skip past the matched word itself, and PPC instructions are always 4-byte
+  // aligned; an all-zero mask would match every instruction word, which is
+  // never a meaningful pattern.
   for (const auto& pattern : hint_set.instruction_patterns) {
     if (pattern.skip_bytes < 4u || (pattern.skip_bytes % 4u) != 0u) {
       errors.push_back("instruction pattern " + hex_address(pattern.value) +

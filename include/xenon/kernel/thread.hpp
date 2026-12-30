@@ -149,12 +149,12 @@ class KernelThread final : public KernelObject,
   [[nodiscard]] bool resume();
   [[nodiscard]] bool terminate(std::uint32_t exit_code);
 
-  // Preemptive safepoint primitives (Phase 2 of the AC6 Runtime Readiness
-  // pass). A guest dispatch loop (see XenonSession::dispatch_guest_thread())
-  // calls these at every compiled-block boundary (not per-instruction - that
-  // would violate the "cheap in release" constraint) so suspend()/
-  // terminate() are honored within roughly one block's latency for ANY
-  // running guest thread, not only one blocked in a wait/sleep of its own.
+  // Preemptive safepoint primitives. A guest dispatch loop (see
+  // XenonSession::dispatch_guest_thread()) calls these at every compiled-block
+  // boundary (not per-instruction - that would violate the "cheap in release"
+  // constraint) so suspend()/ terminate() are honored within roughly one
+  // block's latency for ANY running guest thread, not only one blocked in a
+  // wait/sleep of its own.
 
   // Blocks the calling thread if currently suspended, returning once
   // resumed or terminated; a cheap no-op (single relaxed atomic load, no

@@ -91,10 +91,10 @@ std::uint32_t confidence_for_sources(const std::vector<DiscoverySource>& sources
   if (sources.empty()) return 50;
   std::uint32_t best = 0;
   for (const auto source : sources) best = std::max(best, discovery_source_base_confidence(source));
-  // Corroboration bonus (Part 11): two or more independent pieces of
-  // evidence agreeing on the same start address are stronger together than
-  // either alone - e.g. a direct call target that is ALSO the target of a
-  // validated tail call from elsewhere.
+  // Corroboration bonus: two or more independent pieces of evidence agreeing on
+  // the same start address are stronger together than either alone - e.g. a
+  // direct call target that is ALSO the target of a validated tail call from
+  // elsewhere.
   if (sources.size() >= 2) best = std::min<std::uint32_t>(100, best + 5);
   return best;
 }

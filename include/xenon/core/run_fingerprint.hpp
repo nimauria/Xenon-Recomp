@@ -1,12 +1,11 @@
 #pragma once
 
-// RunFingerprint (Phase 0 of the AC6 Runtime Readiness / Platform Fidelity
-// pass) ties together the identity of every input that could make one Xenon
+// RunFingerprint ties together the identity of every input that could make one Xenon
 // run behave differently from another supposedly-identical run: the exact
 // guest image, the exact Xenon/game-module builds, the analysis/codegen
 // artifacts, and the host/runtime configuration. Every checkpoint, crash
-// report, differential trace and capability report produced from Phase 0
-// onward carries one, so "run A worked, run B didn't" can always be traced
+// report, differential trace and capability report
+// carries one, so "run A worked, run B didn't" can always be traced
 // to whether A and B were actually running identical generated artifacts -
 // this matters once adaptive learning and content-addressed compilation are
 // both live, since two runs of the "same" title are not guaranteed to be

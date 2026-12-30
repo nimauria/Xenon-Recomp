@@ -18,9 +18,9 @@
 
 namespace xenon::recomp {
 
-// Analysis diagnostics (Part 1.12 / 6.2): counts useful for judging whether
-// a commercial title's analysis is Gracemeria-ready, beyond the raw
-// functions/unresolved lists above.
+// Analysis diagnostics: counts useful for judging whether a commercial title's
+// analysis is Gracemeria-ready, beyond the raw functions/unresolved lists
+// above.
 struct AnalysisDiagnostics {
   std::size_t auto_discovered_functions{};
   std::size_t hinted_functions{};
@@ -37,24 +37,24 @@ struct AnalysisDiagnostics {
   std::size_t import_thunks_recognized{};
   std::size_t data_or_ignored_regions{};
   std::size_t analysis_errors{};
-  // Register-range RuntimeHelperKind families (Part 9) - counts of declared
-  // (not expanded-per-variant) save/restore helper entries.
+  // Register-range RuntimeHelperKind families - counts of declared (not
+  // expanded-per-variant) save/restore helper entries.
   std::size_t register_save_helpers{};
   std::size_t register_restore_helpers{};
-  // Instruction-pattern hints (Part 2/9): how many rules were loaded from
-  // the hint set, and how many times a rule actually matched during
-  // scanning (a rule loaded but never matched is a real, visible signal -
-  // e.g. a stale/misconfigured pattern - not silently ignored).
+  // Instruction-pattern hints: how many rules were loaded from the hint set,
+  // and how many times a rule actually matched during scanning (a rule loaded
+  // but never matched is a real, visible signal - e.g. a stale/misconfigured
+  // pattern - not silently ignored).
   std::size_t instruction_patterns_loaded{};
   std::size_t instruction_pattern_matches{};
 
-  // Performance/parallelism diagnostics (Part 19/24 of the Recomp Analysis
-  // V2 pass) - lets a caller (the CLI, xenon-prepare, a real-title
-  // before/after comparison) judge throughput without external profiling.
+  // Performance/parallelism diagnostics - lets a caller (the CLI,
+  // xenon-prepare, a real-title before/after comparison) judge throughput
+  // without external profiling.
   std::size_t candidate_functions_total{};       // every address ever handed to per-function analysis
   std::size_t function_candidates_rejected_nonexec{};   // seed/candidate outside any executable section
   std::size_t function_candidates_rejected_unaligned{}; // candidate failing 4-byte PPC alignment
-  std::size_t analysis_waves{};                  // discovery waves executed (Part 5)
+  std::size_t analysis_waves{};                  // discovery waves executed
   std::size_t analysis_workers{};                // worker count actually used for analysis
   std::size_t functions_analyzed{};               // == candidate_functions_total minus short-circuited/rejected
   std::size_t functions_compiled{};                // functions with compiled == true (any kind)
@@ -90,7 +90,7 @@ struct AnalysisDiagnostics {
   std::size_t resolved_indirect_via_dataflow{};    // Gen 6: generic PPC value/dataflow resolutions (compatibility aggregate)
   std::size_t resolved_indirect_via_backward_slice{}; // Gen 6: expensive bounded slice used only after fast state failed
   std::size_t resolved_indirect_via_readonly_table{}; // Gen 6: static non-writable table/vtable load resolved a target
-  std::size_t resolved_indirect_via_jump_table{};  // Part 8: switch/jump-table recovery hits (generic, no hint)
+  std::size_t resolved_indirect_via_jump_table{};  // switch/jump-table recovery hits (generic, no hint)
   std::size_t return_fixed_point_iterations{};      // Gen 6: iterations required for call/return behavior convergence
   std::size_t inferred_no_return_functions{};      // Gen 6: final NoReturn functions (explicit + propagated)
   std::size_t inferred_may_return_functions{};     // Gen 6: final MayReturn functions
@@ -100,12 +100,12 @@ struct AnalysisDiagnostics {
   // sum, strictly less whenever the same target was reached by more than
   // one resolved site).
   std::size_t functions_with_resolved_indirect_provenance{};
-  std::size_t candidates_from_tls_callbacks{};     // Part 2: XEX TLS directory callback addresses seeded
-  std::size_t unsupported_ppc_sites{};             // Part 5: decode failures where the primary opcode IS cataloged
+  std::size_t candidates_from_tls_callbacks{};     // XEX TLS directory callback addresses seeded
+  std::size_t unsupported_ppc_sites{};             // decode failures where the primary opcode IS cataloged
                                                     // (a real instruction family Xenon just doesn't implement this
                                                     // encoding of yet) - distinct from invalid_ppc_sites, where the
                                                     // primary opcode has no cataloged entries at all
-  std::size_t unsupported_vmx_sites{};             // Part 5: unsupported_ppc_sites narrowed to a Vector-group primary
+  std::size_t unsupported_vmx_sites{};             // unsupported_ppc_sites narrowed to a Vector-group primary
 
   // Codegen ownership/dedup diagnostics (generated-code deduplication /
   // shard ownership fix): together these prove the hard invariant "ONE
@@ -126,8 +126,9 @@ struct AnalysisDiagnostics {
                                                       // separate so a caller never has to assume the
                                                       // invariant held rather than reading it
   std::size_t codegen_duplicate_symbols_rejected{};  // distinct-address symbol collisions that made
-                                                      // generate_project() fail codegen before emitting
-                                                      // any conflicting C++ (Part 3/13: never silently
+                                                      // generate_project() fail codegen
+                                                      // before emitting any conflicting
+                                                      // C++ (never silently
                                                       // renamed/suppressed/worked around)
   std::size_t codegen_shards{};                      // functions/shard_*.cpp files written
   std::size_t codegen_max_functions_per_shard{};     // largest function count in any one shard

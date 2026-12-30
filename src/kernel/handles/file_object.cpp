@@ -30,12 +30,10 @@ namespace {
   return "Other";
 }
 
-// Part 11 of the AC6 Runtime Readiness pass ("Filesystem / Content / Async
-// I/O"): a stable string for whichever host thread submitted/completed a
-// request - not a guest thread id (this layer has no guest context), but
-// enough to spot a request submitted on one host thread and completed on a
-// different one, which is exactly the class of ordering issue this pass
-// asks to make observable without patching any specific title's own race.
+// A stable string for whichever host thread submitted/completed a request - not
+// a guest thread id (this layer has no guest context), but enough to spot a
+// request submitted on one host thread and completed on a different one, which
+// is where a title's own ordering races show.
 [[nodiscard]] std::string current_host_thread_tag() {
   std::ostringstream out;
   out << std::this_thread::get_id();

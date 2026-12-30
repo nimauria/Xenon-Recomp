@@ -1,12 +1,11 @@
 #pragma once
 
 // Guest-memory X_DISPATCH_HEADER resolution (Ke* kernel-mode synchronization
-// exports - AC6 Runtime Readiness pass). Real Xbox 360 titles frequently
-// embed a KEVENT/KSEMAPHORE/... directly inside their own data structures
-// and call the Ke* family (KeSetEvent, KeWaitForSingleObject, ...) with a
-// guest POINTER to that embedded struct, never a Handle - distinct from the
-// Nt* family (see xboxkrnl_sync_exports.hpp), which is already implemented
-// and handle-based.
+// exports). Real Xbox 360 titles frequently embed a KEVENT/KSEMAPHORE/...
+// directly inside their own data structures and call the Ke* family
+// (KeSetEvent, KeWaitForSingleObject, ...) with a guest POINTER to that
+// embedded struct, never a Handle - distinct from the Nt* family (see
+// xboxkrnl_sync_exports.hpp), which is already implemented and handle-based.
 //
 // X_DISPATCH_HEADER is the real, stable, documented Windows NT
 // DISPATCHER_HEADER structure (32-bit layout, matching the Xbox 360's

@@ -13,21 +13,8 @@ bool write_import_manifest(const std::filesystem::path& generation_stage, const 
              "const GeneratedImport kGeneratedImports["
              + std::to_string(std::max<std::size_t>(1u, report.image.imports.size()))
              + "] = {\n";
-  // A real, previously-undetected bug lived here: std::hex applied to
-  // `imports` for one entry's guest_thunk is STICKY on the underlying
-  // ostream - it silently also applied to the NEXT entry's `item.ordinal`
-  // (printed before any hex/dec marker of its own), corrupting that
-  // decimal field. Most ordinal values happened to still be all-digit
-  // hex representations (e.g. 0x190 in hex prints as "190", a numerically
-  // different but still syntactically valid decimal-looking literal), so
-  // this silently produced a WRONG (never validated by any test - nothing
-  // reads this generated table back) ordinal for every import after the
-  // first. An ordinal whose hex digits include a letter (e.g. NtCreateFile,
-  // 0x00D2 = 210, prints as "d2" in leftover hex mode) turns this from a
-  // silently wrong value into an outright compile error - which is how this
-  // pass found it. Fixed by explicitly forcing std::dec immediately before
-  // the decimal field and std::dec again after the hex one, so no iteration
-  // can inherit stream state from a previous one.
+  // std::hex stays set on the stream, so it is undone after every entry:
+  // the next ordinal must print as decimal.
   for (const auto& item : report.image.imports)
     imports << "  {\"" << item.module << "\", \"" << item.symbol << "\", " << std::dec << item.ordinal
             << ", 0x" << std::hex << item.guest_thunk << std::dec << "},\n";
@@ -200,10 +187,10 @@ bool write_generated_cmake(const std::filesystem::path& generation_stage, const 
            // Xenon::RecompRuntime: runtime helpers and
            // native_replacements.hpp/.cpp - referenced by registry.cpp's
            // lookup_compiled() switch whenever this module used at least one
-           // NativeReplacement hint (Part 1.10). Always linked (small) so a
-           // module gaining its first native replacement never needs a
-           // build-system change. The recompiler itself (Xenon::Recomp) is
-           // not linked, so a module build does not compile it.
+           // NativeReplacement hint. Always linked (small) so a module gaining
+           // its first native replacement never needs a build-system change.
+           // The recompiler itself (Xenon::Recomp) is not linked, so a module
+           // build does not compile it.
            "target_link_libraries(xenon_game PRIVATE Xenon::CPU Xenon::Memory Xenon::XboxKernelIo Xenon::RecompRuntime)\n"
            "target_include_directories(xenon_game PRIVATE ${XENON_RECOMP_ROOT}/include)\n"
            "set_property(TARGET xenon_game PROPERTY POSITION_INDEPENDENT_CODE ON)\n"

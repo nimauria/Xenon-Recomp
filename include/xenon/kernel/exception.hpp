@@ -48,19 +48,18 @@ using ExceptionHandler = std::function<bool(const ExceptionRecord&)>;
 
 // Exception dispatcher - connects Memory V2 faults to guest exception behavior.
 //
-// Per-thread independent exception-handler chains (AC6 Runtime Readiness
-// pass, Phase 5): real Xbox 360/PPC structured exception handling searches a
-// chain rooted at the FAULTING thread's own current try/except frame before
-// ever considering anything process-wide. Reproducing the exact guest-memory
-// EXCEPTION_REGISTRATION_RECORD frame-chain layout (walked via compiler-
-// generated .pdata/unwind info) is Part 13 work and is not attempted here -
-// see docs/kernel/THREADING_V2.md. What IS implemented here, at the layer
-// Xenon's exception dispatch actually operates at (a host-side C++ handler
-// chain, not compiled-in guest frames), is the same search *order*: a
-// handler registered for one specific guest thread is tried first and only
-// for that thread's own exceptions, before falling back to the process-wide
-// chain every thread shares - so one thread's handler can no longer
-// silently see or swallow another thread's fault, which the previous
+// Per-thread independent exception-handler chains: real Xbox 360/PPC structured
+// exception handling searches a chain rooted at the FAULTING thread's own
+// current try/except frame before ever considering anything process-wide.
+// Reproducing the exact guest-memory EXCEPTION_REGISTRATION_RECORD frame-chain
+// layout (walked via compiler-generated .pdata/unwind info) is not
+// attempted here. What IS
+// implemented here, at the layer Xenon's exception dispatch actually operates
+// at (a host-side C++ handler chain, not compiled-in guest frames), is the same
+// search *order*: a handler registered for one specific guest thread is tried
+// first and only for that thread's own exceptions, before falling back to the
+// process-wide chain every thread shares - so one thread's handler can no
+// longer silently see or swallow another thread's fault, which the previous
 // single, global handlers_ vector could not guarantee.
 class ExceptionDispatcher {
  public:

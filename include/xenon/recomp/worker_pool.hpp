@@ -1,23 +1,19 @@
 #pragma once
 
-// Generic, reusable worker pool (Part 3 of the Recomp Analysis V2 pass).
-// Xenon had no thread pool / parallel-for abstraction anywhere in the tree
-// before this - see the audit in docs/recomp/RECOMP_ANALYSIS_V2.md. This is a small,
-// dependency-free building block for distributing independent,
-// index-addressable work across a fixed number of worker threads with a
-// single deterministic merge point, used by the Recomp Driver to parallelize
-// per-function static analysis (driver.cpp) and generated-code emission
-// (generate_project()).
+// Generic, reusable worker pool. A small, dependency-free building block
+// for distributing independent, index-addressable work across a fixed number of
+// worker threads with a single deterministic merge point, used by the Recomp Driver
+// to parallelize per-function static analysis (driver.cpp) and generated-code
+// emission (generate_project()).
 //
-// This is deliberately NOT a general task-queue/thread-pool-with-futures
-// design (no std::async-per-task, no one-thread-per-function, no detached
-// workers - see Part 22's explicit "bad designs" list). The only operation
-// is `parallel_for(count, fn)`: run `fn(i)` for every `i` in [0, count),
-// blocking the caller until all of them complete. Determinism is the
-// caller's responsibility to preserve by writing each index's result to
-// storage owned by that index (e.g. a pre-sized `std::vector<Result>`
-// indexed by `i`) rather than to shared mutable state - `fn` must never
-// depend on, or care about, the order in which indices actually run.
+// This is deliberately NOT a general task-queue/thread-pool-with-futures design
+// (no std::async-per-task, no one-thread-per-function, no detached workers).
+// The only operation is `parallel_for(count, fn)`: run `fn(i)` for every `i` in
+// [0, count), blocking the caller until all of them complete. Determinism is
+// the caller's responsibility to preserve by writing each index's result to
+// storage owned by that index (e.g. a pre-sized `std::vector<Result>` indexed
+// by `i`) rather than to shared mutable state - `fn` must never depend on, or
+// care about, the order in which indices actually run.
 //
 // Implementation note: each parallel_for() call spawns worker_count() - 1
 // std::thread workers (the calling thread participates as the remaining
@@ -49,9 +45,9 @@ namespace xenon::recomp {
 // `requested`:
 //   - nullopt  -> auto: max(1, hardware_concurrency - 1), leaving one logical
 //                 CPU free for the OS/other work where more than one is
-//                 available (Part 3's default policy).
+//                 available.
 //   - 1        -> exactly one worker (deterministic single-thread mode,
-//                 kept available for debugging - Part 3).
+//                 kept available for debugging).
 //   - N (>= 1) -> exactly N workers; 0 is treated the same as "auto" so a
 //                 caller that plumbs an unvalidated CLI integer through
 //                 cannot accidentally request a zero-worker pool.

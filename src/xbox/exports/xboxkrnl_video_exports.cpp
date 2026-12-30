@@ -5,13 +5,12 @@
 //
 // Real-world context: these are the exports a real Xbox 360 title's D3D9-
 // equivalent runtime calls to hand its GPU command ring buffer, front buffer
-// and vblank interrupt callback to the kernel/GPU - the missing link between
-// Xenon's fully-implemented Xenos GPU frontend (src/graphics/xenos/) and a
-// live XenonSession, per this session's task brief. Every handler here is a
+// and vblank interrupt callback to the kernel/GPU , which
+// connects the Xenos GPU frontend (src/graphics/xenos/) to a live
+// XenonSession. Every handler here is a
 // pure writer into xenon::kernel::KernelProcess's GpuRingBufferState/
 // GpuInterruptCallbackState/GpuFrontBufferState (see process.hpp) - the GPU
-// pump thread added by a separate, already-landed workstream is the only
-// reader.
+// pump thread is the only reader.
 //
 // Behavior verified against xenia-project/xenia's xboxkrnl_video.cc and
 // xbox.h (X_VIDEO_MODE), fetched 2026-09-27 - see the doc comment on each

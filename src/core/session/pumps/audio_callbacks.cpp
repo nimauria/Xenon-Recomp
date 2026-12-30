@@ -203,7 +203,7 @@ bool XenonSession::invoke_audio_callback(cpu::GuestAddress callback,
   state.gpr[1] = static_cast<std::uint64_t>(audio_callback_stack_base_) +
                  audio_callback_stack_size_ - 64u;
   state.gpr[3] = argument;
-  // The real fix this pass makes: gpr[13] points at this thread's OWN KPCR
+  // gpr[13] points at this thread's OWN KPCR
   // (allocated once in start_audio_guest_thread(), reused across every call -
   // TLS is per-thread state that outlives a single callback invocation, not
   // per-call scratch), instead of an isolated bare CpuState with no thread

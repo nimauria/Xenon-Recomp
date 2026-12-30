@@ -52,10 +52,9 @@ class TextureImage {
   [[nodiscard]] VkImageLayout layout() const noexcept { return layout_; }
   void set_layout(VkImageLayout layout) noexcept { layout_ = layout; }
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
-  // Part 7 of the AC6 Runtime Readiness pass: structured signals alongside
-  // error(), set exactly when create() failed/degraded for that specific,
-  // distinguishable reason - without the caller having to string-match
-  // error().
+  // Structured signals alongside error(), set exactly when create()
+  // failed/degraded for that specific, distinguishable reason - without the
+  // caller having to string-match error().
   [[nodiscard]] bool unsupported_format() const noexcept { return unsupported_format_; }
 
  private:

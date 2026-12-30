@@ -36,13 +36,12 @@ struct GpuPerformanceCounters {
   std::uint64_t staging_transfers{};
   std::uint64_t queue_submissions{};
   std::uint64_t submission_time_ns{};
-  // Part 10 of the AC6 Runtime Readiness pass ("Memory / GPU coherency
-  // assertions"): a previously-cached guest texture was found dirty (a CPU
-  // write landed in its guest memory range since it was last uploaded, per
-  // memory::GuestMemoryCoherency's epoch) and was re-decoded/re-uploaded
-  // before this draw sampled it - the real CPU-write -> GPU-sample coherency
-  // path, not a first-time texture creation (which is not a re-validation
-  // and is not counted here).
+  // A previously-cached guest texture was found dirty (a CPU write landed in
+  // its guest memory range since it was last uploaded, per
+  // memory::GuestMemoryCoherency's epoch) and was re-decoded/re-uploaded before
+  // this draw sampled it - the real CPU-write -> GPU-sample coherency path, not
+  // a first-time texture creation (which is not a re-validation and is not
+  // counted here).
   std::uint64_t texture_cache_invalidations{};
   // Texture refreshes decoded from the copy taken at a GPU/CPU sync point
   // (Backend::sync_guest_reads()) because the CPU rewrote the texture after it.
@@ -110,15 +109,11 @@ struct GpuHostFeatures {
   bool anisotropy_with_point_mip{};
 };
 
-// Part 7 of the AC6 Runtime Readiness pass ("GPU capability / silent
-// fallback audit"): every unsupported GPU operation must be observable, not
-// silently approximated. Each field here corresponds to one category from
-// that audit. These counters must reflect reality - never suppressed,
-// reclassified, or downgraded just to make a report read as "0" (see the
-// reviewer's explicit warning on this point). A correct, fully-supported run
-// against a title Xenon genuinely handles end to end should read all zeros;
-// any nonzero value is real, actionable evidence of a gap, not noise to be
-// hidden.
+// Every unsupported GPU operation must be observable, not silently
+// approximated. // These counters must reflect reality - never suppressed, reclassified, or
+// downgraded just to make a report read as "0". A correct, fully-supported run against a title Xenon
+// genuinely handles end to end should read all zeros; any nonzero value is
+// real, actionable evidence of a gap, not noise to be hidden.
 struct GpuUnsupportedCounters {
   std::uint64_t unknown_packets{};                 // PM4 type-3 packet the command processor did not execute.
   std::uint64_t unknown_registers{};                // Xenos register index outside the known register file.
@@ -147,14 +142,13 @@ struct GpuUnsupportedCounters {
   }
 };
 
-// Part 9 of the AC6 Runtime Readiness pass ("shader coverage report").
-// Shaders are discovered dynamically as a title streams ir::ShaderLoad
-// commands - this is a live, cumulative report queryable at any point, not
-// a static "every shader known before boot" requirement. The target for a
-// fully-supported title is translationFailures == 0 and
+// Shaders are discovered dynamically as a title streams ir::ShaderLoad commands
+// - this is a live, cumulative report queryable at any point, not a static
+// "every shader known before boot" requirement. The target for a fully-supported
+// title is translationFailures == 0 and
 // unsupportedShaderInstructions/unsupportedFetchFormats (GpuUnsupportedCounters)
-// == 0; like those counters, these must reflect reality, never be tuned to
-// read as clean.
+// == 0; like those counters, these must reflect reality, never be tuned to read
+// as clean.
 struct GpuShaderCoverage {
   std::uint64_t shaders_discovered{};    // Distinct ir::ShaderLoad programs seen.
   std::uint64_t shaders_translated{};    // Successfully lowered to HLSL (may still fail to compile).

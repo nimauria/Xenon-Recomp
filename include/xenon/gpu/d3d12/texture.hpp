@@ -37,10 +37,10 @@ class TextureImage {
   [[nodiscard]] ID3D12Resource* resource() const noexcept { return resource_.Get(); }
   [[nodiscard]] DXGI_FORMAT format() const noexcept { return format_; }
   [[nodiscard]] const std::string& error() const noexcept { return error_; }
-  // Part 7 of the AC6 Runtime Readiness pass: a structured signal alongside
-  // error(), set exactly when create() failed specifically because the guest
-  // texture format has no D3D12 mapping - distinct from every other failure
-  // reason, without the caller having to string-match error().
+  // A structured signal alongside error(), set exactly when create() failed
+  // specifically because the guest texture format has no D3D12 mapping -
+  // distinct from every other failure reason, without the caller having to
+  // string-match error().
   [[nodiscard]] bool unsupported_format() const noexcept { return unsupported_format_; }
 
   // The subresource index and copyable footprint of a layout subresource.

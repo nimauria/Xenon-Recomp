@@ -27,12 +27,12 @@ ExecutableRangeIndex::ExecutableRangeIndex(const xbox::XexImage& image) {
 }
 
 const xbox::XexSection* ExecutableRangeIndex::containing_section(std::uint32_t address) const noexcept {
-  // Binary search for the last entry whose `begin` is <= address, then a
-  // direct range check against its `end` - O(log section_count) instead of
-  // the previous O(section_count) linear scan (Part 7). Real XEX images have
-  // few, non-overlapping sections, so this matters less for correctness than
-  // for call volume: this lookup runs many times per candidate address
-  // across a 10k-function analysis.
+  // Binary search for the last entry whose `begin` is <= address, then a direct
+  // range check against its `end` - O(log section_count) instead of the
+  // previous O(section_count) linear scan. Real XEX images have few,
+  // non-overlapping sections, so this matters less for correctness than for
+  // call volume: this lookup runs many times per candidate address across a
+  // 10k-function analysis.
   auto it = std::upper_bound(entries_.begin(), entries_.end(), address,
                              [](std::uint32_t value, const Entry& entry) { return value < entry.begin; });
   if (it == entries_.begin()) return nullptr;

@@ -35,8 +35,8 @@ void populate_analysis_diagnostics(AnalysisReport& report, const AnalysisRunStat
   const auto knowledge_matches_accepted = statistics.knowledge.matches_accepted;
   const auto knowledge_cross_revision_matches = statistics.knowledge.cross_revision_matches;
 
-  // Analysis diagnostics (Part 1.12/6.2) - computed once, after every
-  // function/unresolved entry above is final.
+  // Analysis diagnostics - computed once, after every function/unresolved entry
+  // above is final.
   auto& diagnostics = report.diagnostics;
   diagnostics = {};
   for (const auto& function : report.functions) {
@@ -56,9 +56,9 @@ void populate_analysis_diagnostics(AnalysisReport& report, const AnalysisRunStat
     else ++diagnostics.auto_discovered_functions;
     if (!function.compiled) ++diagnostics.analysis_errors;
     if (source_contains(function, DiscoverySource::TlsCallback)) ++diagnostics.candidates_from_tls_callbacks;
-    // Part 5 (resolved-indirect reconciliation): distinct-function count,
-    // directly comparable against resolved_indirect_via_dataflow/
-    // _via_jump_table below (see AnalysisDiagnostics's doc comment).
+    // Distinct-function count, directly comparable against
+    // resolved_indirect_via_dataflow/ _via_jump_table below (see
+    // AnalysisDiagnostics's doc comment).
     if (source_contains(function, DiscoverySource::ResolvedIndirect) ||
         source_contains(function, DiscoverySource::ResolvedIndirectCall) ||
         source_contains(function, DiscoverySource::ResolvedIndirectBranch))
@@ -98,10 +98,10 @@ void populate_analysis_diagnostics(AnalysisReport& report, const AnalysisRunStat
         ++diagnostics.resolved_indirect_branches;
   }
 
-  // Performance/parallelism diagnostics (Part 19) - the wave engine's local
-  // counters, folded in here (after the `diagnostics = {}` reset above)
-  // rather than written directly during the loop, exactly like
-  // `instruction_pattern_match_count` already was before this pass.
+  // Performance/parallelism diagnostics - the wave engine's local counters,
+  // folded in here (after the `diagnostics = {}` reset above) rather than
+  // written directly during the loop, like
+  // `instruction_pattern_match_count`.
   diagnostics.codegen_duplicate_addresses_merged = codegen_duplicate_addresses_merged;
   diagnostics.candidate_functions_total = candidate_functions_total;
   diagnostics.function_candidates_rejected_nonexec = rejected_nonexec;

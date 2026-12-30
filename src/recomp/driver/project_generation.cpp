@@ -47,11 +47,10 @@ bool generate_project(const DriverOptions& options, AnalysisReport& report, std:
     return fail_generation("staging");
   }
   const graph::Store graph_store(options.graph_cache.empty() ? options.output / ".graph" : options.graph_cache);
-  // Phase K (Part 2/16): parallel native code generation. Native-replacement
-  // entries have no IR/guest bytes to emit (only a registry.cpp
-  // lookup_compiled() case, handled below), so they never occupy a codegen
-  // slot or count toward shard membership - matches the previous serial
-  // loop's `continue` exactly.
+  // Parallel native code generation. Native-replacement entries have no
+  // IR/guest bytes to emit (only a registry.cpp lookup_compiled() case, handled
+  // below), so they never occupy a codegen slot or count toward shard
+  // membership - matches the previous serial loop's `continue` exactly.
   std::vector<const DiscoveredFunction*> codegen_items;
   codegen_items.reserve(report.functions.size());
   for (const auto& function : report.functions)

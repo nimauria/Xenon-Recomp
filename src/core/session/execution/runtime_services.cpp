@@ -244,11 +244,8 @@ bool XenonSession::dispatch_export(std::string_view module, std::uint32_t ordina
   // ExCreateThread-spawned threads) - external_call() runs synchronously on
   // whichever host thread is currently executing the guest code that issued
   // this call, so this is always the correct thread, not an approximation.
-  // Previously hardcoded to 0 regardless of caller, which made
-  // ExportCallContext::thread_id meaningless in production for every export
-  // that uses it (e.g. NtCreateMutant/NtWaitForSingleObjectEx's real thread
-  // identity/ownership semantics) even though it worked correctly in
-  // isolated tests that construct ExportCallContext directly.
+  // Exports such as NtCreateMutant and NtWaitForSingleObjectEx depend on it
+  // for ownership.
   std::uint32_t calling_thread_id = 0;
   if (kernel_process_) {
     if (auto current = kernel_process_->thread_manager().current_thread()) {

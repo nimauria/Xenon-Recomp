@@ -23,11 +23,11 @@ using cpu::GuestAddress;
 
 // --- Registry symbols (compilation/project/generated_registry.cpp) --------
 // Text of the xenon::recomp::runtime_helpers:: symbol a given (already
-// expanded, i.e. concrete-address) RuntimeHelper dispatches to.
-// Register-range kinds are function templates parameterized on the
-// concrete register_start (Part 1.5/1.6) - the driver bakes that value in
-// as a literal template argument in the generated source text rather than
-// emitting one hand-written function per possible register count.
+// expanded, i.e. concrete-address) RuntimeHelper dispatches to. Register-range
+// kinds are function templates parameterized on the concrete register_start -
+// the driver bakes that value in as a literal template argument in the
+// generated source text rather than emitting one hand-written function per
+// possible register count.
 std::string runtime_helper_native_symbol(const analysis::RuntimeHelper& helper);
 // Qualified xenon::recomp::native_replacements function name for a kind that
 // native_replacements::entry_for() actually implements - used to emit a

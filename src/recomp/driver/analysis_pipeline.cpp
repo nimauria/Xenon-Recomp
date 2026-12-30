@@ -69,13 +69,12 @@ bool load_and_analyze(const DriverOptions& options, AnalysisReport& report, std:
     report.warnings.push_back(std::move(summary));
   }
 
-  // Analysis Hint Schema V2 (Part 1/2): resolve, validate, and scope-check
-  // before anything below consumes it. hint_provider_v2 (the production
-  // path - see ModuleHintProviderV2) takes precedence over a directly
-  // supplied hint_set_v2 (tests/manual invocation); a provider that cannot
-  // supply a hint set for this exact executable revision is a hard failure,
-  // never a silent "run without hints" or "use the nearest-looking
-  // revision" (Part 2.5).
+  // Analysis Hint Schema V2: resolve, validate, and scope-check before anything
+  // below consumes it. hint_provider_v2 (the production path - see
+  // ModuleHintProviderV2) takes precedence over a directly supplied hint_set_v2
+  // (tests/manual invocation); a provider that cannot supply a hint set for
+  // this exact executable revision is a hard failure, never a silent "run
+  // without hints" or "use the nearest-looking revision".
   const auto effective_identity = xbox::compute_effective_identity(report.image);
   report.hook_sources = options.hook_sources;
   if (options.hint_provider_v2) {
@@ -105,8 +104,8 @@ bool load_and_analyze(const DriverOptions& options, AnalysisReport& report, std:
   const auto& hint_set_v2 = report.hint_set_v2;
   if (hint_set_v2) report.instruction_hooks = plan_instruction_hooks(*hint_set_v2);
 
-  // Phase B (Part 2): immutable executable-memory description, built once
-  // and shared read-only by every analysis worker below.
+  // Immutable executable-memory description, built once and shared read-only by
+  // every analysis worker below.
   const ExecutableRangeIndex range_index(report.image);
 
   SeedSet seed_set;
@@ -118,20 +117,20 @@ bool load_and_analyze(const DriverOptions& options, AnalysisReport& report, std:
   const auto& seed_evidence = seed_set.evidence;
   const auto& known_names = seed_set.known_names;
 
-  // Register-range RuntimeHelperKinds (Part 1.5) declare only their family's
-  // lowest variant address in the raw hint list; expand once up front so
-  // every actually-callable variant address is available for both the
-  // discovery short-circuit below and the diagnostics counters.
+  // Register-range RuntimeHelperKinds declare only their family's lowest
+  // variant address in the raw hint list; expand once up front so every
+  // actually-callable variant address is available for both the discovery
+  // short-circuit below and the diagnostics counters.
   const std::vector<analysis::RuntimeHelper> expanded_runtime_helpers =
       hint_set_v2 ? analysis::expand_runtime_helpers(hint_set_v2->runtime_helpers)
                   : std::vector<analysis::RuntimeHelper>{};
 
   if (effective.progress) effective.progress("[Xenon Recomp] Collecting function candidates...");
 
-  // Phase D/E (Part 2): validate the initial seed set and freeze it as the
-  // first discovery-wave frontier. A seed outside any executable section is
-  // rejected right here (never reaches per-candidate analysis at all) -
-  // matches the previous serial algorithm's pre-loop filter exactly.
+  // Validate the initial seed set and freeze it as the first discovery-wave
+  // frontier. A seed outside any executable section is rejected right here
+  // (never reaches per-candidate analysis at all) - matches the previous serial
+  // algorithm's pre-loop filter exactly.
   std::size_t rejected_nonexec = 0;
   std::vector<GuestAddress> frontier;
   frontier.reserve(seeds.size());
@@ -146,12 +145,12 @@ bool load_and_analyze(const DriverOptions& options, AnalysisReport& report, std:
   if (effective.progress)
     effective.progress("[Xenon Recomp] Candidate functions: " + std::to_string(frontier.size()));
 
-  // Part 1 (Recomp Analysis V3): accumulates every DiscoverySource ever
-  // attached to a runtime-discovered candidate address, across all waves.
-  // Mutated only by this (single) calling thread, strictly between waves -
-  // never while a wave's WorkerPool::parallel_for() call is in flight - so
-  // sharing it into AnalysisContext by const reference is safe (matches
-  // `seeds`/`known_names`'s existing contract exactly).
+  // Accumulates every DiscoverySource ever attached to a runtime-discovered
+  // candidate address, across all waves. Mutated only by this (single) calling
+  // thread, strictly between waves - never while a wave's
+  // WorkerPool::parallel_for() call is in flight - so sharing it into
+  // AnalysisContext by const reference is safe (matches `seeds`/`known_names`'s
+  // existing contract exactly).
   std::map<GuestAddress, std::vector<DiscoverySource>> discovered_evidence = seed_evidence;
 
   const AnalysisContext ctx{report.image,
@@ -168,17 +167,16 @@ bool load_and_analyze(const DriverOptions& options, AnalysisReport& report, std:
                             discovered_evidence,
                             report.instruction_hooks};
 
-  // Phase F (Part 2/3/4): parallel per-function analysis, driven in
-  // deterministic discovery waves (Part 5) so that compiling one function
-  // (which can discover new call/branch targets) never requires a worker to
-  // mutate the canonical function registry directly - each wave's workers
-  // return purely local results (FunctionAnalysisResult), and only the
-  // single calling thread ever merges them into `report`, in a fixed
-  // address-sorted order independent of which worker finished which item
-  // first. jobs=1 and jobs=N run through this exact same code path (no
-  // separate serial algorithm to keep in sync), so their output is
-  // byte-identical by construction, not by careful parallel bug-for-bug
-  // matching of two implementations.
+  // Parallel per-function analysis, driven in deterministic discovery waves so
+  // that compiling one function (which can discover new call/branch targets)
+  // never requires a worker to mutate the canonical function registry directly
+  // - each wave's workers return purely local results (FunctionAnalysisResult),
+  // and only the single calling thread ever merges them into `report`, in a
+  // fixed address-sorted order independent of which worker finished which item
+  // first. jobs=1 and jobs=N run through this exact same code path (no separate
+  // serial algorithm to keep in sync), so their output is byte-identical by
+  // construction, not by careful parallel bug-for-bug matching of two
+  // implementations.
   const auto worker_count = resolve_worker_count(effective.analysis_jobs);
   if (effective.progress)
     effective.progress("[Xenon Recomp] Analysis workers: " + std::to_string(worker_count));

@@ -9,22 +9,22 @@
 
 namespace xenon::recomp::detail {
 
-// Phase L (Part 2/16): deterministic shard assembly - a serial pass over
-// already-computed text, in original order, identical regardless of how
-// the parallel emission above was scheduled.
+// Deterministic shard assembly - a serial pass over already-computed text, in
+// original order, identical regardless of how the parallel emission above was
+// scheduled.
 ShardLayout assemble_shards(const std::vector<const DiscoveredFunction*>& codegen_items,
                             const std::vector<std::string>& function_sources,
                             const DriverOptions& options) {
   std::vector<std::filesystem::path> shards;
   std::string shard_text;
   std::filesystem::path shard_path;
-  // Part 4 (shard ownership): each codegen item's shard membership is
-  // already a one-to-one function of its position in the deduplicated,
-  // address-sorted `codegen_items`/`function_sources` (no function can
-  // appear in two shards or twice in one - this loop visits `index` exactly
-  // once each, strictly increasing). `shard_function_count_current`/`_max`
-  // below are purely a diagnostic record of that fact (Part 9's
-  // codegen_max_functions_per_shard), not an enforcement mechanism.
+  // Each codegen item's shard membership is already a one-to-one function of
+  // its position in the deduplicated, address-sorted
+  // `codegen_items`/`function_sources` (no function can appear in two shards or
+  // twice in one - this loop visits `index` exactly once each, strictly
+  // increasing). `shard_function_count_current`/`_max` below are purely a
+  // diagnostic record of that fact (codegen_max_functions_per_shard),
+  // not an enforcement mechanism.
   std::size_t shard_function_count_current = 0;
   std::size_t shard_function_count_max = 0;
   std::size_t shard_bytes_current = 0;

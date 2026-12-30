@@ -25,20 +25,20 @@
 namespace xenon::core {
 
 bool XenonSession::register_kernel_object_exports() {
-  // Register xboxkrnl handle-based (Nt*) synchronization exports (Phase 1/3
-  // of the AC6 Runtime Readiness pass): NtCreateEvent, NtCreateSemaphore,
-  // NtReleaseSemaphore, NtCreateMutant, NtReleaseMutant,
-  // NtWaitForSingleObjectEx, NtWaitForMultipleObjectsEx, NtCreateTimer,
-  // NtCancelTimer, NtSetTimerEx - plus the raw-guest-memory-object (Ke*)
-  // variants (Event/Semaphore only - see xex_dispatcher_header.hpp for why
-  // Mutant is not supported here): KeInitializeEvent, KeInitializeSemaphore,
-  // KeResetEvent, KeReleaseSemaphore, KeSetEvent, KeWaitForMultipleObjects,
-  // KeWaitForSingleObject. kernel_process_
-  // does not exist yet at this point in a fresh session (it is created later
-  // by create_guest_process(), once a title is loaded) - like io_bridge_
-  // above, these lambdas capture `this` and dereference kernel_process_ at
-  // CALL time, not at registration time; by the time guest code can actually
-  // invoke one of these exports, create_guest_process() has already run.
+  // Register xboxkrnl handle-based (Nt*) synchronization exports:
+  // NtCreateEvent, NtCreateSemaphore, NtReleaseSemaphore, NtCreateMutant,
+  // NtReleaseMutant, NtWaitForSingleObjectEx, NtWaitForMultipleObjectsEx,
+  // NtCreateTimer, NtCancelTimer, NtSetTimerEx - plus the
+  // raw-guest-memory-object (Ke*) variants (Event/Semaphore only - see
+  // xex_dispatcher_header.hpp for why Mutant is not supported here):
+  // KeInitializeEvent, KeInitializeSemaphore, KeResetEvent, KeReleaseSemaphore,
+  // KeSetEvent, KeWaitForMultipleObjects, KeWaitForSingleObject.
+  // kernel_process_ does not exist yet at this point in a fresh session (it is
+  // created later by create_guest_process(), once a title is loaded) - like
+  // io_bridge_ above, these lambdas capture `this` and dereference
+  // kernel_process_ at CALL time, not at registration time; by the time guest
+  // code can actually invoke one of these exports, create_guest_process() has
+  // already run.
   {
     using SyncHandler = bool (*)(kernel::KernelProcess&, ExportCallContext&);
     struct SyncExportBinding {

@@ -1,11 +1,10 @@
 #pragma once
 
-// CapabilityReportBuilder (Phase 0 of the AC6 Runtime Readiness / Platform
-// Fidelity pass) aggregates named diagnostic sections - import capability
+// CapabilityReportBuilder aggregates named diagnostic sections - import capability
 // classification, fallback-execution accounting, GPU telemetry, boot
 // checkpoints, kernel-object liveness, title-update identity, and so on -
 // from any subsystem into one JsonValue document. This is the single sink
-// every diagnostic/telemetry addition in that pass feeds into, so no
+// every diagnostic feeds into, so no
 // subsystem needs its own bespoke report-aggregation mechanism.
 //
 // Deliberately game-agnostic: nothing here accepts or stores a title-specific

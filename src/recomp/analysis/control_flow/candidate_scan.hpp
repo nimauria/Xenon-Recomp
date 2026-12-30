@@ -5,7 +5,7 @@
 //
 //   candidate_analysis.cpp  short-circuits, extent bounds, compilation
 //   primary_scan.cpp        linear decode of the primary range
-//   function_chunks.cpp     declared FunctionChunk (Part 14) ingestion
+//   function_chunks.cpp     declared FunctionChunk ingestion
 //   local_cfg_closure.cpp   out-of-line local CFG closure, tail-call promotion
 //
 // A scan is created, used and destroyed by one worker thread; it only reads

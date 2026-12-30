@@ -14,13 +14,12 @@ void XenonSession::reach_boot_checkpoint(BootCheckpoint checkpoint) {
       });
 }
 
-// Part 15 of the AC6 Runtime Readiness pass ("boot phase checkpoints"):
-// closes the gap between the 3 checkpoints wired at their own direct call
-// sites (XexLoaded, EntryStarted, FirstGuestThread - none of which are
-// export calls) and the remaining ones, which are all first-observed
-// through a specific real guest export call. Ordinals are the same real,
-// already-verified ones their own export registration files use (see the
-// comment at each case) - never guessed.
+// Closes the gap between the 3 checkpoints wired at their own direct call sites
+// (XexLoaded, EntryStarted, FirstGuestThread - none of which are export calls)
+// and the remaining ones, which are all first-observed through a specific real
+// guest export call. Ordinals are the same real, already-verified ones their
+// own export registration files use (see the comment at each case) - never
+// guessed.
 void XenonSession::observe_boot_checkpoint_from_export_call(
     std::string_view module, std::uint32_t ordinal, const cpu::CpuState& state) {
   // Runs after every export call: leave before any string work unless the

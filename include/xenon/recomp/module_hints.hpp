@@ -46,22 +46,20 @@ class ModuleCatalog {
   std::vector<const ModuleHintProvider*> providers_;
 };
 
-// Production source of Analysis Hint Schema V2 data (Part 2 of the
-// Gracemeria readiness pass) - distinct from the legacy ModuleHintProvider
-// above, which stays supported unchanged for existing callers/tests. A real
-// implementation (see module_hint_provider.hpp's FileModuleHintProvider)
-// reads installed module package data from disk; this interface is what the
-// Recomp Driver actually calls.
+// Production source of Analysis Hint Schema V2 data - distinct from the legacy
+// ModuleHintProvider above, which stays supported unchanged for existing
+// callers/tests. A real implementation (see module_hint_provider.hpp's
+// FileModuleHintProvider) reads installed module package data from disk; this
+// interface is what the Recomp Driver actually calls.
 class ModuleHintProviderV2 {
  public:
   virtual ~ModuleHintProviderV2() = default;
 
-  // Supplies the hint set scoped to `identity` (the executable actually
-  // being analyzed - see xbox::compute_effective_identity()). Returns false
-  // with `error` set when this provider has no hint set for that exact
-  // revision - a hard failure the caller must not paper over with a
-  // different revision's data (Part 2.5: "fail clearly", never the
-  // nearest-looking revision).
+  // Supplies the hint set scoped to `identity` (the executable actually being
+  // analyzed - see xbox::compute_effective_identity()). Returns false with
+  // `error` set when this provider has no hint set for that exact revision - a
+  // hard failure the caller must not paper over with a different revision's
+  // data ("fail clearly", never the nearest-looking revision).
   [[nodiscard]] virtual bool provide(const xbox::XexEffectiveIdentity& identity,
                                      analysis::AnalysisHintSetV2& out_hint_set,
                                      std::string& error) const = 0;

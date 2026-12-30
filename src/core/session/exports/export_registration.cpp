@@ -83,9 +83,9 @@ bool XenonSession::register_process_free_kernel_exports() {
     }
   }
 
-  // Register xboxkrnl guest timebase/timing exports (Phase 1 of the AC6
-  // Runtime Readiness pass): KeQueryPerformanceFrequency, KeQuerySystemTime,
-  // KeDelayExecutionThread, KeStallExecutionProcessor.
+  // Register xboxkrnl guest timebase/timing exports:
+  // KeQueryPerformanceFrequency, KeQuerySystemTime, KeDelayExecutionThread,
+  // KeStallExecutionProcessor.
   if (!xbox::register_xboxkrnl_time_exports(export_registry_)) {
     set_error("Failed to register xboxkrnl time exports");
     return false;
@@ -336,12 +336,12 @@ bool XenonSession::register_session_bound_kernel_exports() {
     }
   }
 
-  // Register ExCreateThread (Phase 1/2 of the AC6 Runtime Readiness pass).
-  // Ordinal 0x0D verified against the xenia-project/xenia xboxkrnl export
-  // table (xboxkrnl_table.inc). A private XenonSession method rather than a
-  // free function like the sync exports above: spawning a real
-  // guest-executing thread needs compiled_registry_binder_/dynamic_fallback_/
-  // memory_/the XEX's TLS template, not just kernel_process_.
+  // Register ExCreateThread. Ordinal 0x0D verified against the
+  // xenia-project/xenia xboxkrnl export table (xboxkrnl_table.inc). A private
+  // XenonSession method rather than a free function like the sync exports
+  // above: spawning a real guest-executing thread needs
+  // compiled_registry_binder_/dynamic_fallback_/ memory_/the XEX's TLS
+  // template, not just kernel_process_.
   {
     core::ExportDescriptor descriptor{};
     descriptor.library = "xboxkrnl.exe";

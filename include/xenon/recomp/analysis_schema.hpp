@@ -1,13 +1,13 @@
 #pragma once
 
-// Program Analysis Hint Schema V2 (Part 1 of the Project Gracemeria readiness
-// pass). Additive to the existing xenon::recomp::ModuleHint (driver.hpp),
-// which remains supported unchanged for simple titles/tests - this schema
-// exists because a complex commercial title (Ace Combat 6) needs to express
-// function chunks/parent relationships, explicit switch-table targets, known
-// indirect call/branch targets, native CRT/heap replacements, setjmp/longjmp
-// runtime-helper identities, and revision-scoped data/ignored/invalid-code
-// regions, none of which the plain ModuleHint model can represent.
+// Program Analysis Hint Schema V2. Additive to the existing
+// xenon::recomp::ModuleHint (driver.hpp), which remains supported unchanged for
+// simple titles/tests - this schema exists because a complex commercial title
+// (Ace Combat 6) needs to express function chunks/parent relationships,
+// explicit switch-table targets, known indirect call/branch targets, native
+// CRT/heap replacements, setjmp/longjmp runtime-helper identities, and
+// revision-scoped data/ignored/invalid-code regions, none of which the plain
+// ModuleHint model can represent.
 //
 // Modeled after inspecting sal063/AC6_recomp's public ac6recomp_config.toml
 // (research reference per CLAUDE.md - reimplemented independently, not
@@ -55,8 +55,8 @@ enum class FunctionFlags : std::uint32_t {
 }
 
 // A single function's static-analysis hint. Only `address` is required;
-// automatic analysis remains primary (Part 1.4) - explicit end/size only
-// resolve ambiguity the analyzer's own heuristics could not.
+// automatic analysis remains primary - explicit end/size only resolve ambiguity
+// the analyzer's own heuristics could not.
 struct FunctionHint {
   std::uint32_t address{};
   std::optional<std::uint32_t> end;    // exclusive end address, if known
@@ -86,7 +86,7 @@ enum class SwitchEntryFormat : std::uint8_t {
 };
 
 // Manual jump/switch-table metadata for sites automatic nearby-aligned-word
-// heuristics cannot safely resolve (Part 1.6). Either supply table_address/
+// heuristics cannot safely resolve. Either supply table_address/
 // entry_count/entry_format for the analyzer to decode, or supply
 // explicit_targets directly when even the table's shape is not safely
 // inferable; both may be given (explicit_targets always wins where present).
@@ -99,14 +99,13 @@ struct SwitchTableHint {
   std::vector<std::uint32_t> explicit_targets;
 };
 
-// A `bl`/indirect-call site whose possible target(s) are known even though
-// the target register's value cannot be determined statically. An empty
-// `targets` list is itself meaningful: it records that this site was
-// deliberately investigated and acknowledged as indirect (matching e.g.
-// AC6/ReXGlue's bare `indirect_calls = [addr, ...]` list), distinguishing it
-// in diagnostics from a site nothing ever looked at (Part 1.7 - "report
-// unresolved sites clearly" applies to sites with no hint at all, not to
-// these).
+// A `bl`/indirect-call site whose possible target(s) are known even though the
+// target register's value cannot be determined statically. An empty `targets`
+// list is itself meaningful: it records that this site was deliberately
+// investigated and acknowledged as indirect (matching e.g. AC6/ReXGlue's bare
+// `indirect_calls = [addr, ...]` list), distinguishing it in diagnostics from a
+// site nothing ever looked at ("report unresolved sites clearly" applies to
+// sites with no hint at all, not to these).
 struct KnownIndirectCall {
   std::uint32_t callsite{};
   std::vector<std::uint32_t> targets;
@@ -118,13 +117,12 @@ struct KnownIndirectBranch {
   std::vector<std::uint32_t> targets;
 };
 
-// Generic Xenon-owned CRT/heap replacement identities a module may bind a
-// guest address to (Part 1.10). Xenon supplies the actual implementation
-// (see native_replacements.hpp); a module only ever declares the mapping.
+// Generic Xenon-owned CRT/heap replacement identities a module may bind a guest
+// address to. Xenon supplies the actual implementation (see
+// native_replacements.hpp); a module only ever declares the mapping.
 // `Unsupported` is a real, reachable value - not a stub - covering a real
-// AC6/rexcrt symbol (e.g. XMemCpy) this build does not yet implement a
-// verified replacement for; the driver reports it, it never silently
-// no-ops.
+// AC6/rexcrt symbol (e.g. XMemCpy) this build does not yet implement a verified
+// replacement for; the driver reports it, it never silently no-ops.
 enum class NativeReplacementKind : std::uint8_t {
   Unsupported = 0,
   Memcpy,
@@ -162,21 +160,20 @@ struct NativeReplacement {
   std::string source_name;
 };
 
-// PPC/Xenon-toolchain nonvolatile-register prologue/epilogue "fall-through
-// ladder" spill helpers, in addition to SetJmp/LongJmp. These correspond
-// exactly to hedge-dev/XenonRecomp's own RecompilerConfig fields
-// (restGpr14Address, saveGpr14Address, restFpr14Address, saveFpr14Address,
-// restVmx14Address, saveVmx14Address, restVmx64Address, saveVmx64Address -
-// research reference only, reimplemented independently; see
-// docs/runtime/RUNTIME_HELPERS.md) - a real, title-independent compiler convention
-// used broadly by XenonRecomp-toolchain-based static recompilations (first
-// evidenced via Project Gaia's Sonic Unleashed/UnleashedRecomp SWA.toml
-// migration, see GENERIC_XENON_BLOCKERS.md), not something invented for one
-// title. Each kind has many callable *variants*, one per starting register
-// index the real toolchain emits a distinct fall-through entry point for
-// (Part 1.5) - see RuntimeHelper::register_start and
-// expand_runtime_helpers() below rather than declaring one enum value per
-// register count.
+// PPC/Xenon-toolchain nonvolatile-register prologue/epilogue "fall-through ladder"
+// spill helpers, in addition to SetJmp/LongJmp. These correspond exactly to
+// hedge-dev/XenonRecomp's own RecompilerConfig fields (restGpr14Address,
+// saveGpr14Address, restFpr14Address, saveFpr14Address, restVmx14Address,
+// saveVmx14Address, restVmx64Address, saveVmx64Address - research reference only,
+// reimplemented independently; see docs/runtime/RUNTIME_HELPERS.md) - a real,
+// title-independent compiler convention used broadly by
+// XenonRecomp-toolchain-based static recompilations (first evidenced via Project
+// Gaia's Sonic Unleashed/UnleashedRecomp SWA.toml migration, see
+// GENERIC_XENON_BLOCKERS.md), not something invented for one title. Each kind has
+// many callable *variants*, one per starting register index the real toolchain
+// emits a distinct fall-through entry point for - see
+// RuntimeHelper::register_start and expand_runtime_helpers() below rather than
+// declaring one enum value per register count.
 enum class RuntimeHelperKind : std::uint8_t {
   SetJmp,
   LongJmp,
@@ -225,16 +222,16 @@ enum class RuntimeHelperKind : std::uint8_t {
 // displacement. Only meaningful for register-range kinds.
 [[nodiscard]] std::uint32_t runtime_helper_register_stride(RuntimeHelperKind kind) noexcept;
 
-// A title-specific runtime-helper implementation address (Part 1.9). Xenon
-// models this generically; no address is ever hard-coded into Xenon core.
-// For the 8 register-range kinds, `address` is the family's single
-// toolchain-declared BASE address (the lowest register-count variant, e.g.
-// XenonRecomp's `restGpr14Address`) and `register_start` is that base
-// variant's starting register (e.g. 14, or 64 for the extended VMX128
-// family) - Xenon itself derives every other callable variant address in
-// the family (see expand_runtime_helpers()), rather than the module
-// declaring one entry per register count. Absent (nullopt) for SetJmp/
-// LongJmp, which denote exactly one address each.
+// A title-specific runtime-helper implementation address. Xenon models this
+// generically; no address is ever hard-coded into Xenon core. For the 8
+// register-range kinds, `address` is the family's single toolchain-declared
+// BASE address (the lowest register-count variant, e.g. XenonRecomp's
+// `restGpr14Address`) and `register_start` is that base variant's starting
+// register (e.g. 14, or 64 for the extended VMX128 family) - Xenon itself
+// derives every other callable variant address in the family (see
+// expand_runtime_helpers()), rather than the module declaring one entry per
+// register count. Absent (nullopt) for SetJmp/ LongJmp, which denote exactly
+// one address each.
 struct RuntimeHelper {
   std::uint32_t address{};
   RuntimeHelperKind kind{};
@@ -242,14 +239,14 @@ struct RuntimeHelper {
 };
 
 // Expands a possibly-compact runtime helper list - where each register-range
-// kind (Part 1.5) declares only its family's lowest-numbered callable
-// variant - into one concrete RuntimeHelper entry per actually-callable
-// variant address, using the exact address/register-count formula
-// XenonRecomp's own toolchain convention uses (its Analyse() function).
-// SetJmp/LongJmp entries pass through unchanged (they already denote
-// exactly one address). The result may contain far more entries than the
-// input; callers needing "is this address a runtime helper" should query
-// the expanded list, not `AnalysisHintSetV2::runtime_helpers` directly.
+// kind declares only its family's lowest-numbered callable variant - into one
+// concrete RuntimeHelper entry per actually-callable variant address, using the
+// exact address/register-count formula XenonRecomp's own toolchain convention
+// uses (its Analyse() function). SetJmp/LongJmp entries pass through unchanged
+// (they already denote exactly one address). The result may contain far more
+// entries than the input; callers needing "is this address a runtime helper"
+// should query the expanded list, not `AnalysisHintSetV2::runtime_helpers`
+// directly.
 [[nodiscard]] std::vector<RuntimeHelper> expand_runtime_helpers(
     const std::vector<RuntimeHelper>& helpers);
 
@@ -272,33 +269,32 @@ struct SymbolHint {
   std::string name;
 };
 
-// A literal PPC instruction-word content match, evaluated during the
-// analyzer's linear disassembly scan - distinct from RegionHint, which is
-// address-range-based. Matches hedge-dev/XenonRecomp's own
-// `invalidInstructions` convention (`std::unordered_map<word, skip_bytes>`,
-// consulted at every scan position via `config.invalidInstructions.find(
-// ByteSwap(*(uint32_t*)data))` - research reference only, reimplemented
-// independently; see docs/runtime/RUNTIME_HELPERS.md and GENERIC_XENON_BLOCKERS.md
-// for the evidence this is a content rule, not an address, e.g. real SWA.toml
-// entries `data = 0x00000000 # Padding` / `data = 0x00485645 # End of .text`
-// which are not plausible guest addresses at all): whenever the exact 4-byte
-// big-endian instruction word at the current scan position matches `value`
-// (masked by `mask`; default all-ones means an exact match), the scanner
-// treats it and the next `skip_bytes` bytes as non-code/embedded data and
-// ends the current function/chunk's decode there (Part 2.2 - "classify
-// matching word as embedded data" / "mark instruction site invalid";
-// deliberately NOT a runtime illegal-instruction trap, since that is not
-// what this metadata means).
+// A literal PPC instruction-word content match, evaluated during the analyzer's
+// linear disassembly scan - distinct from RegionHint, which is
+// address-range-based. Matches hedge-dev/XenonRecomp's own `invalidInstructions`
+// convention (`std::unordered_map<word, skip_bytes>`, consulted at every scan
+// position via `config.invalidInstructions.find( ByteSwap(*(uint32_t*)data))` -
+// research reference only, reimplemented independently; see
+// docs/runtime/RUNTIME_HELPERS.md and GENERIC_XENON_BLOCKERS.md for the evidence
+// this is a content rule, not an address, e.g. real SWA.toml entries `data =
+// 0x00000000 # Padding` / `data = 0x00485645 # End of .text` which are not
+// plausible guest addresses at all): whenever the exact 4-byte big-endian
+// instruction word at the current scan position matches `value` (masked by `mask`;
+// default all-ones means an exact match), the scanner treats it and the next
+// `skip_bytes` bytes as non-code/embedded data and ends the current
+// function/chunk's decode there ("classify matching word as embedded data" / "mark
+// instruction site invalid"; deliberately NOT a runtime illegal-instruction trap,
+// since that is not what this metadata means).
 struct InstructionPatternHint {
   std::uint32_t value{};
   std::uint32_t mask{0xFFFFFFFFu};
   std::uint32_t skip_bytes{4u};
   std::string reason;
-  // Optional scope restriction (Part 2.3): when both are set, the pattern is
-  // only matched at scan positions within [scope_start, scope_end); when
-  // either is absent, matching applies globally across every scanned
-  // position, matching real XenonRecomp semantics (checked at every scan
-  // position with no address restriction).
+  // Optional scope restriction: when both are set, the pattern is only matched
+  // at scan positions within [scope_start, scope_end); when either is absent,
+  // matching applies globally across every scanned position, matching real
+  // XenonRecomp semantics (checked at every scan position with no address
+  // restriction).
   std::optional<std::uint32_t> scope_start;
   std::optional<std::uint32_t> scope_end;  // exclusive
 };
@@ -342,12 +338,12 @@ struct HookDeclaration {
   std::uint32_t jump_on_false{};
 };
 
-// A complete, versioned analysis hint set, scoped to one effective
-// executable revision (Part 1.3). `identity` must match the currently
-// loaded xbox::XexEffectiveIdentity exactly (title_id, media_id, and
+// A complete, versioned analysis hint set, scoped to one effective executable
+// revision. `identity` must match the currently loaded
+// xbox::XexEffectiveIdentity exactly (title_id, media_id, and
 // effective_image_hash) for this set to be eligible - see
-// hint_set_matches_identity() - so a base-executable hint set is never
-// silently applied to a title-update-patched revision or vice versa.
+// hint_set_matches_identity() - so a base-executable hint set is never silently
+// applied to a title-update-patched revision or vice versa.
 struct AnalysisHintSetV2 {
   int schema_version{kAnalysisSchemaVersion};
   std::string module_name;
@@ -368,18 +364,18 @@ struct AnalysisHintSetV2 {
 };
 
 // True when `hint_set.identity` is compatible with the executable actually
-// loaded (`effective`): title_id/media_id must match, and the effective
-// image hash must match exactly - never a "closest looking" fallback (Part
-// 1.3/2.5: wrong-revision hints must never be silently applied).
+// loaded (`effective`): title_id/media_id must match, and the effective image
+// hash must match exactly - never a "closest looking" fallback (wrong-revision
+// hints must never be silently applied).
 [[nodiscard]] bool hint_set_matches_identity(const AnalysisHintSetV2& hint_set,
                                              const xbox::XexEffectiveIdentity& effective) noexcept;
 
-// Structural validation independent of any particular executable (Part
-// 1.5's cycle/overlap checks, schema version, malformed ranges). Appends a
-// human-readable message per problem found to `errors` and returns true iff
-// none were found. Does not check identity scoping - see
-// hint_set_matches_identity() for that, which needs the loaded image and is
-// therefore checked separately by the provider/driver.
+// Structural validation independent of any particular executable: cycle/overlap
+// checks, schema version, malformed ranges. Appends a human-readable message
+// per problem found to `errors` and returns true iff none were found. Does not
+// check identity scoping - see hint_set_matches_identity() for that, which
+// needs the loaded image and is therefore checked separately by the
+// provider/driver.
 [[nodiscard]] bool validate_hint_set(const AnalysisHintSetV2& hint_set,
                                      std::vector<std::string>& errors);
 

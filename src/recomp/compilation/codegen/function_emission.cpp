@@ -25,15 +25,14 @@ AlternateEntriesByOwner collect_alternate_entries(const AnalysisReport& report) 
 }
 
 // Each item's shard membership is a pure function of its position in this
-// already-deterministic (guest-address-sorted) list, decided up front -
-// never by which worker happens to finish which item first (Part 16's
-// "stable sorted function addresses determine shard membership").
-// Direct-call symbols: the cases registry.cpp's lookup_compiled() returns
-// (generated_registry.cpp), so calling the symbol directly reaches the same
-// code as the lookup without a lookup per call. The register save/restore
-// helpers are header templates the compiler can inline into the call site:
-// AC6 made 5,574 calls into them through the lookup, and its audio mixer
-// spent 3.4% in the restore helper alone.
+// already-deterministic (guest-address-sorted) list, decided up front - never
+// by which worker happens to finish which item first ("stable sorted function
+// addresses determine shard membership"). Direct-call symbols: the cases
+// registry.cpp's lookup_compiled() returns (generated_registry.cpp), so calling
+// the symbol directly reaches the same code as the lookup without a lookup per
+// call. The register save/restore helpers are header templates the compiler can
+// inline into the call site: AC6 made 5,574 calls into them through the lookup,
+// and its audio mixer spent 3.4% in the restore helper alone.
 DirectCallSymbols build_direct_call_symbols(
     const std::vector<const DiscoveredFunction*>& codegen_items,
     const AlternateEntriesByOwner& alternate_entries_by_owner, const AnalysisReport& report) {

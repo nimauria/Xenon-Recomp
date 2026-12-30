@@ -187,7 +187,7 @@ bool nt_remove_io_completion_export(kernel::KernelProcess& process, ExportCallCo
 
 // NtCreateEvent (ordinal 0xD1)
 // Guest ABI: r3 = PHANDLE out, r4 = POBJECT_ATTRIBUTES (unnamed-only support -
-// a non-null value with a name is not looked up/deduplicated by this pass),
+// a non-null value with a name is not looked up or deduplicated),
 // r5 = EVENT_TYPE (0 = NotificationEvent/manual-reset, 1 =
 // SynchronizationEvent/auto-reset - the real, stable NT EVENT_TYPE enum),
 // r6 = initial state (BOOLEAN) -> r3 = NTSTATUS.

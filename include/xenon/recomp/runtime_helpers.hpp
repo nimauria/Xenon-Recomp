@@ -54,8 +54,8 @@ cpu::ExecutionResult longjmp_v2(cpu::ExecutionContext& context);
 inline constexpr std::int32_t kGprLrBaseOffset = -0x98;
 inline constexpr std::int32_t kGprLrLrOffset = kGprLrBaseOffset + 18 * 8;  // -0x08
 
-// FPR family: NOT independently confirmed against a real disassembly during
-// this pass (unlike GPR/VMX/VMX128 below) - a self-consistent placeholder
+// FPR family: NOT independently confirmed against a real disassembly
+// (unlike GPR/VMX/VMX128 below) - a self-consistent placeholder
 // placed clear of the other three families' confirmed offset ranges so a
 // function using multiple register classes together cannot alias its own
 // slots. Verify against a real title's disassembly before relying on this

@@ -76,13 +76,12 @@ void scan_primary_range(CandidateScan& scan) {
   value_analysis::PpcValueTracker value_tracker(ctx.image);
   std::vector<cpu::DecodedInstruction> value_history;
   value_history.reserve(std::min<std::size_t>(max_words, 256u));
-  // Part 8 (Recomp Analysis V3): a coarse "was there a bounds check
-  // recently" signal for the jump-table-recovery heuristic below - real
-  // compiler-generated switch dispatch almost always compares the index
-  // against a bound shortly before the indirect branch; an indirect branch
-  // with no compare anywhere nearby is weaker evidence that recovered
-  // "targets" are a real jump table rather than coincidentally
-  // pointer-shaped data.
+  // A coarse "was there a bounds check recently" signal for the
+  // jump-table-recovery heuristic below - real compiler-generated switch
+  // dispatch almost always compares the index against a bound shortly before
+  // the indirect branch; an indirect branch with no compare anywhere nearby is
+  // weaker evidence that recovered "targets" are a real jump table rather than
+  // coincidentally pointer-shaped data.
   std::size_t instructions_since_compare = 1000;
   for (std::size_t index = 0; index < max_words; ++index) {
     const auto address = static_cast<GuestAddress>(start + index * 4u);
@@ -129,9 +128,9 @@ void scan_primary_range(CandidateScan& scan) {
       break;
     }
     words.push_back(instruction.word);
-    // Part 4: corroborating evidence only - a recognized prologue opening at
-    // this candidate's very first instruction adds PrologueHeuristic to its
-    // sources, never creates a new candidate by itself.
+    // Corroborating evidence only - a recognized prologue opening at this
+    // candidate's very first instruction adds PrologueHeuristic to its sources,
+    // never creates a new candidate by itself.
     if (index == 0 && looks_like_function_prologue(instruction)) add_source(function, DiscoverySource::PrologueHeuristic);
     if (instructions_since_compare < 1000) ++instructions_since_compare;
     if (instruction.mnemonic().rfind("cmp", 0) == 0) instructions_since_compare = 0;
@@ -156,11 +155,10 @@ void scan_primary_range(CandidateScan& scan) {
         pending_direct_branch_targets.push_back({target, terminal_branch});
       } else if (instruction.info->format == cpu::InstructionFormat::XL &&
                 !(instruction.mnemonic() == "bclrx" && !instruction.lk())) {
-        // Schema V2 known-indirect-site resolution (Part 1.7/1.11): a site
-        // the module's own analysis metadata already investigated is
-        // reported and treated distinctly from one nothing ever looked at,
-        // and any known/decoded targets are seeded exactly like a direct
-        // branch/call.
+        // Schema V2 known-indirect-site resolution: a site the module's own
+        // analysis metadata already investigated is reported and treated
+        // distinctly from one nothing ever looked at, and any known/decoded
+        // targets are seeded exactly like a direct branch/call.
         //
         // An unconditional, non-linked bclrx ("blr") is excluded: it is an
         // ordinary function return, not an indirect branch needing
@@ -261,15 +259,14 @@ void scan_primary_range(CandidateScan& scan) {
           if (!resolved_by_dataflow) {
             result.unresolved.push_back({address, 0, instruction.lk() ? "indirect-call" : "indirect-branch",
                                          "target depends on runtime register state"});
-            // Part 8 (Recomp Analysis V3): only attempt jump-table recovery
-            // when a bounds check appeared recently - real compiler switch
-            // dispatch compares the index against a bound shortly before
-            // the indirect branch; without that corroborating evidence
-            // nearby, recovered "targets" are indistinguishable from
-            // coincidentally pointer-shaped data, so none are reported
-            // (stricter than treating every unresolved indirect branch as a
-            // possible table - Part 8's "reject arbitrary data that merely
-            // resembles pointers").
+            // Only attempt jump-table recovery when a bounds check appeared
+            // recently - real compiler switch dispatch compares the index
+            // against a bound shortly before the indirect branch; without that
+            // corroborating evidence nearby, recovered "targets" are
+            // indistinguishable from coincidentally pointer-shaped data, so
+            // none are reported (stricter than treating every unresolved
+            // indirect branch as a possible table: "reject arbitrary data that
+            // merely resembles pointers").
             if (!instruction.lk() && instructions_since_compare <= 8u) {
               const auto table_start = offset + index * 4u + 4u;
               const auto table_end = std::min(section->bytes.size(), table_start + 256u);

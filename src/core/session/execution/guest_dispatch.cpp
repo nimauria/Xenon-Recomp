@@ -291,10 +291,10 @@ XenonSession::GuestDispatchOutcome XenonSession::dispatch_guest_thread(
     const auto& info = fault.info();
     const auto record = kernel::ExceptionDispatcher::fault_to_exception(info);
     crash_exit_code = static_cast<std::uint32_t>(record.code);
-    // Phase 5 of the AC6 Runtime Readiness pass: scope this dispatch to the
-    // actual faulting thread (0 if none, e.g. a test harness invoking
-    // dispatch_guest_thread() directly) so a handler registered for one
-    // guest thread is never consulted for a different thread's fault.
+    // Scope this dispatch to the actual faulting thread (0 if none, e.g. a test
+    // harness invoking dispatch_guest_thread() directly) so a handler
+    // registered for one guest thread is never consulted for a different
+    // thread's fault.
     static_cast<void>(exception_dispatcher_.dispatch_exception(
         record, thread ? thread->thread_id() : 0u));
     crash_message = detail::describe_guest_memory_fault(

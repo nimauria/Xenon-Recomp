@@ -62,18 +62,18 @@ struct ArtifactCacheKey {
   // The module's EXPLICIT preparation/codegen compatibility identity
   // (FileModuleHintProvider::compatibility_version(), manifest.json's
   // "compatibilityVersion") - deliberately NOT the module's cosmetic display
-  // version. A module author bumps this only when something that can
-  // invalidate an already-compiled native module actually changed (native
-  // hook implementation, guest patch semantics); a metadata-only update
-  // (cover art, README, a display-version bump with no compatibility impact)
-  // leaves it untouched, so that alone must not force a rebuild (Part 16).
+  // version. A module author bumps this only when something that can invalidate
+  // an already-compiled native module actually changed (native hook
+  // implementation, guest patch semantics); a metadata-only update (cover art,
+  // README, a display-version bump with no compatibility impact) leaves it
+  // untouched, so that alone must not force a rebuild.
   std::string module_compatibility_version;
   // Stable hash of the exact AnalysisHintSetV2 content actually consumed for
   // this build (its JSON serialization, hashed with xbox::sha1). This is an
-  // additional, automatic safety net alongside module_compatibility_version:
-  // it changes whenever the analysis hints a module ships actually change,
-  // even if a module author forgets to bump compatibility_version, but never
-  // changes for a metadata/artwork-only update, matching Part 16 exactly.
+  // additional, automatic safety net alongside module_compatibility_version: it
+  // changes whenever the analysis hints a module ships actually change, even if
+  // a module author forgets to bump compatibility_version, but never changes
+  // for a metadata/artwork-only update.
   std::uint64_t hint_set_hash{};
   // Stable hash of distinct runtime-learned control-flow facts consumed by
   // analysis. Repeated hits of an already-known fact intentionally do not

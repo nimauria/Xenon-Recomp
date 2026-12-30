@@ -57,8 +57,8 @@ bool FileModuleHintProvider::provide(const xbox::XexEffectiveIdentity& identity,
 
   std::string analysis_text;
   if (!read_file(analysis_path, analysis_text)) {
-    // Part 2.5: a hard, explicit failure - never a silent fallback to a
-    // different revision's analysis data.
+    // A hard, explicit failure - never a silent fallback to a different
+    // revision's analysis data.
     error = "module '" + module_name_ + "' has no analysis data for effective executable revision " +
             revision_hex + " (expected " + analysis_path.string() + ")";
     return false;

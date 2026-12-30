@@ -23,28 +23,28 @@ struct DriverOptions {
   std::filesystem::path graph_cache;
   graph::Versions graph_versions;
   std::filesystem::path input;
-  // Automatic game preparation (Part 11): an already-parsed XexImage - e.g.
-  // the result of xbox::apply_title_update(), or simply xbox::parse_xex_image()
-  // run directly on bytes read out of a mounted disc image/package - to
-  // analyze in place of reading and parsing `input` from disk. When set,
-  // load_and_analyze() uses this image verbatim and never touches `input` at
-  // all, so a caller that already has the exact effective (optionally
-  // title-update-patched) executable in memory never needs to serialize it
-  // back out to a temporary file just to hand it to the driver. XEX Loader V2
-  // and the driver remain completely unaware of where the bytes originally
-  // came from (loose file, ISO, package) either way.
+  // Automatic game preparation: an already-parsed XexImage - e.g. the result of
+  // xbox::apply_title_update(), or simply xbox::parse_xex_image() run directly
+  // on bytes read out of a mounted disc image/package - to analyze in place of
+  // reading and parsing `input` from disk. When set, load_and_analyze() uses
+  // this image verbatim and never touches `input` at all, so a caller that
+  // already has the exact effective (optionally title-update-patched)
+  // executable in memory never needs to serialize it back out to a temporary
+  // file just to hand it to the driver. XEX Loader V2 and the driver remain
+  // completely unaware of where the bytes originally came from (loose file,
+  // ISO, package) either way.
   std::optional<xbox::XexImage> pre_parsed_image;
   std::filesystem::path output{"generated"};
   std::filesystem::path hints_file;
   std::vector<ModuleHint> hints;
   std::vector<const ModuleHintProvider*> module_providers;
-  // Analysis Hint Schema V2 (Part 1/2). Either supply a ready-made hint set
-  // directly (hint_set_v2) or a provider that resolves one from the
-  // effective executable identity computed from `input` (hint_provider_v2) -
-  // production callers (the CLI, XenonSession-adjacent tooling) use the
-  // latter; tests may use either. When both are given, hint_provider_v2's
-  // result takes precedence and hint_set_v2 is ignored (a directly-supplied
-  // hint set is meant for tests/manual invocation, not production).
+  // Analysis Hint Schema V2. Either supply a ready-made hint set directly
+  // (hint_set_v2) or a provider that resolves one from the effective executable
+  // identity computed from `input` (hint_provider_v2) - production callers (the
+  // CLI, XenonSession-adjacent tooling) use the latter; tests may use either.
+  // When both are given, hint_provider_v2's result takes precedence and
+  // hint_set_v2 is ignored (a directly-supplied hint set is meant for
+  // tests/manual invocation, not production).
   std::optional<analysis::AnalysisHintSetV2> hint_set_v2;
   const ModuleHintProviderV2* hint_provider_v2{nullptr};
   // C++ sources implementing the hint set's instruction hooks, compiled into
@@ -83,12 +83,11 @@ struct DriverOptions {
   }
   bool allow_partial{false};
 
-  // Worker-count configuration (Part 3/16 of the Recomp Analysis V2 pass).
-  // nullopt = auto (resolve_worker_count(), roughly hardware_concurrency-1);
-  // 1 = deterministic single-thread mode, kept available for debugging;
-  // N = an explicit worker count. `analysis_jobs` governs per-function
-  // static analysis (load_and_analyze()); `codegen_jobs` governs generated
-  // C++ emission (generate_project()). Both default to auto.
+  // Worker-count configuration. nullopt = auto (resolve_worker_count(), roughly
+  // hardware_concurrency-1); 1 = deterministic single-thread mode, kept
+  // available for debugging; N = an explicit worker count. `analysis_jobs`
+  // governs per-function static analysis (load_and_analyze()); `codegen_jobs`
+  // governs generated C++ emission (generate_project()). Both default to auto.
   std::optional<std::size_t> analysis_jobs;
   std::optional<std::size_t> codegen_jobs;
 
@@ -112,12 +111,12 @@ struct DriverOptions {
   // reaches a real terminator before colliding with already-owned code.
   bool recover_unowned_gaps{true};
 
-  // Progress milestones (Part 18). Invoked synchronously from whichever
-  // thread is driving the current phase - load_and_analyze()/
-  // generate_project() never call it concurrently from two threads at once
-  // (progress is aggregated to a single reporting point, not emitted
-  // per-worker), so a caller needs no locking of its own. May be empty
-  // (the default): both functions run identically either way.
+  // Progress milestones. Invoked synchronously from whichever thread is driving
+  // the current phase - load_and_analyze()/ generate_project() never call it
+  // concurrently from two threads at once (progress is aggregated to a single
+  // reporting point, not emitted per-worker), so a caller needs no locking of
+  // its own. May be empty (the default): both functions run identically either
+  // way.
   std::function<void(const std::string&)> progress;
 };
 

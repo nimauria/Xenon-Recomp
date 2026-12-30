@@ -46,8 +46,8 @@ std::string format_report_json(const AnalysisReport& report) {
       << ", \"register_restore_helpers\": " << diagnostics.register_restore_helpers
       << ", \"instruction_patterns_loaded\": " << diagnostics.instruction_patterns_loaded
       << ", \"instruction_pattern_matches\": " << diagnostics.instruction_pattern_matches
-      // Performance/parallelism diagnostics (Part 19) - purely additive
-      // fields; a consumer that only reads the counters above is unaffected.
+      // Performance/parallelism diagnostics - purely additive fields; a
+      // consumer that only reads the counters above is unaffected.
       << ", \"candidate_functions_total\": " << diagnostics.candidate_functions_total
       << ", \"function_candidates_rejected_nonexec\": " << diagnostics.function_candidates_rejected_nonexec
       << ", \"function_candidates_rejected_unaligned\": " << diagnostics.function_candidates_rejected_unaligned
@@ -115,10 +115,9 @@ std::string format_report_json(const AnalysisReport& report) {
         << ", \"return_behavior_explicit\": " << (function.return_behavior_explicit ? "true" : "false")
         << ", \"has_explicit_return\": " << (function.has_explicit_return ? "true" : "false")
         << ", \"compiled\": " << (function.compiled ? "true" : "false");
-    // Provenance (Part 9): every DiscoverySource that contributed to this
-    // function being found - lets a real-title investigation answer "why
-    // does Xenon think this address is a function" without re-running
-    // analysis under a debugger.
+    // Provenance: every DiscoverySource that contributed to this function being
+    // found - lets a real-title investigation answer "why does Xenon think this
+    // address is a function" without re-running analysis under a debugger.
     out << ", \"sources\": [";
     for (std::size_t s = 0; s < function.sources.size(); ++s) {
       out << "\"" << discovery_source_name(function.sources[s]) << "\"";

@@ -205,11 +205,10 @@ int main(int argc, char** argv) {
     } else if (std::string(argv[index]) == "--no-knowledge-seed") {
       options.enable_knowledge_seeding = false;
     } else if (std::string(argv[index]) == "--jobs" && index + 1 < argc) {
-      // Part 3/16: shared --jobs flag controls both analysis and codegen
-      // worker counts. "auto" leaves both at their DriverOptions default
-      // (nullopt -> resolve_worker_count()'s hardware-derived policy);
-      // any other value must be a positive integer (1 == deterministic
-      // single-thread mode).
+      // Shared --jobs flag controls both analysis and codegen worker counts.
+      // "auto" leaves both at their DriverOptions default (nullopt ->
+      // resolve_worker_count()'s hardware-derived policy); any other value must
+      // be a positive integer (1 == deterministic single-thread mode).
       const std::string value = argv[++index];
       if (value != "auto") {
         try {
@@ -223,10 +222,10 @@ int main(int argc, char** argv) {
         }
       }
     } else if (std::string(argv[index]) == "--module" && index + 1 < argc) {
-      // Production ModuleHintProviderV2 construction (Part 2.3/2.4): the CLI
-      // is the "developer tooling" call site that actually builds a real
-      // provider and hands it to the Recomp Driver, rather than the
-      // provider only ever existing as an unused class.
+      // Production ModuleHintProviderV2 construction: the CLI is the "developer
+      // tooling" call site that actually builds a real provider and hands it to
+      // the Recomp Driver, rather than the provider only ever existing as an
+      // unused class.
       module_provider = std::make_unique<xenon::recomp::FileModuleHintProvider>(argv[++index]);
       if (!module_provider->manifest_loaded()) {
         std::cerr << tool << ": --module " << argv[index] << ": " << module_provider->manifest_error() << "\n";
@@ -240,11 +239,11 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  // Progress milestones (Part 18): printed to stderr so they never pollute
-  // --json/plain report output on stdout. A single reporting point (the
-  // driver only ever calls this from whichever thread is driving the
-  // current phase, never concurrently - see DriverOptions::progress) means
-  // no locking is needed here either.
+  // Progress milestones: printed to stderr so they never pollute --json/plain
+  // report output on stdout. A single reporting point (the driver only ever
+  // calls this from whichever thread is driving the current phase, never
+  // concurrently - see DriverOptions::progress) means no locking is needed here
+  // either.
   if (!quiet) options.progress = [](const std::string& message) { std::cerr << message << "\n"; };
   xenon::recomp::AnalysisReport report;
   std::string error;
@@ -369,9 +368,8 @@ int main(int argc, char** argv) {
                    "listing\n";
     }
 
-    // Phase 6 of the AC6 Runtime Readiness pass: four-state classification
-    // (not the previous binary resolved/unresolved) via
-    // xenon::core::classify_import() - a small, independently-tested
+    // Four-state classification (not the previous binary resolved/unresolved)
+    // via xenon::core::classify_import() - a small, independently-tested
     // function (tests/core/import_capability_report_tests.cpp), not logic
     // embedded only here:
     //   IMPLEMENTED - registered, not a stub, not flagged partial.
@@ -391,15 +389,14 @@ int main(int argc, char** argv) {
       std::string partial_note;
     };
 
-    // Part 6.1 of the Gracemeria readiness pass: group output by library so
-    // a commercial-title import list (potentially hundreds of entries) is
-    // actually reviewable. Audio exports are registered under the literal
-    // "xboxkrnl" library string (see src/audio/exports.cpp) rather than a
-    // distinct import module, so they are broken out as an "xboxkrnl
-    // (audio)" sub-group by resolved name prefix instead of by (nonexistent)
-    // separate module string.
-    // Variable exports carry no descriptor; each has its own guest address,
-    // which names it in the registry's variable table.
+    // Group output by library so a commercial-title import list (potentially
+    // hundreds of entries) is actually reviewable. Audio exports are registered
+    // under the literal "xboxkrnl" library string (see src/audio/exports.cpp)
+    // rather than a distinct import module, so they are broken out as an
+    // "xboxkrnl (audio)" sub-group by resolved name prefix instead of by
+    // (nonexistent) separate module string. Variable exports carry no
+    // descriptor; each has its own guest address, which names it in the
+    // registry's variable table.
     std::map<xenon::cpu::GuestAddress, std::string> variable_names;
     if (session_ready) {
       for (const auto& variable : session.exports()->enumerate_variables()) {
@@ -450,11 +447,10 @@ int main(int argc, char** argv) {
         }
       }
     }
-    // Reviewer feedback on the AC6 Runtime Readiness pass's capability
-    // report: a binary PASS/FAIL hides the difference between "every
-    // required import resolves with zero known gaps" and "every required
-    // import resolves, but some rely on a safe stub or a documented partial
-    // behavior gap" - the latter may still boot, just not gap-free. See
+    // A binary PASS/FAIL hides the difference between "every required import
+    // resolves with zero known gaps" and "every required import resolves, but
+    // some rely on a safe stub or a documented partial behavior gap" - the
+    // latter may still boot, just not gap-free. See
     // xenon::core::compute_import_capability_verdict().
     const auto overall_verdict = xenon::core::compute_import_capability_verdict(
         total_implemented, total_safe_stub, total_partial, total_missing);

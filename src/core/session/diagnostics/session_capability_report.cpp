@@ -44,15 +44,14 @@ JsonValue XenonSession::capability_report() const {
   CapabilityReportBuilder report = capability_report_builder_;
   report.set_run_fingerprint(fingerprint);
 
-  // Part 14 of the AC6 Runtime Readiness pass ("Runtime Fallback
-  // Accounting"), plus the reviewer's fallback_unique_pc_count/
-  // fallback_hot_pc_top_n addition: a title can "run" while secretly
-  // executing a large share of its guest code through the Gen 7 dynamic
-  // fallback safety net rather than AOT-compiled code. Computed fresh here
-  // (pull, not push) from the live atomics/sets each subsystem already
-  // maintains for its own purposes - no subsystem needs to proactively call
-  // set_section() on every fallback event, and nothing here is paid for
-  // unless a caller actually requests a report.
+  // Runtime fallback accounting, with fallback_unique_pc_count/
+  // fallback_hot_pc_top_n addition: a title can "run" while secretly executing
+  // a large share of its guest code through the Gen 7 dynamic fallback safety
+  // net rather than AOT-compiled code. Computed fresh here (pull, not push)
+  // from the live atomics/sets each subsystem already maintains for its own
+  // purposes - no subsystem needs to proactively call set_section() on every
+  // fallback event, and nothing here is paid for unless a caller actually
+  // requests a report.
   {
     JsonValue fallback = JsonValue::make_object();
     const std::uint64_t aot_blocks = code_cache_ ? code_cache_->aot_lookup_hits() : 0u;
@@ -107,8 +106,7 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("fallback", std::move(fallback));
   }
 
-  // Part 7 of the AC6 Runtime Readiness pass ("GPU capability / silent
-  // fallback audit"): a "gpu" section built from the live backend counters
+  // A "gpu" section built from the live backend counters
   // - see GpuUnsupportedCounters's doc comment on why these must reflect
   // reality rather than being tuned to read as zero. Omitted entirely (not
   // reported as zero) when no GPU backend exists yet, so a caller can tell
@@ -186,10 +184,9 @@ JsonValue XenonSession::capability_report() const {
 
     report.set_section("gpu", std::move(gpu_section));
 
-    // Part 9 of the AC6 Runtime Readiness pass ("shader coverage report").
-    // Shaders are discovered dynamically as the title streams
-    // ir::ShaderLoad commands, so this is a live snapshot, not a
-    // static "every shader known before boot" requirement.
+    // Shaders are discovered dynamically as the title streams ir::ShaderLoad
+    // commands, so this is a live snapshot, not a static "every shader known
+    // before boot" requirement.
     JsonValue shader_section = JsonValue::make_object();
     const auto coverage = gpu_->shader_coverage();
     shader_section.set("shadersDiscovered", static_cast<std::int64_t>(coverage.shaders_discovered));
@@ -203,11 +200,10 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("shader", std::move(shader_section));
   }
 
-  // Part 12 of the AC6 Runtime Readiness pass ("Title Update fidelity"):
   // "Base SHA1, TU identity, Effective SHA1, Effective version" as its own
   // section, distinct from runFingerprint's single effective_xex_sha1/
-  // tu_identity (which intentionally only describes what actually ran).
-  // Omitted (not zeroed) until a title is actually loaded.
+  // tu_identity (which intentionally only describes what actually ran). Omitted
+  // (not zeroed) until a title is actually loaded.
   if (effective_identity_) {
     JsonValue title_update_section = JsonValue::make_object();
     title_update_section.set(
@@ -226,15 +222,13 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("titleUpdate", std::move(title_update_section));
   }
 
-  // Part 17 of the AC6 Runtime Readiness pass: the whole-XEX import
-  // capability audit (Part 3/4's classify_import()/
+  // The whole-XEX import capability audit (classify_import()/
   // compute_import_capability_verdict(), already real and tested via
   // tools/recomp_tools.cpp's standalone import-scanner and
-  // tests/core/import_capability_report_tests.cpp) surfaced directly in
-  // the live session report, so a caller does not need to separately run
-  // the offline tool against the XEX file to get the same classification.
-  // Omitted until a title is loaded, matching "titleUpdate"/"gpu"'s own
-  // convention.
+  // tests/core/import_capability_report_tests.cpp) surfaced directly in the
+  // live session report, so a caller does not need to separately run the
+  // offline tool against the XEX file to get the same classification. Omitted
+  // until a title is loaded, matching "titleUpdate"/"gpu"'s own convention.
   if (loaded_xex_) {
     std::size_t implemented = 0u, safe_stub = 0u, partial = 0u, missing = 0u;
     JsonValue partial_notes = JsonValue::make_array();
@@ -272,15 +266,12 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("imports", std::move(imports_section));
   }
 
-  // Reviewer feedback addition 3 on the AC6 Runtime Readiness pass
-  // ("RunFingerprint + kernel-object liveness accounting"): RunFingerprint
-  // itself has existed since Phase 0 (see set_run_fingerprint() above); this
-  // is the liveness half. Surfaces real, live counts from
-  // kernel::ThreadManager/kernel::HandleTable - not a running total, a
-  // point-in-time snapshot, so a leak (a session whose live count keeps
-  // growing across many created-and-finished guest threads/objects instead
-  // of returning to baseline) is actually observable. Omitted until a
-  // kernel process exists, matching "gpu"/"shader"'s own convention.
+  // Kernel-object liveness accounting: live counts from kernel::ThreadManager/kernel::HandleTable -
+  // not a running total, a point-in-time snapshot, so a leak (a session whose
+  // live count keeps growing across many created-and-finished guest
+  // threads/objects instead of returning to baseline) is actually observable.
+  // Omitted until a kernel process exists, matching "gpu"/"shader"'s own
+  // convention.
   if (kernel_process_) {
     // Opportunistic reap before reading liveThreads below, so this figure
     // reflects real, current liveness rather than "threads ever created
@@ -300,10 +291,9 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("kernelObjects", std::move(kernel_objects_section));
   }
 
-  // Part 15 of the AC6 Runtime Readiness pass ("boot phase checkpoints"):
-  // always published (unlike "gpu"/"shader", this needs no subsystem to
-  // exist) - the reached checkpoints in the order they actually happened,
-  // so a stalled run makes the last real progress point obvious.
+  // Always published (unlike "gpu"/"shader", this needs no subsystem to exist)
+  // - the reached checkpoints in the order they actually happened, so a stalled
+  // run makes the last real progress point obvious.
   {
     JsonValue boot_section = JsonValue::make_object();
     JsonValue checkpoints = JsonValue::make_array();
@@ -314,13 +304,12 @@ JsonValue XenonSession::capability_report() const {
     report.set_section("boot", std::move(boot_section));
   }
 
-  // Part 17 of the AC6 Runtime Readiness pass ("AC6 capability report"),
-  // plus the reviewer's PASS/PASS_WITH_FALLBACK/FAIL addition: a single
-  // top-level verdict synthesized from every section already published
-  // above, rather than a separate subsystem of its own. This never invents
-  // new telemetry - it only reads counters/state each subsystem already
-  // maintains for its own diagnostic purposes, so the verdict can never
-  // read cleaner than the sections it is built from.
+  // The capability report, with the PASS/PASS_WITH_FALLBACK/FAIL addition: a
+  // single top-level verdict synthesized from every section already published
+  // above, rather than a separate subsystem of its own. This never invents new
+  // telemetry - it only reads counters/state each subsystem already maintains
+  // for its own diagnostic purposes, so the verdict can never read cleaner than
+  // the sections it is built from.
   //
   // FAIL is reserved for signals that mean part of the run could not
   // execute at all (a recorded session failure, or a loaded title whose
