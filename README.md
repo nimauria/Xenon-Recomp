@@ -138,9 +138,9 @@ ctest --test-dir build/windows-x64-debug --output-on-failure
 
 A full debug test run takes a while, because several tests build generated projects against the Xenon tree. Requirements, presets, CMake options, the launcher build and CI are in [Building and testing](docs/development/BUILDING.md). Diagnostic switches and tools are in [Diagnostics](docs/development/DIAGNOSTICS.md).
 
-[![Xenon implementation coverage summary](docs/coverage/summary.svg)](docs/coverage/README.md)
+[![How much of the Xbox 360 Xenon implements](https://raw.githubusercontent.com/nimauria/Xenon-Recomp/coverage/summary.svg)](https://github.com/nimauria/Xenon-Recomp/tree/coverage)
 
-The [coverage dashboard](docs/coverage/README.md), [report](docs/coverage/REPORT.md) and [audit candidates](docs/coverage/AUDIT.md) count audited source operations. They are lower bounds and do not measure game compatibility.
+This counts the kernel and system functions, CPU and shader instructions and GPU commands that Xenon implements. It does not say which games run. The [full report](https://github.com/nimauria/Xenon-Recomp/tree/coverage) lists each one, and [this page](docs/coverage/README.md) explains the numbers.
 
 ## Roadmap
 

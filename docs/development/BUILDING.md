@@ -135,15 +135,10 @@ long-path-aware manifest through [`cmake/CompilerOptions.cmake`](../../cmake/Com
 build Windows targets from a Visual Studio developer prompt so the Windows SDK
 resource and manifest tools are available.
 
-## Implementation coverage dashboard
+## Implementation coverage
 
-[![Xenon implementation coverage summary](../coverage/summary.svg)](../coverage/README.md)
+[![How much of the Xbox 360 Xenon implements](https://raw.githubusercontent.com/nimauria/Xenon-Recomp/coverage/summary.svg)](https://github.com/nimauria/Xenon-Recomp/tree/coverage)
 
-[Detailed dashboard](../coverage/README.md) · [Coverage report](../coverage/REPORT.md) · [Audit candidates](../coverage/AUDIT.md)
+[Full report](https://github.com/nimauria/Xenon-Recomp/tree/coverage) · [What the numbers mean and how to run the tool](../coverage/README.md)
 
-The dashboard's limits:
-
-- Its **inventory is derived from Xenon's source**: kernel export registrations, the PPC decoder catalogue, shader frontend forms and PM4 packet types. It is not a complete list of the Xbox 360 API or instruction set.
-- Its **percentages are lower bounds from audited evidence.** "Verified" requires a reviewed behaviour test whose CTest target passed in recorded CI.
-- **Unassessed operations are unknown, not unsupported.** Most entries have not been audited yet.
-- It **does not measure game compatibility.**
+The exports are counted against every known console export, and the instructions and commands against the ones Xenon decodes. The numbers do not measure game compatibility.

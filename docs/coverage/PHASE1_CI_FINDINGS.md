@@ -1,6 +1,6 @@
 # Phase 1 CI validation findings
 
-This file records observed CI results separately from the [kernel export metadata reconciliation](KERNEL_REFERENCE.md). A failed test is not automatically a confirmed runtime bug; its cause still needs investigation.
+This file records observed CI results separately from the kernel export metadata reconciliation. A failed test is not automatically a confirmed runtime bug; its cause still needs investigation.
 
 ## Existing branch runs inspected
 

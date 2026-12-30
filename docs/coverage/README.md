@@ -1,36 +1,61 @@
-# Xenon implementation coverage dashboard
+# How much of the Xbox 360 Xenon implements
 
-<a href="dashboard.html"><img src="summary.svg" alt="Open the interactive Xenon coverage dashboard"></a>
+[![Coverage summary](https://raw.githubusercontent.com/nimauria/Xenon-Recomp/coverage/summary.svg)](https://github.com/nimauria/Xenon-Recomp/tree/coverage)
 
-The [interactive dashboard](dashboard.html) follows the AnyPS5 progress-report pattern: it is a self-contained HTML page with searchable operations, area filters, status filters, grouped coverage maps and exact evidence paths. The compact [README summary](summary.svg) and legacy [SVG map](dashboard.svg) remain generated from the same source inventory and sparse audited manifest for embeds and no-JavaScript viewers.
+The current numbers are on the [`coverage` branch](https://github.com/nimauria/Xenon-Recomp/tree/coverage), which GitHub Actions updates after every push to `development-restructure`. It holds a report (`README.md`), the picture above (`summary.svg`), a searchable page (`index.html`) and the data behind them (`inventory.json`).
 
-The [generated coverage report](REPORT.md) gives exact counts and limitations. The separate [kernel export reference reconciliation](KERNEL_REFERENCE.md) compares Xenon's source registrations with a pinned Xenia research table. Its registration percentage does not measure implementation. This audit measures traced operations in selected Xenon source inventories. It does **not** measure game compatibility or the complete Xbox 360 API/ISA. An unassessed purple cell means the implementation and tests have not yet been audited; it does not assert that the operation is missing. Green requires a reviewed behavior-oriented test whose CTest target passed in the recorded CI evidence, blue has an implementation trace without test verification, amber is partial, orange is a stub, and grey is explicitly unimplemented. Each panel also lists its count per state, and the header shows the assessed source revision.
+The numbers count operations. They do not say which games run: most games use a small part of the kernel and system functions.
 
-The [Phase 2 metadata audit](PHASE2_METADATA_AUDIT.md) records corrected discrepancies and remaining source-inventory gaps.
+## What is counted
 
-## Automatic refresh
+| Area | Everything that is counted | Where the list comes from |
+| --- | --- | --- |
+| Kernel functions | Every known `xboxkrnl.exe` export | `tools/coverage/reference/`, taken from Xenia at a fixed revision |
+| System (XAM) functions | Every known `xam.xex` export | the same folder |
+| CPU instructions | Every PowerPC and VMX128 instruction Xenon decodes | `src/cpu/ppc/decoder/opcode_catalog.inc` |
+| Shader instructions | Every control-flow, ALU and fetch form | the shader decoder and translator |
+| GPU commands | Every packet type and type 3 command | `include/xenon/gpu/types.hpp` |
 
-The [coverage-refresh workflow](AUTOMATION.md) regenerates every file here from source and from existing Windows/Linux CTest results, then proposes the result as a bot pull request. It also records machine-readable per-operation data in [`inventory.json`](inventory.json), and review suggestions and validation problems in [`audit-candidates.json`](audit-candidates.json) and [AUDIT.md](AUDIT.md). The [verification policy](VERIFICATION_POLICY.md) defines what counts as verified and which changes need a human.
+The two export lists are research data, not an official list from Microsoft, and they do not say which console version had which export.
 
-## Inventories
+## What the states mean
 
-- Kernel: statically recoverable ordinal/name registrations and variables extracted from `src/xbox/exports/`, `src/audio/exports.cpp`, and `src/core/session/exports/`, grouped by subsystem. Audio exports are included even though their registration depends on build configuration. The ten-row diagnostic RTL table is validated against registration sources, not used as a denominator. Operations absent from Xenon source remain outside the dashboard inventory. The pinned Xenia table is a separate research reference, not an official or version-qualified console export inventory.
-- PPC: all `X(...)` rows in `src/cpu/ppc/decoder/opcode_catalog.inc`, grouped by its declared instruction family. These are recognized mnemonics, not proof of execution semantics.
-- Shader: `ControlFlowOpcode` declarations, ALU ranges and reserved scalar opcode from lowerer checks, texture fetch cases from the lowerer, and the decoder's vertex fetch opcode. These are frontend-recognized forms, not an exhaustive hardware instruction list. Scalar opcode 41 is reserved and excluded.
-- PM4: packet header types and `Type3Opcode` declarations in `include/xenon/gpu/types.hpp`, grouped by command processor classifiers. An IR passthrough is not full packet execution.
+| State | Meaning |
+| --- | --- |
+| Verified | A person checked that a test proves the behaviour, and that test passes in CI |
+| Tested | The source implements it, and a test that names it passes in CI |
+| Implemented | The source implements it, but no passing test is known to name it |
+| Partial | It works with a known limitation |
+| Stub | It only pretends to work |
+| Missing | It is not implemented |
 
-## Updating coverage
+"Working" is the first three together. The [verification policy](VERIFICATION_POLICY.md) has the exact rules.
 
-1. Change the authoritative source inventory when adding an opcode or export. Do not copy all inventory rows into the manifest.
-2. Add a sparse entry to `tools/coverage/coverage.json` for each operation whose behavior has been audited. Use the source-derived `id` shown in the SVG tooltip. Choose `verified`, `implemented_unverified`, `partial`, `stub`, or `unimplemented`. Include an implementation source path and an exact token in that file if the identifier itself is absent. A verified entry also needs a test path, an exact test token and `test_target` naming the CTest executable that compiles the source. Partial and unimplemented entries need an explanatory note; a placeholder should use the distinct `stub` state. If one test genuinely verifies two operations, mark both with `"shared_test": true` and explain the shared assertion in review.
-3. Ensure a verified test asserts behavior, not just that decoding or registration succeeds. Run the named CTest target and inspect its result. The generator checks that the test source belongs to a registered CTest executable; a source token alone does not establish that the test passed or asserts the intended behavior. If the test only checks registration, use `implemented_unverified` until a behavior test exists.
-4. Run `python3 -m unittest discover -s tools/coverage -p 'test_*.py' -v` and `python3 tools/coverage/generate.py`, then commit the manifest change. Committing the regenerated files is optional: if you leave them out, the coverage-refresh workflow proposes them. A newly verified entry stays shown as implemented, unverified until its CTest target has a recorded passing CI result. `python3 tools/coverage/generate.py --check` is the CI stale-asset check. It fails on stale dashboard content and warns on audit records that the workflow will refresh. The kernel reference snapshot stays pinned to its cited upstream commit; update it only after checking every changed ordinal, name, and kind against the new source revision.
+## Using the tool
 
-The scripts use only Python's standard library. Generation fails on duplicate or missing IDs, invalid states, missing evidence paths or tokens, unregistered test targets, broken `coverage-evidence:` tags, source-inventory extraction drift, and stale dashboard files. Its evidence check establishes traceability; semantic review and actual CTest execution remain separate. CI requires every selected CTest case to execute without failure, error, timeout or skip. See [CI badge relationships](CI_BADGES.md).
+`tools/coverage` is a small Rust program. It needs [Rust](https://rustup.rs) 1.88 or newer and nothing else, and does not need Xenon to be built. From the repository:
 
-## Remaining metadata work
+```sh
+cd tools/coverage
+cargo run -- generate   # writes build/coverage; open index.html in a browser
+cargo run -- check      # what CI requires
+cargo test
+```
 
-- Check the 668 reference entries without Xenon source registrations against actual title imports, console kernel versions, and any dynamic paths. The reference is a pinned research table; an authoritative version-qualified export inventory and reserved-ordinal classification are still needed.
-- Connect PPC catalog entries to per-opcode lifting, fallback, and semantic test metadata. Current decoder metadata does not identify stubs or tested execution paths.
-- Give Xenos ALU and fetch opcodes named source metadata and explicit test coverage tags; current numeric ranges and HLSL branches make semantic auditing difficult.
-- Distinguish PM4 packet parsing, normalized IR emission, backend execution, and tests per opcode. The type-3 enum and command classifier do not encode those layers.
+Test results come from GitHub Actions, so a plain `generate` shows nothing as tested or verified. Add `--published` to reuse the results on the `coverage` branch and to list what changed since. `cargo run -- --help` lists every command.
+
+`check --registry FILE` also compares the scan with the output of `import-scanner --registry`, which lists what a built Xenon really registers. The Windows and Linux workflows do this on every run, so the scan cannot quietly drift away from the program.
+
+## Adding or changing an operation
+
+A new instruction, command or export is counted without any extra step. Export registrations that declare a limitation are shown as partial or stub, with the reason given in the source.
+
+To record a reviewed state, edit `tools/coverage/coverage.json`:
+
+1. Add an entry with the operation's `id`, as shown in `inventory.json`.
+2. Set `state` to `verified`, `implemented_unverified`, `partial`, `stub` or `unimplemented`. The last three need a `note` that says why.
+3. Name the `implementation` file. If the operation's name is not in that file, add an `implementation_token` that is.
+4. A `verified` entry also needs `test`, `test_token` (normally the test function) and `test_target` (the name CTest knows it by). If one test really proves two operations, set `"shared_test": true` on both.
+5. Run `cargo run -- check`.
+
+See also [how the numbers are updated](AUTOMATION.md) and [the CI badges](CI_BADGES.md).
