@@ -36,7 +36,8 @@ struct HostOpenRegistry {
   };
 
   std::mutex mutex{};
-  std::unordered_map<std::string, std::vector<Record>> records{};
+  std::unordered_map<std::filesystem::path::string_type, std::vector<Record>>
+      records{};
   std::uint64_t next_id{1};
 };
 
@@ -52,10 +53,10 @@ struct HostOpenRegistry {
 }
 
 inline void release_open(const std::shared_ptr<HostOpenRegistry>& registry,
-                  std::string_view key, std::uint64_t id) noexcept {
+                  const std::filesystem::path::string_type& key, std::uint64_t id) noexcept {
   if (!registry || id == 0) return;
   std::scoped_lock lock(registry->mutex);
-  const auto it = registry->records.find(std::string(key));
+  const auto it = registry->records.find(key);
   if (it == registry->records.end()) return;
   auto& records = it->second;
   records.erase(std::remove_if(records.begin(), records.end(),

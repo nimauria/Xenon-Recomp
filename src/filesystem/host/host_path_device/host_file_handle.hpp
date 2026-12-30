@@ -12,7 +12,7 @@ class HostFileHandle final : public FileHandle {
  public:
   HostFileHandle(std::filesystem::path path, FileAccess access,
                  std::fstream stream, std::shared_ptr<HostOpenRegistry> registry,
-                 std::string open_key_value, std::uint64_t open_id)
+                 std::filesystem::path::string_type open_key_value, std::uint64_t open_id)
       : path_(std::move(path)),
         access_(access),
         stream_(std::move(stream)),
@@ -162,7 +162,7 @@ class HostFileHandle final : public FileHandle {
   mutable std::mutex mutex_{};
   std::fstream stream_{};
   std::shared_ptr<HostOpenRegistry> registry_{};
-  std::string open_key_{};
+  std::filesystem::path::string_type open_key_{};
   std::uint64_t open_id_{};
   std::uint64_t position_{};
 };
@@ -184,7 +184,7 @@ class HostFileHandleWin32 final : public FileHandle {
  public:
   HostFileHandleWin32(std::filesystem::path path, FileAccess access, HANDLE handle,
                       std::shared_ptr<HostOpenRegistry> registry,
-                      std::string open_key_value, std::uint64_t open_id)
+                      std::filesystem::path::string_type open_key_value, std::uint64_t open_id)
       : path_(std::move(path)),
         access_(access),
         handle_(handle),
@@ -341,7 +341,7 @@ class HostFileHandleWin32 final : public FileHandle {
   mutable std::mutex mutex_{};
   HANDLE handle_{INVALID_HANDLE_VALUE};
   std::shared_ptr<HostOpenRegistry> registry_{};
-  std::string open_key_{};
+  std::filesystem::path::string_type open_key_{};
   std::uint64_t open_id_{};
   std::uint64_t position_{};
 };

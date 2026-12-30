@@ -1,5 +1,7 @@
 #pragma once
 
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -21,5 +23,15 @@ namespace xenon::filesystem {
 [[nodiscard]] bool guest_wildcard_match(std::string_view pattern,
                                         std::string_view value) noexcept;
 [[nodiscard]] std::string guest_path_key(std::string_view path);
+
+// Guest file names are 8-bit strings and may hold any byte. These two
+// functions map one name (not a whole path) to the host and back without
+// depending on the PC's code page, and never throw on an unusual byte. On
+// Windows a byte is its Windows-1252 character, or the control character of
+// the same value where Windows-1252 has none; elsewhere bytes are kept as is.
+[[nodiscard]] std::filesystem::path host_name_from_guest(std::string_view name);
+// Empty when the host name has a character no guest name can express.
+[[nodiscard]] std::optional<std::string> guest_name_from_host(
+    const std::filesystem::path& name);
 
 }  // namespace xenon::filesystem

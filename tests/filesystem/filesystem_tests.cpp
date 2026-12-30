@@ -826,6 +826,68 @@ void test_stfs_package_source_and_materializer() {
   assert(corrupt_source.initialize() == fs::FsError::InvalidArgument);
 }
 
+// Disc and host names with characters outside the PC's code page used to throw
+// out of the extractor and the host device.
+void test_unusual_file_names() {
+  for (unsigned value = 1; value < 256; ++value) {
+    const std::string name(1, static_cast<char>(static_cast<unsigned char>(value)));
+    const auto back = fs::guest_name_from_host(fs::host_name_from_guest(name));
+    assert(back && *back == name);
+  }
+
+  // "pla<0x81><0xE9>.bin": the first byte has no Windows-1252 character.
+  const std::string odd = "pla\x81\xE9.bin";
+  TempDirectory temp;
+  auto image = make_test_gdfx(0x4E4D07D1u, 0xAABBCCDDu);
+  const std::string_view plain = "plane.bin";
+  const auto name_at = std::search(
+      image.begin(), image.end(), plain.begin(), plain.end(),
+      [](std::byte lhs, char rhs) { return std::to_integer<char>(lhs) == rhs; });
+  assert(name_at != image.end());
+  const auto name_offset = static_cast<std::size_t>(name_at - image.begin());
+  assert(odd.size() == plain.size());
+  for (std::size_t i = 0; i < odd.size(); ++i) {
+    image[name_offset + i] = static_cast<std::byte>(static_cast<unsigned char>(odd[i]));
+  }
+  write_bytes(temp.path() / "odd.iso", image);
+  fs::GdfxImageSource source(temp.path() / "odd.iso");
+  assert(source.initialize() == fs::FsError::None);
+
+  // The device root's own folder name is outside every 8-bit code page.
+  const auto root = temp.path() / std::filesystem::path(u8"\u6226\u95D8\u6A5F");
+#ifdef _WIN32
+  assert(fs::materialize_content_source(source, root) == fs::FsError::None);
+#else
+  // Some hosts only accept valid UTF-8 names; either way nothing may throw.
+  if (fs::materialize_content_source(source, root) != fs::FsError::None) return;
+#endif
+  fs::VirtualFileSystem vfs;
+  mount_host(vfs, root);
+  std::vector<fs::DirectoryEntry> entries;
+  assert(vfs.list("game:\\Data", entries) == fs::FsError::None);
+  assert(entries.size() == 1 && entries[0].name == odd);
+  std::unique_ptr<fs::FileHandle> file;
+  assert(vfs.open("game:\\data\\" + odd, fs::OpenOptions{}, file) == fs::FsError::None);
+  std::array<std::byte, 6> bytes{};
+  std::size_t read = 0;
+  assert(file->read(bytes, read) == fs::FsError::None);
+  assert(read == bytes.size() && bytes[0] == std::byte{'C'});
+
+#ifdef _WIN32
+  // A host file no guest name can express is left out of the listing.
+  std::ofstream(root / "Data" / std::filesystem::path(u8"\u6226.txt")) << "x";
+  assert(vfs.list("game:\\Data", entries) == fs::FsError::None);
+  assert(entries.size() == 1);
+#endif
+
+  // A ':' would write an alternate data stream instead of a file.
+  image[name_offset] = std::byte{'a'};
+  image[name_offset + 1] = std::byte{':'};
+  write_bytes(temp.path() / "stream.iso", image);
+  fs::GdfxImageSource stream(temp.path() / "stream.iso");
+  assert(stream.initialize() == fs::FsError::InvalidArgument);
+}
+
 void test_content_probe_and_xex_metadata() {
   constexpr std::uint32_t kTitleId = 0x4E4D07D1u;
   constexpr std::uint32_t kMediaId = 0x11223344u;
@@ -926,6 +988,7 @@ int main() {
   test_read_only_content_device_boundary();
   test_gdfx_image_source_and_vfs();
   test_stfs_package_source_and_materializer();
+  test_unusual_file_names();
   test_content_probe_and_xex_metadata();
   return 0;
 }

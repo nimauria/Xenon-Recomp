@@ -7,6 +7,8 @@
 #include <system_error>
 #include <vector>
 
+#include "xenon/filesystem/path.hpp"
+
 namespace xenon::filesystem {
 namespace {
 constexpr std::size_t kCopyBufferBytes = 256u * 1024u;
@@ -16,7 +18,8 @@ constexpr std::size_t kMaxEntries = 1'000'000;
 bool safe_segment(std::string_view name) noexcept {
   if (name.empty() || name == "." || name == "..") return false;
   for (const unsigned char c : name) {
-    if (c == 0 || c == '/' || c == '\\' || c < 0x20u) return false;
+    // ':' would name a drive or an alternate data stream on Windows.
+    if (c == '/' || c == '\\' || c == ':' || c < 0x20u) return false;
   }
   return true;
 }
@@ -39,7 +42,7 @@ FsError extract_directory(const ReadOnlyContentSource& source,
     const auto child_guest = guest_path.empty()
                                  ? entry.name
                                  : std::string(guest_path) + "\\" + entry.name;
-    const auto child_host = host_path / std::filesystem::path(entry.name);
+    const auto child_host = host_path / host_name_from_guest(entry.name);
 
     std::error_code ec;
     if (entry.info.is_directory) {

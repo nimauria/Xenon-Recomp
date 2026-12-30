@@ -5,12 +5,19 @@ namespace xenon::filesystem {
 
 namespace {
 
-[[nodiscard]] char ascii_lower(char value) noexcept {
-  if (value >= 'A' && value <= 'Z') return static_cast<char>(value - 'A' + 'a');
+using HostString = std::filesystem::path::string_type;
+
+template <typename Char>
+[[nodiscard]] Char ascii_lower(Char value) noexcept {
+  if (value >= Char{'A'} && value <= Char{'Z'}) {
+    return static_cast<Char>(value - Char{'A'} + Char{'a'});
+  }
   return value;
 }
 
-[[nodiscard]] bool ascii_iequal(std::string_view lhs, std::string_view rhs) noexcept {
+template <typename Char>
+[[nodiscard]] bool ascii_iequal(const std::basic_string<Char>& lhs,
+                                const std::basic_string<Char>& rhs) noexcept {
   if (lhs.size() != rhs.size()) return false;
   for (std::size_t i = 0; i < lhs.size(); ++i) {
     if (ascii_lower(lhs[i]) != ascii_lower(rhs[i])) return false;
@@ -31,9 +38,12 @@ namespace {
   return parts;
 }
 
-[[nodiscard]] std::string open_key(const std::filesystem::path& path) {
-  auto key = path.lexically_normal().generic_string();
-  std::transform(key.begin(), key.end(), key.begin(), ascii_lower);
+// Keyed by the host's own characters: a folder name outside the PC's code page
+// cannot be converted to a narrow string.
+[[nodiscard]] HostString open_key(const std::filesystem::path& path) {
+  auto key = path.lexically_normal().native();
+  std::transform(key.begin(), key.end(), key.begin(),
+                 ascii_lower<HostString::value_type>);
   return key;
 }
 
@@ -55,10 +65,10 @@ namespace {
 }
 
 [[nodiscard]] FsError reserve_open(
-    const std::shared_ptr<HostOpenRegistry>& registry, std::string_view key,
+    const std::shared_ptr<HostOpenRegistry>& registry, const std::filesystem::path::string_type& key,
     const OpenOptions& options, std::uint64_t& out_id) {
   std::scoped_lock lock(registry->mutex);
-  auto& records = registry->records[std::string(key)];
+  auto& records = registry->records[key];
   for (const auto& record : records) {
     if (!access_is_shared(options.access, record.share) ||
         !access_is_shared(record.access, options.share)) {
@@ -72,9 +82,9 @@ namespace {
 
 [[nodiscard]] bool delete_is_shared(
     const std::shared_ptr<HostOpenRegistry>& registry,
-    std::string_view key) noexcept {
+    const std::filesystem::path::string_type& key) noexcept {
   std::scoped_lock lock(registry->mutex);
-  const auto it = registry->records.find(std::string(key));
+  const auto it = registry->records.find(key);
   if (it == registry->records.end()) return true;
   return std::all_of(it->second.begin(), it->second.end(), [](const auto& record) {
     return has_share(record.share, ShareAccess::Delete);
@@ -144,7 +154,7 @@ bool HostPathDevice::path_is_within_root(const std::filesystem::path& path) cons
   for (; root_it != root_.end(); ++root_it, ++path_it) {
     if (path_it == path.end()) return false;
 #ifdef _WIN32
-    if (!ascii_iequal(root_it->string(), path_it->string())) return false;
+    if (!ascii_iequal(root_it->native(), path_it->native())) return false;
 #else
     if (*root_it != *path_it) return false;
 #endif
@@ -167,7 +177,7 @@ FsError HostPathDevice::resolve_existing(std::string_view relative_path,
 
   auto current = root_;
   for (const auto& part : split_relative(normalized)) {
-    std::filesystem::path candidate = current / std::filesystem::path(part);
+    std::filesystem::path candidate = current / host_name_from_guest(part);
     std::error_code ec;
     if (!std::filesystem::exists(candidate, ec)) {
       if (ec) return map_error(ec);
@@ -178,7 +188,8 @@ FsError HostPathDevice::resolve_existing(std::string_view relative_path,
       bool found = false;
       for (std::filesystem::directory_iterator it(current, ec), end; !ec && it != end;
            it.increment(ec)) {
-        if (ascii_iequal(it->path().filename().string(), part)) {
+        const auto name = guest_name_from_host(it->path().filename());
+        if (name && ascii_iequal(*name, part)) {
           candidate = it->path();
           found = true;
           break;
@@ -233,7 +244,7 @@ FsError HostPathDevice::resolve_for_creation(std::string_view relative_path,
   }
   if (existing_error != FsError::NotFound) return existing_error;
 
-  out_path = parent / std::filesystem::path(parts.back());
+  out_path = parent / host_name_from_guest(parts.back());
   const auto canonical_parent = std::filesystem::weakly_canonical(out_path.parent_path(), ec);
   if (ec) return map_error(ec);
   if (!path_is_within_root(canonical_parent)) return FsError::AccessDenied;
@@ -323,7 +334,7 @@ FsError HostPathDevice::open(std::string_view relative_path,
   if (share_error != FsError::None) return share_error;
   struct OpenReservationGuard {
     std::shared_ptr<HostOpenRegistry> registry;
-    std::string key;
+    std::filesystem::path::string_type key;
     std::uint64_t id{};
     bool committed{};
     ~OpenReservationGuard() {
@@ -407,7 +418,10 @@ FsError HostPathDevice::list(
   for (std::filesystem::directory_iterator it(path, ec), end; !ec && it != end;
        it.increment(ec)) {
     DirectoryEntry entry{};
-    entry.name = it->path().filename().string();
+    // A file the guest has no way to name cannot be opened by it either.
+    auto name = guest_name_from_host(it->path().filename());
+    if (!name) continue;
+    entry.name = std::move(*name);
     entry.info = make_info(it->path(), ec);
     if (ec) break;
     out_entries.push_back(std::move(entry));

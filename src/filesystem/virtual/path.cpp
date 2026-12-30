@@ -1,6 +1,7 @@
 #include "xenon/filesystem/path.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <vector>
 
@@ -17,6 +18,16 @@ namespace {
 [[nodiscard]] bool contains_nul(std::string_view value) noexcept {
   return value.find('\0') != std::string_view::npos;
 }
+
+#ifdef _WIN32
+// Windows-1252 characters for bytes 0x80-0x9F. The five bytes it leaves
+// undefined map to themselves, so every byte has exactly one character.
+constexpr std::array<wchar_t, 32> kHighControls{
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+#endif
 
 }  // namespace
 
@@ -245,6 +256,41 @@ std::string guest_path_key(std::string_view path) {
   std::string key(path);
   std::transform(key.begin(), key.end(), key.begin(), ascii_lower);
   return key;
+}
+
+std::filesystem::path host_name_from_guest(std::string_view name) {
+#ifdef _WIN32
+  std::wstring wide;
+  wide.reserve(name.size());
+  for (const char c : name) {
+    const auto byte = static_cast<unsigned char>(c);
+    wide.push_back(byte >= 0x80u && byte < 0xA0u ? kHighControls[byte - 0x80u]
+                                                 : static_cast<wchar_t>(byte));
+  }
+  return std::filesystem::path(std::move(wide));
+#else
+  return std::filesystem::path(std::string(name));
+#endif
+}
+
+std::optional<std::string> guest_name_from_host(const std::filesystem::path& name) {
+#ifdef _WIN32
+  std::string guest;
+  guest.reserve(name.native().size());
+  for (const wchar_t c : name.native()) {
+    if (c < 0x80 || (c >= 0xA0 && c <= 0xFF)) {
+      guest.push_back(static_cast<char>(static_cast<unsigned char>(c)));
+      continue;
+    }
+    const auto it = std::find(kHighControls.begin(), kHighControls.end(), c);
+    if (it == kHighControls.end()) return std::nullopt;
+    guest.push_back(static_cast<char>(
+        static_cast<unsigned char>(0x80 + (it - kHighControls.begin()))));
+  }
+  return guest;
+#else
+  return name.native();
+#endif
 }
 
 }  // namespace xenon::filesystem
