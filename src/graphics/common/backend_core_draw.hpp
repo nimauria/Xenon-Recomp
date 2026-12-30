@@ -243,8 +243,10 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       return decoded == decoded_shaders.end() || decoded->second.reflection.memory_exports != 0;
     };
     if (!may_export(draw->vertex_shader) &&
-        !(pixel_shader_runs(state) && may_export(draw->pixel_shader)))
+        !(pixel_shader_runs(state) && may_export(draw->pixel_shader))) {
+      draw_skip_reason = "no color or depth target bound";
       return;
+    }
   }
 #endif
   // Phase 15: the guest-memory mirror is populated lazily. Vertex fetches
@@ -498,9 +500,16 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     if (!bind_draw_samplers(*draw, state, bound_slot_states, constants)) return;
   }
   phases.at("textures");
-#ifdef XENON_HAS_DXC
-  if (memory && draw->vertex_shader.valid &&
-      draw->pixel_shader.valid) {
+  if (!draw->vertex_shader.valid || !draw->pixel_shader.valid) {
+    note_draw_without_shader(*draw);
+    return;
+  }
+#ifndef XENON_HAS_DXC
+  draw_skip_reason = "this build has no shader compiler";
+#else
+  if (!memory) {
+    draw_skip_reason = "no guest memory (outside a submission)";
+  } else {
     const auto vertex = shaders.find(draw->vertex_shader.hash);
     const auto pixel = shaders.find(draw->pixel_shader.hash);
     if (vertex == shaders.end() || pixel == shaders.end()) {
@@ -535,7 +544,10 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     };
     gather_memexport_ranges(decoded_vertex->second);
     if (pixel_runs) gather_memexport_ranges(decoded_pixel->second);
-    if (!color_count && !active_depth && !memexport_writable) return;
+    if (!color_count && !active_depth && !memexport_writable) {
+      draw_skip_reason = "no color or depth target bound";
+      return;
+    }
 
     phases.at("shader lookup");
     // Known memexport targets stay range-driven. Only shaders whose export
@@ -727,6 +739,7 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
     if (batch.topology == HostPrimitiveTopology::TriangleList &&
         raster.cull_front && raster.cull_back &&
         !vertex_memexport) {
+      draw_skip_reason = "both faces culled";
       return;
     }
     // Everything the pipeline is built from below: the register state, then
@@ -859,6 +872,9 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
                                     : (std::clamp)(
                                           state.raster.scissor_bottom, scissor_top,
                                           static_cast<std::int32_t>(render_height));
+    // Still recorded (a memory export runs), but it covers no pixel.
+    if (!memexport_writable && (scissor_right <= scissor_left || scissor_bottom <= scissor_top))
+      draw_skip_reason = "empty scissor";
     // The vertex shader maps render-target pixels to host NDC over the whole
     // render target, which is the host viewport (XenonDrawState[3].yz).
     const std::array<float, 2> pixels_to_ndc{2.0f / float(render_width),
@@ -935,6 +951,7 @@ void BackendCore<Derived, Api>::consume_draw(const ir::DrawPacket* draw,
       error = queue.error();
       return;
     } else if (draw_record_failed) {
+      draw_skip_reason = "its indices could not be uploaded";
       return;
     }
     probe_draw_output(*draw, state.color_targets[0].format, color_count, active_targets,

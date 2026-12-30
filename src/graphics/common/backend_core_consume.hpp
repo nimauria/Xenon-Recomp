@@ -150,6 +150,7 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
     // this command succeeded.
     auto previous_error = std::move(error);
     error.clear();
+    draw_skip_reason = nullptr;
     const bool resolve = state.edram_mode == EdramMode::Copy;
     if (resolve) {
       if (tracing()) {
@@ -193,6 +194,12 @@ void BackendCore<Derived, Api>::consume(const ir::Command& command) {
       consume_draw(draw, state);
       if (tracing() && !error.empty()) trace("  draw failed: " + error);
       report_slow("draw");
+    }
+    if (post_pass_history_enabled()) {
+      post_pass_history().finished_draw(
+          draw->register_generation,
+          !error.empty() ? std::string_view(error)
+                         : std::string_view(draw_skip_reason ? draw_skip_reason : ""));
     }
     if (error.empty()) {
       if (resolve) ++performance.resolve_operations;

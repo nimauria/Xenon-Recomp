@@ -52,6 +52,10 @@ struct GpuPerformanceCounters {
   // possibly the front buffer, unwritten.
   std::uint64_t failed_draws{};
   std::uint64_t failed_resolves{};
+  // Draws that reached the backend with no vertex or no pixel shader loaded,
+  // so nothing was drawn. A title loads both before it draws: anything but
+  // zero means Xenon lost a shader load.
+  std::uint64_t draws_without_shader{};
   // Tile sets handed from one native image to another on the GPU, without
   // a round trip through canonical EDRAM.
   std::uint64_t direct_edram_transfers{};

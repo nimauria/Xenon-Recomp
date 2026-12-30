@@ -1619,6 +1619,10 @@ class BackendCore {
     std::array<std::uint32_t, 12> vertex_words{};
     std::uint8_t vertex_word_count{};
   };
+  // Why consume_draw() left the current draw out without an error (its host
+  // work would change nothing the guest can see, or it has no shader); null
+  // when it was drawn.
+  const char* draw_skip_reason{};
   static constexpr std::size_t kDrawTrailLength = 48;
   std::array<DrawTrailEntry, kDrawTrailLength> draw_trail{};
   std::size_t draw_trail_count{};
@@ -1882,6 +1886,20 @@ class BackendCore {
         xenon::logging::Level::Info, "gpu",
         "resolve snapshots: " + std::to_string(snapshots.size()) + " resolves, " +
             std::to_string(written) + " images");
+  }
+
+  // The guest never draws without shaders, so this is a lost shader load. Not
+  // a failure of the backend (`error` stays clear), but never silent.
+  void note_draw_without_shader(const ir::DrawPacket& draw) {
+    draw_skip_reason = "no vertex or pixel shader loaded";
+    const auto count = ++performance.draws_without_shader;
+    if (count > 16u && count % 1000u != 0u) return;
+    xenon::logging::Logger::instance().log(
+        xenon::logging::Level::Warning, "gpu",
+        "draw not drawn (#" + std::to_string(count) + "): no " +
+            (draw.vertex_shader.valid ? "pixel" : draw.pixel_shader.valid ? "vertex"
+                                                                          : "vertex or pixel") +
+            " shader loaded");
   }
 
   // The frame-anomaly watch's record of screen-wide passes (post_history.hpp).

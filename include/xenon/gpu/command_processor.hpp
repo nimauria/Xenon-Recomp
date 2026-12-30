@@ -75,6 +75,8 @@ class CommandProcessor {
     std::uint64_t shader_store_packets{};
     std::uint64_t shader_store_dwords{};
     std::uint64_t invalidate_state_packets{};
+    // Stages those packets named (mask bits 0x100 vertex, 0x200 pixel). The
+    // loaded shaders stay active: only cached state pointers are dropped.
     std::uint64_t shader_invalidations{};
     std::uint64_t event_packets{};
     std::uint64_t event_memory_writes{};
@@ -359,6 +361,9 @@ class CommandProcessor {
   void execute_constant_packet(Reader& reader, const PacketHeader& header);
   // Adds a packet its predicate left out to the flash record (post_history).
   void note_predicated_skip(const PacketHeader& header) const;
+  // The contents of a command buffer as they are now (0: unreadable).
+  [[nodiscard]] std::uint64_t hash_command_memory(std::uint32_t address,
+                                                  std::uint32_t dwords) const;
   void execute_mem_write(std::span<const std::uint32_t> payload);
   void execute_reg_rmw(std::span<const std::uint32_t> payload);
   void execute_reg_to_mem(std::span<const std::uint32_t> payload);
@@ -378,7 +383,8 @@ class CommandProcessor {
   void execute_event_write_extent(std::span<const std::uint32_t> payload);
   void execute_viz_query(std::span<const std::uint32_t> payload);
   void execute_interrupt(std::span<const std::uint32_t> payload);
-  void execute_draw(Type3Opcode opcode, bool predicate,
+  // `packet_address`: where the packet's header was read from, for the history.
+  void execute_draw(Type3Opcode opcode, bool predicate, std::uint32_t packet_address,
                     std::vector<std::uint32_t> payload);
   void write_physical_dword(std::uint32_t address_with_endian,
                             std::uint32_t logical_value);

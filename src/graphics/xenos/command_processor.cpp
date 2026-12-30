@@ -271,6 +271,10 @@ class CommandProcessor::Reader {
 
   [[nodiscard]] std::uint32_t remaining() const noexcept { return remaining_; }
   [[nodiscard]] std::uint32_t index() const noexcept { return index_; }
+  // Physical address of the dword `dwords` before the next one read.
+  [[nodiscard]] std::uint32_t address_back(std::uint32_t dwords) const noexcept {
+    return base_ + (index_ + capacity_ - dwords % capacity_) % capacity_ * 4u;
+  }
 
  private:
   memory::AddressSpace& memory_;
@@ -1171,21 +1175,18 @@ void CommandProcessor::execute_invalidate_state(
     throw std::runtime_error("PM4_INVALIDATE_STATE requires exactly 1 dword");
   }
   const std::uint32_t mask = payload[0];
-  // A2xx/Xenos-era context streams identify 0x100 and 0x200 specifically as
-  // vertex and pixel instruction-code address/size invalidation. Other bits
-  // remain preserved in IR until their Xenos meaning is independently known.
-  if ((mask & 0x100u) != 0u) {
-    active_vertex_shader_ = {};
-    active_vertex_program_.reset();
-    active_vertex_decoded_.reset();
-    ++stats_.shader_invalidations;
-  }
-  if ((mask & 0x200u) != 0u) {
-    active_pixel_shader_ = {};
-    active_pixel_program_.reset();
-    active_pixel_decoded_.reset();
-    ++stats_.shader_invalidations;
-  }
+  // The packet makes the hardware forget the state pointers it cached, so that
+  // the next SET_STATE/IM_LOAD fetches again even from the same address. It
+  // does not unload anything: the instruction store keeps its microcode and the
+  // registers their values until something overwrites them. Xenon caches no
+  // pointers (every load reads guest memory), so there is nothing to drop.
+  //
+  // Bits 0x100/0x200 (vertex/pixel instruction pointers) must not clear the
+  // active shaders. Direct3D sends mask 0x7FFF each time it ends a command
+  // segment, wherever the stream happens to be: draws after the break rely on
+  // shaders loaded before it, and it does not load them again.
+  if ((mask & 0x100u) != 0u) ++stats_.shader_invalidations;
+  if ((mask & 0x200u) != 0u) ++stats_.shader_invalidations;
   ++stats_.invalidate_state_packets;
 }
 
@@ -1377,6 +1378,7 @@ void CommandProcessor::execute_mem_write(std::span<const std::uint32_t> payload)
 }
 
 void CommandProcessor::execute_draw(Type3Opcode opcode, bool predicate,
+                                    std::uint32_t packet_address,
                                     std::vector<std::uint32_t> payload) {
   const bool has_viz_token =
       opcode == Type3Opcode::DrawIndx || opcode == Type3Opcode::DrawIndxBin;
@@ -1497,6 +1499,11 @@ void CommandProcessor::execute_draw(Type3Opcode opcode, bool predicate,
   draw.register_generation = registers_.generation();
   draw.raw_payload = std::move(payload);
   note_draw_memory_reads(draw);
+  // Before the emit: the backend may finish the draw on its own thread.
+  if (post_pass_history_enabled()) {
+    post_pass_history().saw_draw({draw.register_generation, draw.vertex_shader,
+                                  draw.pixel_shader, packet_address, initiator_value});
+  }
   stream_.emit(std::move(draw));
   ++stats_.draws;
   if (draw_emitted_callback_) draw_emitted_callback_();
@@ -1519,6 +1526,21 @@ static void begin_pm4_activity(std::optional<logging::ActivityScope>& activity,
   activity.emplace(key, std::array<std::uint64_t, 4>{
                             header.count, payload.empty() ? 0u : payload[0],
                             payload.size() > 1 ? payload[1] : 0u, 0u});
+}
+
+std::uint64_t CommandProcessor::hash_command_memory(std::uint32_t address,
+                                                    std::uint32_t dwords) const {
+  std::array<std::byte, 4096> chunk;
+  std::uint64_t hash = kCommandHashSeed;
+  for (std::uint64_t left = std::uint64_t{dwords} * 4u; left != 0u;) {
+    const auto bytes = std::span(chunk).first(
+        static_cast<std::size_t>((std::min)(left, std::uint64_t{chunk.size()})));
+    if (!memory_.copy_physical_range(address, bytes)) return 0u;
+    hash = hash_command_bytes(bytes, hash);
+    address += static_cast<std::uint32_t>(bytes.size());
+    left -= bytes.size();
+  }
+  return hash;
 }
 
 void CommandProcessor::note_predicated_skip(const PacketHeader& header) const {
@@ -1640,7 +1662,16 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
       ++stats_.indirect_buffers;
     }
     note_command_memory(address, std::uint64_t{address} + std::uint64_t{length} * 4u);
-    if (length) execute_buffer_internal(address, length, depth + 1u, start_offset);
+    if (!length) return;
+    const bool history = post_pass_history_enabled();
+    if (history) {
+      post_pass_history().begin_buffer(address, length, start_offset, resumed_here,
+                                       hash_command_memory(address, length));
+    }
+    execute_buffer_internal(address, length, depth + 1u, start_offset);
+    // Hashed again: a buffer the guest rewrote under the read shows as changed.
+    if (history)
+      post_pass_history().end_buffer(address, length, hash_command_memory(address, length));
     return;
   }
 
@@ -1898,7 +1929,8 @@ void CommandProcessor::execute_type3(Reader& reader, const PacketHeader& header,
   }
 
   if (is_draw_opcode(header.opcode)) {
-    execute_draw(header.opcode, header.predicate, std::move(payload));
+    execute_draw(header.opcode, header.predicate, reader.address_back(header.count + 1u),
+                 std::move(payload));
     return;
   }
 

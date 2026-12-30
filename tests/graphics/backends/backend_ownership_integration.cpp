@@ -266,6 +266,8 @@ void run_backend_ownership_alias_resolve_clear(Backend& backend,
   set_color_draw_state(backend, kInitialHeight);
   issue_dummy_draw(backend);
   assert_backend_ok(backend, "initial color ownership");
+  // A draw with no shader draws nothing; that is counted, never silent.
+  assert(backend.performance_counters().draws_without_shader == 1u);
   assert(backend.realized_render_target_count() == 1);
 
   set_color_draw_state(backend, kGrownHeight);

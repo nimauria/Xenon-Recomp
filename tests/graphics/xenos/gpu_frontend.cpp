@@ -17,6 +17,7 @@
 #include "xenon/gpu/command_processor.hpp"
 #include "xenon/gpu/graphics_system.hpp"
 #include "xenon/gpu/perf_stats.hpp"
+#include "xenon/gpu/post_history.hpp"
 #include "xenon/gpu/resource_ir.hpp"
 #include "xenon/gpu/types.hpp"
 #include "xenon/logging/diagnostic_events.hpp"
@@ -2665,25 +2666,168 @@ void test_im_store_round_trip(AddressSpace& memory, CommandProcessor& cp,
   }
 }
 
-void test_shader_invalidation(AddressSpace& memory, CommandProcessor& cp,
-                              xenon::gpu::ir::Stream& stream) {
+// INVALIDATE_STATE makes the GPU forget cached state pointers; it unloads no
+// shader. Every draw after one runs with the shaders loaded before it.
+void test_invalidate_state_keeps_shaders(AddressSpace& memory, CommandProcessor& cp,
+                                         xenon::gpu::ir::Stream& stream) {
   constexpr std::uint32_t commands = 0x0100AC00;
   constexpr std::uint32_t initiator = make_draw_initiator(
       PrimitiveType::TriangleList, DrawSource::AutoIndex, 3);
+  const auto last_draw = [&]() -> const xenon::gpu::ir::DrawPacket& {
+    return std::get<xenon::gpu::ir::DrawPacket>(stream.commands().back());
+  };
   write_words(memory, commands,
               {make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
                0u, 3u, 0x01020304u, 0x11121314u, 0x21222324u,
                make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
                1u, 3u, 0x31323334u, 0x41424344u, 0x51525354u,
-               make_packet_type3(Type3Opcode::InvalidateState, 1), 0x100u,
                make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
-  const auto before_invalidations = cp.statistics().shader_invalidations;
-  cp.execute_buffer(commands, 16);
-  const auto& draw =
-      std::get<xenon::gpu::ir::DrawPacket>(stream.commands().back());
-  assert(!draw.vertex_shader.valid);
-  assert(draw.pixel_shader.valid);
-  assert(cp.statistics().shader_invalidations == before_invalidations + 1u);
+  cp.execute_buffer(commands, 14);
+  const auto vertex = last_draw().vertex_shader;
+  const auto pixel = last_draw().pixel_shader;
+  assert(vertex.valid && pixel.valid);
+
+  // Bits 0x100 and 0x200 name the vertex and pixel instruction pointers;
+  // 0x7FFF is what Direct3D sends.
+  const std::array<std::array<std::uint32_t, 2>, 5> masks{
+      {{0x100u, 1u}, {0x200u, 1u}, {0x300u, 2u}, {0x7FFFu, 2u}, {0x0FFu, 0u}}};
+  for (const auto& [mask, stages] : masks) {
+    const auto before = cp.statistics();
+    write_words(memory, commands,
+                {make_packet_type3(Type3Opcode::InvalidateState, 1), mask,
+                 make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
+    cp.execute_buffer(commands, 4);
+    assert(last_draw().vertex_shader.valid && last_draw().vertex_shader.hash == vertex.hash);
+    assert(last_draw().pixel_shader.valid && last_draw().pixel_shader.hash == pixel.hash);
+    assert(cp.statistics().invalidate_state_packets == before.invalidate_state_packets + 1u);
+    assert(cp.statistics().shader_invalidations == before.shader_invalidations + stages);
+  }
+
+  // A load after the packet replaces its own stage only, as at any other time.
+  write_words(memory, commands,
+              {make_packet_type3(Type3Opcode::InvalidateState, 1), 0x7FFFu,
+               make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
+               1u, 3u, 0x61626364u, 0x71727374u, 0x01828384u,
+               make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
+  cp.execute_buffer(commands, 10);
+  assert(last_draw().vertex_shader.valid && last_draw().vertex_shader.hash == vertex.hash);
+  assert(last_draw().pixel_shader.valid && last_draw().pixel_shader.hash != pixel.hash);
+
+  // The instruction store still holds the microcode, so it can be saved.
+  constexpr std::uint32_t shadow = 0x0100AE00;
+  constexpr std::uint32_t metadata = 0x0100AE40;
+  write_words(memory, commands,
+              {make_packet_type3(Type3Opcode::InvalidateState, 1), 0x7FFFu,
+               make_packet_type3(Type3Opcode::ImStore, 2), shadow | 0u, metadata});
+  const auto stores = cp.statistics().shader_store_packets;
+  cp.execute_buffer(commands, 5);
+  assert(cp.statistics().shader_store_packets == stores + 1u);
+  assert(load_physical_be32(memory, shadow) == 0x01020304u);
+}
+
+// Direct3D ends a command segment wherever the stream happens to be: it sends
+// INVALIDATE_STATE 0x7FFF and its fences, and the draws carry on in the next
+// buffer without loading the shaders again. Ace Combat 6's scene downscale and
+// glow chain lost their draws there, and the frame came out as blocks or white.
+void test_segment_break_between_shader_load_and_draws() {
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  xenon::gpu::ir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x01000000, first = 0x01010000, second = 0x01020000;
+  constexpr std::uint32_t fence = 0x01030000;
+  const auto swap = static_cast<std::uint32_t>(Endian::Swap8In32);
+  constexpr std::uint32_t initiator = make_draw_initiator(
+      PrimitiveType::TriangleList, DrawSource::AutoIndex, 3);
+  write_words(memory, first,
+              {make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
+               1u, 3u, 0x31323334u, 0x41424344u, 0x51525354u,
+               make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
+               0u, 3u, 0x01020304u, 0x11121314u, 0x21222324u,
+               make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator,
+               make_packet_type3(Type3Opcode::InvalidateState, 1), 0x7FFFu,
+               make_packet_type3(Type3Opcode::EventWriteShaderDone, 3), 0x6u, fence | swap, 1u,
+               make_packet_type3(Type3Opcode::EventWriteShaderDone, 3), 0x6u, (fence + 4u) | swap,
+               1u});
+  write_words(memory, second,
+              {make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator,
+               make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator,
+               make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
+  write_words(memory, ring,
+              {make_packet_type3(Type3Opcode::IndirectBuffer, 2), first, 24u,
+               make_packet_type3(Type3Opcode::IndirectBuffer, 2), second, 6u});
+  assert(cp.execute_ring(ring, 64, 0, 6) == 6u);
+  std::vector<xenon::gpu::ir::DrawPacket> draws;
+  for (const auto& command : stream.commands())
+    if (const auto* draw = std::get_if<xenon::gpu::ir::DrawPacket>(&command))
+      draws.push_back(*draw);
+  assert(draws.size() == 4u);
+  for (const auto& draw : draws) {
+    assert(draw.vertex_shader.valid && draw.vertex_shader.hash == draws[0].vertex_shader.hash);
+    assert(draw.pixel_shader.valid && draw.pixel_shader.hash == draws[0].pixel_shader.hash);
+  }
+}
+
+// With the frame history on, each draw and buffer the command processor reads
+// is on record, and one the backend leaves out is named with its reason.
+void test_history_names_draws_the_backend_left_out() {
+  auto& history = xenon::gpu::post_pass_history();
+  const bool was_enabled = xenon::gpu::post_pass_history_enabled();
+  history.clear();
+  AddressSpace memory;
+  assert(memory.initialize());
+  RegisterFile regs;
+  xenon::gpu::ir::Stream stream;
+  CommandProcessor cp(memory, regs, stream);
+  constexpr std::uint32_t ring = 0x01000000, buffer = 0x01010000;
+  constexpr std::uint32_t initiator = make_draw_initiator(
+      PrimitiveType::TriangleList, DrawSource::AutoIndex, 3);
+  write_words(memory, buffer,
+              {make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator,
+               make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
+               0u, 3u, 0x01020304u, 0x11121314u, 0x21222324u,
+               make_packet_type3(Type3Opcode::ImLoadImmediate, 5),
+               1u, 3u, 0x31323334u, 0x41424344u, 0x51525354u,
+               make_packet_type3(Type3Opcode::DrawIndx2, 1), initiator});
+  write_words(memory, ring, {make_packet_type3(Type3Opcode::IndirectBuffer, 2), buffer, 16u});
+
+  // Off: nothing is kept.
+  xenon::gpu::set_post_pass_history_enabled(false);
+  assert(cp.execute_ring(ring, 64, 0, 3) == 3u);
+  assert(history.report().size() == 1u);
+
+  xenon::gpu::set_post_pass_history_enabled(true);
+  stream.clear();
+  cp.reset();
+  assert(cp.execute_ring(ring, 64, 0, 3) == 3u);
+  // The backend's side: ids are the draws' register generations.
+  std::size_t draws = 0;
+  for (const auto& command : stream.commands()) {
+    const auto* draw = std::get_if<xenon::gpu::ir::DrawPacket>(&command);
+    if (!draw) continue;
+    ++draws;
+    history.finished_draw(draw->register_generation,
+                          draw->vertex_shader.valid ? "" : "no shader");
+  }
+  assert(draws == 2u);
+  history.end_frame();
+  const auto lines = history.report();
+  xenon::gpu::set_post_pass_history_enabled(was_enabled);
+  history.clear();
+  const auto count = [&](const char* part) {
+    return std::count_if(lines.begin(), lines.end(), [&](const std::string& line) {
+      return line.find(part) != std::string::npos;
+    });
+  };
+  assert(lines[1].find("1 draw(s) the command processor saw were NOT DRAWN") == 0u);
+  assert(lines[2].find("not drawn [f0 x1] vs=none ps=none") == 0u);
+  assert(lines[2].find("at=01010000: no shader") != std::string::npos);
+  assert(lines[3] == "commands f0: 1 buffer(s), 2 draw(s): 1 drawn, 1 not drawn");
+  assert(count("f0 buffer 01010000 dwords=16 hash=") == 1);
+  // The second draw's packet starts 14 dwords in.
+  assert(count("f0 draw 01010038 ") == 1);
+  assert(count("CHANGED") == 0 && count("not read to its end") == 0);
 }
 
 void test_draw_shader_bindings(AddressSpace& memory, CommandProcessor& cp,
@@ -3162,7 +3306,9 @@ int main() {
   test_shader_loads(memory, cp, stream);
   test_shader_partition_state(memory, cp);
   test_im_store_round_trip(memory, cp, stream);
-  test_shader_invalidation(memory, cp, stream);
+  test_invalidate_state_keeps_shaders(memory, cp, stream);
+  test_segment_break_between_shader_load_and_draws();
+  test_history_names_draws_the_backend_left_out();
   test_draw_shader_bindings(memory, cp, stream);
   test_immediate_draw_ir(memory, cp, stream);
   test_shader_control_flow_unpack();

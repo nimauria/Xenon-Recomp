@@ -334,6 +334,10 @@ void XenonSession::report_stop_diagnostics() {
                     << performance.resolve_operations << " (" << performance.failed_resolves
                     << " failed); last error: "
                     << (gpu_->last_error().empty() ? "none" : gpu_->last_error()) << std::endl;
+          if (performance.draws_without_shader != 0u) {
+            std::cout << "[XenonSession]   draws not drawn, no shader loaded: "
+                      << performance.draws_without_shader << std::endl;
+          }
           if (graphics_system_ && graphics_system_->gpu_faulted()) {
             std::cout << "[XenonSession] GPU FAULT: " << graphics_system_->gpu_fault()
                       << " (guest-visible effects withheld: "
