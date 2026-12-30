@@ -27,7 +27,9 @@
 //                 [--module <hint-package-dir>] [--module-id <id>]
 //                 [--title-update <path>] [--config Release|Debug]
 //                 [--status-file <path>] [--stop-signal <path>]
-//                 [--recomp-root <path>] [--force] [--query]
+//                 [--recomp-root <path>] [--cmake <path>]
+//                 [--compiler auto|clang|msvc|<path>] [--jobs auto|N]
+//                 [--force] [--query]
 //
 // --query: does not build anything. Prints one line of JSON to stdout and
 // exits 0 (or non-zero with {"ok":false,"error":...}):
@@ -80,6 +82,12 @@ int main(int argc, char** argv) {
       return 1;
     }
 #endif
+
+    if (!locate_toolchain(options, error)) {
+      status.report(Phase::Failed, 0, "Finding the build tools", error);
+      std::cerr << "xenon-prepare: " << error << "\n";
+      return 5;
+    }
 
     // --- Phase: Inspecting (Gen 11: discover every executable XEX module
     // the content source actually contains, not just default.xex) ---------
@@ -216,7 +224,7 @@ int main(int argc, char** argv) {
       key.adaptive_observation_hash = adaptive_observation_hash;
       key.knowledge_base_hash = knowledge_base_hash;
       key.preparation_identity = xenon::recomp::graph::preparation_identity(
-          options.recomp_root, XENON_CMAKE_COMMAND, options.game_compiler);
+          options.recomp_root, options.cmake, options.game_compiler);
       key.target_arch = default_target_arch();
       key.build_config = options.config;
       status.set_cache_key(key.digest());
@@ -297,14 +305,8 @@ int main(int argc, char** argv) {
     if (!load_optional_knowledge(options, status, knowledge_records)) return 2;
     const auto knowledge_base_hash = xenon::recomp::knowledge_base_fingerprint(knowledge_records);
 
-    if (options.recomp_root.empty()) {
-      const auto message = "no Xenon-Recomp source root available (pass --recomp-root explicitly)";
-      status.report(Phase::Failed, 0, "Configuring native build", message);
-      std::cerr << "xenon-prepare: " << message << "\n";
-      return 5;
-    }
     const auto preparation_identity_value = xenon::recomp::graph::preparation_identity(
-        options.recomp_root, XENON_CMAKE_COMMAND, options.game_compiler);
+        options.recomp_root, options.cmake, options.game_compiler);
 
     xenon::recomp::GameCompilationGraph graph;
     graph.modules.reserve(discovered_modules.size());

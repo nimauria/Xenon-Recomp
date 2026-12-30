@@ -26,6 +26,7 @@
 #include "xenon/filesystem/xex_metadata.hpp"
 #include "xenon/recomp/analysis_schema_json.hpp"
 #include "xenon/recomp/artifact_cache.hpp"
+#include "xenon/recomp/build_toolchain.hpp"
 #include "xenon/recomp/driver.hpp"
 #include "xenon/recomp/game_intake.hpp"
 #include "xenon/recomp/module_hint_provider.hpp"
@@ -75,9 +76,9 @@ std::optional<std::filesystem::path> find_built_module(const std::filesystem::pa
 std::string json_string_or_empty(const std::filesystem::path& path);
 
 // ---------------------------------------------------------------------------
-// Structured progress reporting (Part 13/20). Mirrors runtime_host's
-// StatusWriter atomic-publish idiom (temp file + rename) without introducing
-// a link dependency on runtime_host (this is a different executable target).
+// Structured progress reporting. Mirrors runtime_host's StatusWriter
+// atomic-publish idiom (temp file + rename) without introducing a link
+// dependency on runtime_host (this is a different executable target).
 enum class Phase {
   Inspecting,
   ApplyingTitleUpdate,
@@ -156,7 +157,12 @@ struct Options {
   std::filesystem::path cache_root;
   std::filesystem::path status_file;
   std::filesystem::path stop_signal;
+  // What the module is built from and with; locate_toolchain() finds those
+  // not given.
   std::filesystem::path recomp_root;
+  std::filesystem::path cmake;
+  std::filesystem::path ninja;            // empty when it was not found
+  std::filesystem::path native_compiler;  // empty when it was not found
   std::filesystem::path observations;
   std::filesystem::path knowledge;
   std::string config{"Release"};
@@ -177,6 +183,11 @@ struct Options {
 void print_usage();
 
 bool parse_args(int argc, char** argv, Options& options, std::string& error);
+
+// Finds the source tree, CMake, Ninja and compilers on this PC and loads
+// Visual Studio's developer environment when this process has none. False,
+// with `error` naming what is missing, when a module cannot be built here.
+bool locate_toolchain(Options& options, std::string& error);
 
 // ---------------------------------------------------------------------------
 // Optional analysis feedback (--observations, --knowledge). Not given, or not

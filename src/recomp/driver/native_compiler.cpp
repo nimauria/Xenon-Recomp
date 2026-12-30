@@ -5,6 +5,18 @@
 #include <cstdlib>
 #include <system_error>
 
+#include "xenon/recomp/build_toolchain.hpp"
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace xenon::recomp {
 namespace {
 
@@ -39,6 +51,20 @@ std::string environment(const char* name) {
   return value ? std::string(value) : std::string();
 }
 
+#if defined(_WIN32)
+// Where the LLVM installer put LLVM, when it was not the default folder.
+std::filesystem::path registered_llvm() {
+  wchar_t value[1024];
+  for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\LLVM\\LLVM", nullptr, RRF_RT_REG_SZ | view, nullptr,
+                     value, &size) == ERROR_SUCCESS)
+      return value;
+  }
+  return {};
+}
+#endif
+
 }  // namespace
 
 std::optional<GameCompilerChoice> select_game_compiler(
@@ -70,7 +96,11 @@ std::vector<std::filesystem::path> default_clang_cl_candidates() {
   std::vector<std::filesystem::path> candidates;
   if (auto from_env = environment("CLANG_CL"); !from_env.empty()) candidates.emplace_back(from_env);
 #if defined(_WIN32)
-  candidates.emplace_back("C:/Program Files/LLVM/bin/clang-cl.exe");
+  for (const char* variable : {"ProgramW6432", "ProgramFiles"})
+    if (const auto program_files = environment(variable); !program_files.empty())
+      candidates.push_back(std::filesystem::path(program_files) / "LLVM/bin/clang-cl.exe");
+  if (const auto llvm = registered_llvm(); !llvm.empty())
+    candidates.push_back(llvm / "bin/clang-cl.exe");
   constexpr char kSeparator = ';';
   constexpr const char* kName = "clang-cl.exe";
 #else
@@ -84,6 +114,15 @@ std::vector<std::filesystem::path> default_clang_cl_candidates() {
     if (end > begin) candidates.push_back(std::filesystem::path(path.substr(begin, end - begin)) / kName);
     begin = end + 1;
   }
+#if defined(_WIN32)
+  // Visual Studio's own "C++ Clang tools" component.
+  for (const auto& root : this_toolchain_host().visual_studio_roots())
+#if defined(_M_ARM64)
+    candidates.push_back(root / "VC/Tools/Llvm/ARM64/bin/clang-cl.exe");
+#else
+    candidates.push_back(root / "VC/Tools/Llvm/x64/bin/clang-cl.exe");
+#endif
+#endif
   return candidates;
 }
 

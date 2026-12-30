@@ -25,8 +25,8 @@ struct Versions {
 [[nodiscard]] std::string producer_identity(std::string_view stage);
 // Content-addressed fingerprint of the exact producer/toolchain/header/library
 // environment a native xenon_game_module would be compiled with: Xenon's own
-// include/src/cmake trees, the CMake driver script, the compiler itself (and
-// its adjacent helper binaries), and toolchain-relevant environment variables
+// include/src/cmake trees, the CMake driver script, the compiler itself, the
+// linker and resource tools PATH leads to, and toolchain-relevant environment variables
 // (including every file in the header/import-library directories INCLUDE/LIB
 // name, fingerprinted by path, size and last-write time). Shared
 // between tools/xenon_prepare/ (which sets ArtifactCacheKey::preparation_identity

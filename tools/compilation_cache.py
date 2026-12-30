@@ -188,7 +188,10 @@ def compile_cached(root: Path, argv: list[str]) -> int:
         return subprocess.call(argv)
     request = {"schema": SCHEMA, "stage": "object", "producer": "native-launcher-1",
                "preprocessed": sha(text), "source": file_hash(Path(source[0])), "dependencies": [sha(text)], "options": normalized, "toolchain": toolchain,
-               "environment": {k: os.environ.get(k, "") for k in ("INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "CPATH", "CPLUS_INCLUDE_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "SOURCE_DATE_EPOCH", "PATH")}}
+               "environment": {k: os.environ.get(k, "") for k in ("INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "CPATH", "CPLUS_INCLUDE_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "SOURCE_DATE_EPOCH")},
+               # PATH differs between a terminal and the launcher; a compile finds only
+               # its assembler there.
+               "assembler": shutil.which("as") or ""}
     entry = root / "objects" / sha(canonical(request))
     hit = verified(entry, request)
     if hit:

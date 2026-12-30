@@ -1,4 +1,5 @@
 #include "xenon/recomp/compilation_graph.hpp"
+#include "xenon/recomp/build_toolchain.hpp"
 #include "xenon/core/json.hpp"
 #include "xenon/cpu/ir_verifier.hpp"
 #include <algorithm>
@@ -117,7 +118,7 @@ std::string preparation_identity(const std::filesystem::path& source_root,
   // executable itself, including a symlink's resolved contents, is the input.
   add_file(native_compiler);
   // System headers and import libraries are semantic toolchain inputs too.
-  for (const auto* name : {"INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "CXXFLAGS", "LDFLAGS", "PATH"}) {
+  for (const auto* name : {"INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "CXXFLAGS", "LDFLAGS"}) {
     const auto* value = std::getenv(name);
     files[std::string("env:") + name] = value ? value : "";
     if (value && (std::string_view(name) == "INCLUDE" || std::string_view(name) == "LIB")) {
@@ -126,7 +127,17 @@ std::string preparation_identity(const std::filesystem::path& source_root,
       while (std::getline(paths, path, ';')) if (!path.empty()) add_tree_metadata(path);
     }
   }
-  Node node{"prepared-environment", "prepare-12", std::move(files), {}};
+  // PATH matters only for the tools a build finds through it. Its own text
+  // differs between a terminal and the launcher, and any installer edits it;
+  // neither changes what is built.
+  const char* path_value = std::getenv("PATH");
+  const std::string path = path_value ? path_value : "";
+  for (const auto* tool : {"link", "lld-link", "rc", "mt", "ld", "ar"})
+    if (const auto found = find_program(tool, path))
+      files[std::string("tool:") + tool] =
+          found->generic_string() + ":" + std::to_string(std::filesystem::file_size(*found)) + ":" +
+          std::to_string(std::filesystem::last_write_time(*found).time_since_epoch().count());
+  Node node{"prepared-environment", "prepare-13", std::move(files), {}};
   return node.key();
 }
 std::string Node::canonical() const {

@@ -36,14 +36,13 @@ ModuleBuildResult prepare_one_module(const xenon::xbox::XexImage& effective_imag
   driver_options.hook_sources = hook_sources;
   driver_options.adaptive_observations = adaptive_observations;
   driver_options.knowledge_records = knowledge_records;
-  // Progress milestones (Part 18 of the Recomp Analysis V2 pass): a large
-  // real-title analysis used to leave this tool's status file (and so any
-  // UI reading it, e.g. the launcher) frozen at "15%" for the entire
-  // discovery/compile pass with no visible movement. Forwarding the
-  // driver's own progress strings as the task text - at the phase's
-  // existing percent, which analysis/codegen alone do not otherwise
-  // subdivide - at least proves forward progress is happening and shows
-  // live function/wave counts, worker counts, etc.
+  // Progress milestones: a large real-title analysis used to leave this tool's
+  // status file (and so any UI reading it, e.g. the launcher) frozen at "15%"
+  // for the entire discovery/compile pass with no visible movement. Forwarding
+  // the driver's own progress strings as the task text - at the phase's
+  // existing percent, which analysis/codegen alone do not otherwise subdivide -
+  // at least proves forward progress is happening and shows live function/wave
+  // counts, worker counts, etc.
   driver_options.progress = [&status](const std::string& message) {
     status.report(Phase::AnalyzingExecutable, 15, message);
   };
@@ -104,14 +103,22 @@ ModuleBuildResult prepare_one_module(const xenon::xbox::XexImage& effective_imag
   // One build directory per compiler: CMake cannot move an existing build
   // directory to another compiler.
   const auto build_dir =
-      workspace.path / (options.game_compiler == std::filesystem::path(XENON_NATIVE_COMPILER)
+      workspace.path / (options.game_compiler == options.native_compiler
                             ? std::string("build")
                             : "build-" + options.game_compiler.stem().string());
   std::cout << "xenon-prepare: native module compiler: " << options.game_compiler.string()
             << " (" << options.game_compiler_reason << ")\n";
   status.report(Phase::Compiling, 55, "Configuring native build");
+  if (options.ninja.empty()) {
+    staging.discard();
+    result.exit_code = 5;
+    result.error = "Ninja was not found. Install it, or set XENON_NINJA to its path.";
+    status.report(Phase::Failed, 55, "Configuring native build", result.error);
+    return result;
+  }
   const std::vector<std::string> configure_args = {
-      XENON_CMAKE_COMMAND, "-S", driver_options.output.string(), "-B", build_dir.string(), "-G", "Ninja",
+      options.cmake.string(), "-S", driver_options.output.string(), "-B", build_dir.string(), "-G", "Ninja",
+      "-DCMAKE_MAKE_PROGRAM=" + options.ninja.generic_string(),
       "-DCMAKE_CXX_COMPILER=" + options.game_compiler.generic_string(),
       "-DXENON_GRAPH_CACHE=" + (driver_options.graph_cache / "native").string(),
       "-DXENON_RECOMP_ROOT=" + options.recomp_root.string(),
@@ -131,7 +138,7 @@ ModuleBuildResult prepare_one_module(const xenon::xbox::XexImage& effective_imag
   status.report(Phase::Compiling, 70,
                 "Compiling and linking native code (" + std::to_string(build_jobs) + " jobs)");
   const std::vector<std::string> build_args = {
-      XENON_CMAKE_COMMAND, "--build", build_dir.string(), "--target", "xenon_game_module",
+      options.cmake.string(), "--build", build_dir.string(), "--target", "xenon_game_module",
       "--parallel", std::to_string(build_jobs), "--config", options.config};
   if (!run_cancellable_command(build_args, options.stop_signal, command_error, cancelled)) {
     staging.discard();

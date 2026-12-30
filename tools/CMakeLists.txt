@@ -39,8 +39,8 @@ xenon_enable_warnings(xenon-extract)
 # directory (xenon_filesystem, transitively linked via xenon_recomp ->
 # xenon_xbox_kernel_io -> xenon_kernel -> xenon_filesystem), analyzes and
 # generates native source (xenon_recomp), then drives a nested CMake build
-# and promotes the result through the artifact cache. XENON_SOURCE_ROOT lets
-# it default --recomp-root to this checkout, matching xenon_recomp_driver_tests.
+# and promotes the result through the artifact cache. It finds the source tree
+# and build tools when it runs (xenon/recomp/build_toolchain.hpp).
 add_executable(xenon-prepare
   xenon_prepare/feedback.cpp
   xenon_prepare/main.cpp
@@ -50,10 +50,7 @@ add_executable(xenon-prepare
   xenon_prepare/support.cpp
   xenon_prepare/prepare_internal.hpp)
 target_link_libraries(xenon-prepare PRIVATE xenon_recomp)
-target_compile_definitions(xenon-prepare PRIVATE XENON_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-target_compile_definitions(xenon-prepare PRIVATE
-  XENON_NATIVE_COMPILER="${CMAKE_CXX_COMPILER}"
-  XENON_CMAKE_COMMAND="${CMAKE_COMMAND}")
+target_include_directories(xenon-prepare PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(NOT WIN32)
   target_link_libraries(xenon-prepare PRIVATE ${CMAKE_DL_LIBS})

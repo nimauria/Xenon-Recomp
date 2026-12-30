@@ -2,6 +2,7 @@
 // cancel them.
 
 #include "prepare_internal.hpp"
+#include "support/command_line.hpp"
 
 namespace xenon::prepare_tool {
 
@@ -12,12 +13,12 @@ bool cancellation_requested(const std::filesystem::path& stop_signal) {
 }
 
 // ---------------------------------------------------------------------------
-// Cancellable child-process execution (Part 19). A plain std::system() call
-// cannot be interrupted, and terminating only the immediate `cmake --build`
-// process leaves the actual compiler/linker descendants it spawns running -
-// so cancellation here always targets the whole process tree: a Windows Job
-// Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, or a POSIX process group
-// signalled as a unit.
+// Cancellable child-process execution. A plain std::system() call cannot be
+// interrupted, and terminating only the immediate `cmake --build` process
+// leaves the actual compiler/linker descendants it spawns running - so
+// cancellation here always targets the whole process tree: a Windows Job Object
+// with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, or a POSIX process group signalled
+// as a unit.
 bool run_cancellable_command(const std::vector<std::string>& args,
                              const std::filesystem::path& stop_signal, std::string& error,
                              bool& cancelled) {
@@ -25,13 +26,12 @@ bool run_cancellable_command(const std::vector<std::string>& args,
   error.clear();
 
 #if defined(_WIN32)
-  std::wstring command_line;
-  for (std::size_t i = 0; i < args.size(); ++i) {
-    if (i != 0) command_line += L' ';
-    command_line += L'"';
-    command_line += std::wstring(args[i].begin(), args[i].end());
-    command_line += L'"';
-  }
+  const auto narrow_line = xenon::tool_support::quote_windows_command_line(args);
+  std::wstring command_line(
+      static_cast<std::size_t>(MultiByteToWideChar(CP_ACP, 0, narrow_line.c_str(), -1, nullptr, 0)),
+      L'\0');
+  MultiByteToWideChar(CP_ACP, 0, narrow_line.c_str(), -1, command_line.data(),
+                      static_cast<int>(command_line.size()));
 
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
   if (job != nullptr) {

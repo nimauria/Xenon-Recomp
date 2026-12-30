@@ -496,6 +496,26 @@ int main() {
     std::ofstream(compiler) << "compiler v2\n";
     assert(g::preparation_identity(source, cmake, compiler) != first);
 
+    // PATH's text differs between a terminal and the launcher, so only the
+    // build tools it leads to count.
+    {
+      const auto* saved_path_env = std::getenv("PATH");
+      const std::string saved_path = saved_path_env ? saved_path_env : "";
+#if defined(_WIN32)
+      const std::string separator = ";", linker = "link.exe";
+#else
+      const std::string separator = ":", linker = "ld";
+#endif
+      const auto extra = root / "path extra";
+      std::filesystem::create_directories(extra);
+      const auto before = g::preparation_identity(source, cmake, compiler);
+      set_environment("PATH", (extra.string() + separator + saved_path).c_str());
+      assert(g::preparation_identity(source, cmake, compiler) == before);
+      std::ofstream(extra / linker) << "another linker\n";
+      assert(g::preparation_identity(source, cmake, compiler) != before);
+      set_environment("PATH", saved_path_env ? saved_path.c_str() : nullptr);
+    }
+
     // Header/library trees named by INCLUDE and LIB are fingerprinted by
     // path, size and last-write time, not read: under an MSVC environment
     // they hold gigabytes, and hashing their contents exceeded the CTest

@@ -534,14 +534,17 @@ def _prepare_ffmpeg_source(source: Path, build: Path, entry: dict, quiet: bool) 
 
 def _find_msys_bash() -> str | None:
     explicit = os.environ.get("XENON_MSYS2_BASH")
-    candidates = [
-        explicit,
-        r"C:\msys64\usr\bin\bash.exe",
-        r"C:\msys64\mingw64\bin\bash.exe",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return candidate
+    if explicit and Path(explicit).is_file():
+        return explicit
+    # The installer's default folder, then an MSYS2 whose tools are on PATH.
+    # Not every bash.exe on PATH: Git's and WSL's cannot build FFmpeg.
+    roots = [Path(os.environ.get("SystemDrive", "C:") + "\\") / "msys64"]
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        roots.extend(p for p in Path(directory).parents if (p / "msys2_shell.cmd").is_file())
+    for root in roots:
+        bash = root / "usr" / "bin" / "bash.exe"
+        if bash.is_file():
+            return str(bash)
     return None
 
 

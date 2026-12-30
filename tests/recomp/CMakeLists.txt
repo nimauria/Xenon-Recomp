@@ -33,6 +33,15 @@ if(XENON_BUILD_TESTS)
   xenon_enable_test_asserts(xenon_native_compiler_tests)
   add_test(NAME xenon_native_compiler_tests COMMAND xenon_native_compiler_tests)
 
+  # Finding the source tree, CMake, Ninja and compiler at run time.
+  add_executable(xenon_build_toolchain_tests build_toolchain_tests.cpp
+    "${XENON_SOURCE_DIR}/tools/xenon_prepare/process.cpp")
+  target_include_directories(xenon_build_toolchain_tests PRIVATE
+    "${XENON_SOURCE_DIR}/tools" "${XENON_SOURCE_DIR}/tools/xenon_prepare")
+  target_link_libraries(xenon_build_toolchain_tests PRIVATE xenon_recomp)
+  xenon_enable_test_asserts(xenon_build_toolchain_tests)
+  add_test(NAME xenon_build_toolchain_tests COMMAND xenon_build_toolchain_tests)
+
   # Parallel analysis determinism (Part 4/21): jobs=1 vs jobs=N produce
   # byte-identical deterministic AnalysisReport content on a synthetic
   # multi-function fixture, and discovery waves converge correctly.

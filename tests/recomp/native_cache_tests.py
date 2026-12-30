@@ -91,8 +91,9 @@ class CacheTests(unittest.TestCase):
         # CMake ends clang-cl's options with "--" before the source; the
         # preprocessing run must still see /EP as an option, not a file name.
         compiler = os.environ.get("XENON_TEST_CLANG_CL") or shutil.which("clang-cl.exe")
-        if not compiler and Path("C:/Program Files/LLVM/bin/clang-cl.exe").is_file():
-            compiler = "C:/Program Files/LLVM/bin/clang-cl.exe"
+        installed = Path(os.environ.get("ProgramFiles", "")) / "LLVM/bin/clang-cl.exe"
+        if not compiler and installed.is_file():
+            compiler = str(installed)
         if not compiler:
             self.skipTest("clang-cl is not installed")
         src, obj = self.root / "clang_region.cpp", self.root / "clang_region.obj"

@@ -28,7 +28,7 @@ struct GameCompilerChoice {
 // `request` (XENON_GAME_COMPILER or --compiler):
 //   ""/"auto"       clang-cl when the native compiler is MSVC's cl.exe and a
 //                   candidate exists, else the native compiler;
-//   "msvc"/"native" the native compiler (the one Xenon itself was built with);
+//   "msvc"/"native" the native compiler (find_native_compiler);
 //   "clang"         the first existing clang-cl candidate, an error if none;
 //   anything else   a path to a compiler executable, which must exist.
 // Returns nullopt, with `error` set, when the request cannot be met.
@@ -37,7 +37,7 @@ struct GameCompilerChoice {
     std::span<const std::filesystem::path> clang_cl_candidates, std::string& error);
 
 // Where clang-cl is looked for, in order: $CLANG_CL, the LLVM installer's
-// default location, then every PATH directory.
+// folder, every PATH directory, then Visual Studio's Clang component.
 [[nodiscard]] std::vector<std::filesystem::path> default_clang_cl_candidates();
 
 }  // namespace xenon::recomp
