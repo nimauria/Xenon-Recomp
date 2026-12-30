@@ -78,7 +78,13 @@ jobs:
           retention-days: 30
       - name: Require every registered test to run
         shell: pwsh
-        run: python tools/coverage/check_ctest.py build/windows-x64-debug/ctest-results.xml
+        run: cargo run --locked --manifest-path tools/coverage/Cargo.toml -- check-ctest build/windows-x64-debug/ctest-results.xml
+      - name: Compare the coverage scan with the built program
+        shell: pwsh
+        run: |
+          build/windows-x64-debug/import-scanner.exe --registry > "$env:RUNNER_TEMP/registry.txt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --locked --manifest-path tools/coverage/Cargo.toml -- check --registry "$env:RUNNER_TEMP/registry.txt"
       - name: Audit source ownership
         shell: pwsh
         run: python tools/development/build_accountability.py check --build-dir build/windows-x64-debug

@@ -59,6 +59,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - name: Require every registered test to run
-        run: python3 tools/coverage/check_ctest.py build/linux-x64-debug/ctest-results.xml
+        run: cargo run --locked --manifest-path tools/coverage/Cargo.toml -- check-ctest build/linux-x64-debug/ctest-results.xml
+      - name: Compare the coverage scan with the built program
+        run: |
+          build/linux-x64-debug/import-scanner --registry > "$RUNNER_TEMP/registry.txt"
+          cargo run --locked --manifest-path tools/coverage/Cargo.toml -- check --registry "$RUNNER_TEMP/registry.txt"
       - name: Audit source ownership
         run: python3 tools/development/build_accountability.py check --build-dir build/linux-x64-debug

@@ -1,0 +1,79 @@
+name: Xenon coverage publish
+
+# One measurement, used by coverage-refresh.yml.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Revision to measure
+        required: true
+        type: string
+      wait-minutes:
+        description: How long to wait for that revision's Windows and Linux runs
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.revision.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: revision
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build the coverage tool
+        run: cargo build --locked --manifest-path tools/coverage/Cargo.toml
+      - name: Read the Windows and Linux test results
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.revision.outputs.commit }}
+          WAIT: ${{ inputs.wait-minutes }}
+        run: |
+          tools/coverage/target/debug/xenon-coverage collect --branch development-restructure \
+            --sha "$COMMIT" --wait-minutes "$WAIT" --out "$RUNNER_TEMP/ci.json"
+      - name: Measure
+        env:
+          COMMIT: ${{ steps.revision.outputs.commit }}
+        run: |
+          tools/coverage/target/debug/xenon-coverage generate --published \
+            --ci "$RUNNER_TEMP/ci.json" --commit "$COMMIT" --out "$RUNNER_TEMP/coverage"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: coverage-${{ inputs.wait-minutes }}
+          path: ${{ runner.temp }}/coverage/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.measure.outputs.commit }}
+          # The history shows which of two revisions is the newer one.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          name: coverage-${{ inputs.wait-minutes }}
+          path: ${{ runner.temp }}/coverage
+      - name: Publish to the coverage branch
+        env:
+          COMMIT: ${{ needs.measure.outputs.commit }}
+        run: |
+          cargo run --locked --manifest-path tools/coverage/Cargo.toml -- \
+            publish --from "$RUNNER_TEMP/coverage" --commit "$COMMIT"
