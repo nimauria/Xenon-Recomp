@@ -31,7 +31,8 @@ namespace {
 const std::set<std::string> kAllowed = {
     // The FP helpers: every status read/write follows fp_sync() or goes through
     // raise_fp_invalid(); direct reads elsewhere are of control bits only.
-    "include/xenon/cpu/aot_semantics.hpp",
+    "include/xenon/cpu/aot/fp_environment.hpp",
+    "include/xenon/cpu/aot/fp_status.hpp",
     // Differential verifier: capture_*() folds both states (fp_sync) before they
     // are compared, reported or minimised; the initial value goes through write_fpscr.
     "src/cpu/verification/semantic_verifier.cpp",
