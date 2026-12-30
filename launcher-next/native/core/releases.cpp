@@ -1,4 +1,5 @@
 #include "releases.hpp"
+#include "module_repositories.hpp"
 #include "platform/http.hpp"
 #include "picosha2/picosha2.h"
 #include <algorithm>
@@ -115,7 +116,8 @@ Json catalog_paths(const Json &document) {
   }
   return document.at("modules");
 }
-void centralize_module_entry(Json &entry) {
+void centralize_module_entry(Json &entry, const std::string &repository,
+                             const std::string &branch) {
   const auto id = entry.at("id").get<std::string>();
   if (id.size() > 128 || !std::regex_match(id, std::regex("^[a-z0-9]+(?:[._-][a-z0-9]+)+$")))
     throw std::runtime_error("Invalid module catalogue identity");
@@ -129,11 +131,15 @@ void centralize_module_entry(Json &entry) {
       !std::regex_match(source, std::regex("^games/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*$")))
     throw std::runtime_error("Invalid module source folder");
   entry["sourcePath"] = source;
-  entry["repository"] = module_repository;
-  entry["repositoryUrl"] =
-      "https://github.com/" + std::string(module_repository) + "/tree/main/" + source;
+  entry["repository"] = repository;
+  entry["branch"] = branch;
+  entry["official"] = official_repository_name(repository);
+  entry["repositoryUrl"] = "https://github.com/" + repository + "/tree/" +
+                           (branch.empty() ? "HEAD" : branch) + "/" + source;
 }
-Json catalog_entry(const Json &source, const std::string &path, const std::string &host) {
+Json catalog_entry(const Json &source, const std::string &path, const std::string &host,
+                   const std::string &serving, const std::string &branch) {
+  const bool official = official_repository_name(serving);
   if (source.at("schema") != "xenon.module-entry" ||
       (source.at("version") != 1 && source.at("version") != 2) || source.at("type") != "game")
     throw std::runtime_error("Unsupported module entry schema");
@@ -149,10 +155,12 @@ Json catalog_entry(const Json &source, const std::string &path, const std::strin
       repo.at("owner").get<std::string>() + "/" + repo.at("name").get<std::string>();
   if (!repository_ok(repository))
     throw std::runtime_error("Invalid module repository");
+  if (!official && (official_repository_name(repository) || source.value("official", false)))
+    throw std::runtime_error("A third-party entry must not claim to be official");
   if (source.at("version") == 2 &&
-      (repository != module_repository ||
+      (!same_repository(repository, serving) ||
        path != source.at("sourcePath").get<std::string>() + "/entry.json"))
-    throw std::runtime_error("Module source must be in the shared modules repository");
+    throw std::runtime_error("Module source must be in the repository that lists it");
   const auto &publisher = source.at("publisher");
   if (!publisher.at("name").is_string() || publisher.at("name").get<std::string>().empty() ||
       !publisher.at("verified").is_boolean())
@@ -185,7 +193,8 @@ Json catalog_entry(const Json &source, const std::string &path, const std::strin
       {"repository", repository},
       {"repositoryUrl", "https://github.com/" + repository},
       {"publisher", publisher.at("name")},
-      {"verified", publisher.at("verified")},
+      // Only the official registry is reviewed; a repository cannot verify itself.
+      {"verified", official && publisher.at("verified").get<bool>()},
       {"hostKey", host},
       {"assetName", source.at("version") == 1
                         ? assets.value(host, "")
@@ -207,7 +216,7 @@ Json catalog_entry(const Json &source, const std::string &path, const std::strin
       field = metadata.erase(field);
     else
       ++field;
-  centralize_module_entry(value);
+  centralize_module_entry(value, serving, branch);
   return value;
 }
 Json repository_package(const Json &source, const Json &entry) {

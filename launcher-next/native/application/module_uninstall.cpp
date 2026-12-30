@@ -111,6 +111,10 @@ void LauncherService::require_module_idle(const Json &state, const std::string &
     if (job.value("id", "") != ignore_job && active(job) &&
         job.value("_command", "") == "modules.uninstall" && job.at("_data").value("id", "") == id)
       throw std::runtime_error("Wait for this module's uninstall to finish");
+  for (const auto &job : state.at("jobs"))
+    if (job.value("id", "") != ignore_job && active(job) &&
+        job.value("kind", "") == "game.prepare" && job.value("_moduleId", "") == id)
+      throw std::runtime_error("Wait for this module's game preparation to finish or cancel it");
 }
 Json LauncherService::prepare_module_uninstall(Json &next, const std::string &id) {
   require_module_idle(next, id);

@@ -2,6 +2,7 @@
 #include "platform/file_path.hpp"
 #include "core/archive.hpp"
 #include "core/releases.hpp"
+#include "core/module_repositories.hpp"
 #include "core/module_presentation.hpp"
 #include "core/launcher_update.hpp"
 #include "core/cache_storage.hpp"
@@ -16,7 +17,10 @@
 namespace xenon::launcher_next {
 namespace fs = std::filesystem;
 namespace {
-const std::string registry = module_registry;
+std::string entry_base(const Json &entry) {
+  return repository_base(entry.value("repository", std::string(module_repository)),
+                         entry.value("branch", std::string("main")));
+}
 std::string now() {
   return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::system_clock::now().time_since_epoch())
@@ -58,9 +62,11 @@ bool package_changed(const Json &state, const std::string &id, const Json &packa
   return true;
 }
 void history(Json &next, const std::string &module, const std::string &action,
-             const std::string &outcome, const std::string &message) {
+             const std::string &outcome, const std::string &message,
+             const std::string &repository = "") {
   next["updateHistory"].push_back({{"id", make_id()},
                                    {"moduleId", module},
+                                   {"repository", repository},
                                    {"action", action},
                                    {"outcome", outcome},
                                    {"message", message},
@@ -94,9 +100,14 @@ void LauncherService::load_online_state() {
   }
   if (!state_.contains("moduleUpdates"))
     state_["moduleUpdates"] = Json::object();
+  migrate_repositories();
   // Migrate persisted v1 entries as well as the bundled/offline catalogue.
   for (auto &entry : state_["catalog"]["entries"]) {
-    centralize_module_entry(entry);
+    // Entries saved before repositories were recorded all came from the official registry.
+    if (entry.contains("branch"))
+      centralize_module_entry(entry, entry.at("repository"), entry.at("branch"));
+    else
+      centralize_module_entry(entry);
     auto &value = state_["moduleUpdates"][entry.at("id").get<std::string>()];
     if (value.is_object() && value.contains("release") && value["release"].is_object() &&
         value["release"].value("source", "") != "repository")
@@ -131,6 +142,20 @@ void LauncherService::project_online(Json &result) const {
   const auto project_update = [&](Json &value, const std::string &id) {
     const auto installed = installed_version(state_, id);
     value["installedVersion"] = installed;
+    const auto source = id == "launcher" ? nullptr : module_source_entry(state_, id);
+    // A release checked against another repository says nothing about this one.
+    if (source && value.contains("release") &&
+        !same_repository(value.value("repository", std::string(module_repository)),
+                         source->value("repository", std::string(module_repository)))) {
+      for (const auto *key : {"release", "_packagePath", "downloadVersion", "downloadDigest"})
+        value.erase(key);
+      value["state"] = "idle";
+    }
+    if (id != "launcher" && !source) {
+      for (const auto *key : {"release", "_packagePath", "downloadVersion", "downloadDigest"})
+        value.erase(key);
+      value["state"] = "idle";
+    }
     const auto release = value.value("release", Json());
     const bool asset =
         release.is_object() && release.contains("asset") && release["asset"].is_object();
@@ -140,10 +165,7 @@ void LauncherService::project_online(Json &result) const {
           return active(job) && ((job.value("moduleId", "") == id) ||
                                  (job.value("kind", "") == "module.checkAll" && id != "launcher"));
         });
-    bool known = id == "launcher";
-    for (const auto &entry : state_["catalog"]["entries"])
-      if (entry.at("id") == id && !entry.value("assetName", "").empty())
-        known = true;
+    const bool known = id == "launcher" || (source && !source->value("assetName", "").empty());
     value["canCheck"] = http_ && known && !busy && !update_preparing_;
     value["busy"] = busy || (id == "launcher" && update_preparing_);
     value["canDownload"] = http_ && asset && newer &&
@@ -170,6 +192,18 @@ void LauncherService::project_online(Json &result) const {
     if (value.contains("release") && value["release"].is_object())
       value["release"].erase("_files");
   };
+  result["catalog"]["entries"] = effective_catalog_entries(state_);
+  auto repositories = state_.at("moduleRepositories");
+  const auto statuses = state_["catalog"].value("repositories", Json::object());
+  for (auto &row : repositories) {
+    const auto status = statuses.value(row.at("repository").get<std::string>(), Json::object());
+    row["state"] = !row.value("enabled", true) ? "disabled" : status.value("state", "idle");
+    row["lastError"] = status.value("lastError", "");
+    row["lastChecked"] = status.value("lastChecked", "");
+    row["entries"] = status.value("entries", 0);
+  }
+  result["moduleRepositories"] = std::move(repositories);
+  result["catalog"].erase("repositories");
   for (auto &entry : result["catalog"]["entries"]) {
     const auto id = entry.at("id").get<std::string>();
     if (!result["moduleUpdates"].contains(id))
@@ -232,9 +266,11 @@ void LauncherService::enqueue_network(Json &next, const std::string &kind,
   } else if (kind == "module.checkAll") {
     job["title"] = "Check module updates";
     job["_entries"] = Json::array();
-    for (const auto &entry : next["catalog"]["entries"])
-      if (!entry.value("assetName", "").empty() && !installed_version(next, entry.at("id")).empty())
-        job["_entries"].push_back(entry);
+    for (const auto &module : next["modules"]) {
+      const auto source = module_source_entry(next, module.at("id"));
+      if (source && !source->value("assetName", "").empty())
+        job["_entries"].push_back(*source);
+    }
   } else {
     const bool launcher = kind.rfind("launcher.", 0) == 0;
     const auto id = launcher ? "launcher" : module_id;
@@ -242,7 +278,14 @@ void LauncherService::enqueue_network(Json &next, const std::string &kind,
                                  {"name", "Xenon Launcher"},
                                  {"repository", "nimauria/Xenon-Recomp"},
                                  {"assetName", "xenon-launcher-next-" + host_key() + ".zip"}}
-                          : row(next["catalog"]["entries"], id);
+                          : Json();
+    if (!launcher) {
+      const auto source = module_source_entry(next, id);
+      if (!source)
+        throw std::runtime_error("This module's repository is disabled, removed or no longer "
+                                 "lists it; it only updates from the repository it came from");
+      entry = *source;
+    }
     if (entry.value("assetName", "").empty())
       throw std::runtime_error("This module has no package for " + host_key());
     job["moduleId"] = id;
@@ -255,6 +298,9 @@ void LauncherService::enqueue_network(Json &next, const std::string &kind,
       job["_prerelease"] = next["settings"].value(
           launcher ? "updates/prerelease" : "updates/modulePrerelease", false);
     } else {
+      if (!launcher && !same_repository(value.value("repository", std::string(module_repository)),
+                                        entry.value("repository", std::string(module_repository))))
+        throw std::runtime_error("Check this module's repository again before downloading");
       if (!value.contains("release") || !value["release"].is_object() ||
           value["release"]["asset"].is_null() ||
           value["release"]["asset"].value("sha256", "").empty())
@@ -360,39 +406,111 @@ void LauncherService::run_network(const Json &job,
   cancelled();
   if (kind == "catalog.refresh") {
     update_job(id, {{"phase", "Loading module registry"}, {"progress", 5}});
-    const auto paths = catalog_paths(fetch_json(registry + "catalog.json", cancel));
-    Json entries = Json::array(), errors = Json::array();
-    std::set<std::string> seen;
-    std::size_t size = 0;
-    for (std::size_t i = 0; i < paths.size(); ++i) {
+    Json repositories, previous;
+    {
+      std::lock_guard lock(mutex_);
+      repositories = state_.at("moduleRepositories");
+      previous = state_.at("catalog").at("entries");
+    }
+    Json enabled = Json::array();
+    for (const auto &repository : repositories)
+      if (repository.value("enabled", true))
+        enabled.push_back(repository);
+    Json entries = Json::array(), errors = Json::array(), statuses = Json::object();
+    std::size_t size = 0, failed = 0;
+    std::string first_failure;
+    // Each repository succeeds or fails alone; a failed one keeps its cached listing.
+    for (std::size_t r = 0; r < enabled.size(); ++r) {
       cancelled();
-      const auto path = paths[i].get<std::string>();
+      const auto name = enabled[r].at("repository").get<std::string>();
+      const auto branch = enabled[r].value("branch", std::string());
+      const bool official = official_repository_name(name);
+      const auto prefix = official ? std::string() : name + " ";
+      const std::size_t budget = official ? 8 * 1024 * 1024 : 1024 * 1024;
+      Json loaded = Json::array();
+      std::size_t used = 0;
       try {
-        auto entry = catalog_entry(fetch_json(registry + path, cancel), path);
-        cache_catalog_art(entry, cancel);
-        if (!seen.insert(entry.at("id").get<std::string>()).second)
-          throw std::runtime_error("Duplicate module identity");
-        size += entry.dump().size();
-        if (size > 8 * 1024 * 1024)
-          throw std::runtime_error("Module catalogue metadata exceeds its size limit");
-        entries.push_back(std::move(entry));
+        const auto base = repository_base(name, branch);
+        const auto paths = catalog_paths(fetch_json(base + "catalog.json", cancel));
+        std::set<std::string> seen;
+        unsigned rejected = 0;
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+          cancelled();
+          const auto path = paths[i].get<std::string>();
+          try {
+            auto entry =
+                catalog_entry(fetch_json(base + path, cancel), path, host_key(), name, branch);
+            if (!seen.insert(entry.at("id").get<std::string>()).second)
+              throw std::runtime_error("Duplicate module identity");
+            cache_catalog_art(entry, cancel);
+            used += entry.dump().size();
+            if (used > budget || size + used > 8 * 1024 * 1024)
+              throw std::runtime_error("Module catalogue metadata exceeds its size limit");
+            loaded.push_back(std::move(entry));
+          } catch (const OperationCancelled &) {
+            throw;
+          } catch (const std::exception &error) {
+            ++rejected;
+            errors.push_back(prefix + path + ": " + error.what());
+          }
+          update_job(id, {{"phase", "Loading module entries"},
+                          {"progress",
+                           5 + static_cast<int>(90 * (r * paths.size() + i + 1) /
+                                                std::max<std::size_t>(
+                                                    1, enabled.size() * paths.size()))}});
+        }
+        if (!paths.empty() && loaded.empty())
+          throw std::runtime_error(
+              "No module registry entries could be loaded. The cached catalogue was preserved.");
+        size += used;
+        statuses[name] = {{"state", rejected ? "partial" : "ready"},
+                          {"lastError", rejected ? "Some module entries could not be loaded" : ""},
+                          {"lastChecked", now()},
+                          {"entries", loaded.size()}};
       } catch (const OperationCancelled &) {
         throw;
       } catch (const std::exception &error) {
-        errors.push_back(path + ": " + error.what());
+        ++failed;
+        if (first_failure.empty())
+          first_failure = error.what();
+        errors.push_back(name + ": " + error.what());
+        loaded = Json::array();
+        for (const auto &entry : previous)
+          if (same_repository(entry.value("repository", std::string(module_repository)), name))
+            loaded.push_back(entry);
+        statuses[name] = {{"state", "error"},
+                          {"lastError", error.what()},
+                          {"lastChecked", now()},
+                          {"entries", loaded.size()}};
       }
-      update_job(id, {{"phase", "Loading module entries"},
-                      {"progress", 5 + static_cast<int>(90 * (i + 1) /
-                                                        std::max<std::size_t>(1, paths.size()))}});
+      for (auto &entry : loaded)
+        entries.push_back(std::move(entry));
     }
-    if (!paths.empty() && entries.empty())
-      throw std::runtime_error(
-          "No module registry entries could be loaded. The cached catalogue was preserved.");
+    if (failed && failed == enabled.size()) {
+      std::lock_guard lock(mutex_);
+      auto next = state_;
+      next["catalog"]["repositories"] = statuses;
+      next["revision"] = state_["revision"].get<std::int64_t>() + 1;
+      persist(next);
+      state_ = std::move(next);
+      throw std::runtime_error(first_failure);
+    }
     complete_job(id, [&](Json &next) {
+      // Repositories removed while this refresh ran do not come back.
+      Json kept = Json::array(), status = Json::object();
+      for (const auto &repository : next["moduleRepositories"]) {
+        const auto name = repository.at("repository").get<std::string>();
+        for (const auto &entry : entries)
+          if (same_repository(entry.value("repository", std::string(module_repository)), name))
+            kept.push_back(entry);
+        if (statuses.contains(name))
+          status[name] = statuses.at(name);
+      }
       next["catalog"] = {
           {"state", errors.empty() ? "ready" : "partial"},
-          {"entries", entries},
+          {"entries", kept},
           {"errors", errors},
+          {"repositories", status},
           {"lastChecked", now()},
           {"lastError", errors.empty() ? "" : "Some module entries could not be loaded"}};
       refresh_module_presentations(next);
@@ -426,7 +544,8 @@ void LauncherService::run_network(const Json &job,
                              entry.at("repository"), entry.at("assetName"), prerelease);
     } else {
       release = repository_package(
-          fetch_json(registry + entry.at("sourcePath").get<std::string>() + "/package.json",
+          fetch_json(entry_base(entry) + entry.at("sourcePath").get<std::string>() +
+                         "/package.json",
                      cancel),
           entry);
     }
@@ -436,6 +555,8 @@ void LauncherService::run_network(const Json &job,
     auto &value = update(next, module_id);
     const auto current = installed_version(next, module_id);
     value["release"] = release;
+    if (module_id != "launcher")
+      value["repository"] = entry.value("repository", std::string(module_repository));
     value["installedVersion"] = current;
     value["lastChecked"] = now();
     value["lastError"] = "";
@@ -449,7 +570,8 @@ void LauncherService::run_network(const Json &job,
       value["state"] = "up-to-date";
     else
       value["state"] = current.empty() ? "available" : "update-available";
-    history(next, module_id, "check", "success", value.at("state"));
+    history(next, module_id, "check", "success", value.at("state"),
+            entry.value("repository", ""));
     next["revision"] = state_["revision"].get<std::int64_t>() + 1;
     persist(next);
     state_ = std::move(next);
@@ -519,7 +641,8 @@ void LauncherService::run_network(const Json &job,
         std::string bytes;
         const auto size = file.at("size").get<std::uint64_t>();
         const auto result =
-            http_->get(registry + job.at("_entry").at("sourcePath").get<std::string>() + "/" + path,
+            http_->get(entry_base(job.at("_entry")) +
+                           job.at("_entry").at("sourcePath").get<std::string>() + "/" + path,
                        {size,
                         "",
                         [&] { return cancel->load(); },
@@ -609,7 +732,8 @@ void LauncherService::run_network(const Json &job,
       value["downloadDigest"] = expected;
       value["_archiveDigest"] = archive_digest;
       value["lastError"] = "";
-      history(next, module_id, "download", "success", "Package downloaded and SHA-256 verified");
+      history(next, module_id, "download", "success", "Package downloaded and SHA-256 verified",
+              job.at("_entry").value("repository", ""));
       notify(next, "Package ready",
              job.at("_entry").at("name").get<std::string>() + " " +
                  release.at("version").get<std::string>() + " is ready to install.");

@@ -7,6 +7,8 @@
 #include "core/cache_storage.hpp"
 #include "core/module_manifest.hpp"
 #include "core/releases.hpp"
+#include "core/module_repositories.hpp"
+#include "core/multiplayer.hpp"
 #include "core/settings.hpp"
 #include "core/game_settings.hpp"
 #include "platform/file_path.hpp"
@@ -184,7 +186,10 @@ LauncherService::LauncherService(
   }
   recover_install_jobs();
   recover_migrations();
+  load_developer_history();
   job_worker_ = std::thread([this] { jobs_worker(); });
+  prepare_lane_.thread = std::thread([this] { lane_worker(prepare_lane_, "game.prepare"); });
+  tool_lane_.thread = std::thread([this] { lane_worker(tool_lane_, "developer.tool"); });
 }
 LauncherService::~LauncherService() {
   {
@@ -192,10 +197,16 @@ LauncherService::~LauncherService() {
     jobs_stopping_ = true;
     if (cancel_job_)
       cancel_job_->store(true);
+    for (const auto *lane : {&prepare_lane_, &tool_lane_})
+      if (lane->cancel)
+        lane->cancel->store(true);
   }
   jobs_changed_.notify_all();
   if (job_worker_.joinable())
     job_worker_.join();
+  for (auto *lane : {&prepare_lane_, &tool_lane_})
+    if (lane->thread.joinable())
+      lane->thread.join();
   presence_.reset();
   try {
     std::lock_guard lock(mutex_);
@@ -239,7 +250,9 @@ void LauncherService::load() {
         {"modules", Json::array()},
         {"notifications", Json::array()},
         {"history", Json::array()},
-        {"jobs", Json::array()}};
+        {"jobs", Json::array()},
+        {"moduleRepositories", default_repositories()},
+        {"multiplayer", default_multiplayer()}};
     persist(state_);
   }
 }
@@ -253,6 +266,10 @@ void LauncherService::validate(const Json &state) const {
       throw std::runtime_error("Invalid launcher state collection");
   for (const auto &game : state.at("games"))
     validate_game_media(game);
+  if (state.contains("moduleRepositories"))
+    validate_repositories(state.at("moduleRepositories"));
+  if (state.contains("multiplayer") && !state.at("multiplayer").is_object())
+    throw std::runtime_error("Invalid saved multiplayer settings");
   std::set<std::string> ids;
   bool active = false;
   for (const auto &p : state.at("profiles")) {
@@ -445,6 +462,9 @@ Json LauncherService::project() const {
     result["preferences"]["startPage"] = startup;
   if (safe_mode_)
     result["preferences"]["startPage"] = "Settings";
+  if (!result.contains("multiplayer"))
+    result["multiplayer"] = default_multiplayer();
+  project_developer(result);
   result["runtimeServices"] = host_services_->snapshot();
   result["storagePath"] = path_string(storage_);
   result["application"] = launcher_build_info();
@@ -521,7 +541,8 @@ void LauncherService::poll_runtime() {
   } else
     state_["session"] = report;
 }
-Json LauncherService::launch_configuration(const Json &state, const std::string &game_id) const {
+Json LauncherService::launch_configuration(const Json &state, const std::string &game_id,
+                                           const std::string &prepared_extension) const {
   const auto &games = state.at("games"), &profiles = state.at("profiles");
   const auto &game = item(games, game_id);
   const auto &profile = item(profiles, state.at("activeProfileId"));
@@ -596,6 +617,15 @@ Json LauncherService::launch_configuration(const Json &state, const std::string 
     config["nativeExtensionPath"] = compatibility.at("nativeExtensionPath");
     config["moduleCompatibility"] = compatibility;
   }
+  // Only a path returned by this launch's own preparation job is ever passed on.
+  if (!prepared_extension.empty()) {
+    config["nativeExtensionPath"] = prepared_extension;
+    config["adaptiveObservationPath"] = path_string(storage_ / "preparation" / "feedback" /
+                                                    game_id / "adaptive-observations.jsonl");
+  }
+  if (!game.value("titleUpdatePath", "").empty())
+    config["titleUpdatePath"] = game.at("titleUpdatePath");
+  config["multiplayer"] = multiplayer_configuration(state);
   config["inputRouting"] = host_services_->snapshot().at("input").at("users");
   config["inputModuleApiVersion"] = 1;
   config["inputUserSources"] = Json::array();
@@ -615,7 +645,8 @@ std::optional<fs::path> LauncherService::asset_path(const std::string &category,
   fs::path file;
   bool nested = false;
   if (category == "catalog-tile" || category == "catalog-hero") {
-    const auto &entry = item(state_.at("catalog").at("entries"), id);
+    const auto entries = effective_catalog_entries(state_);
+    const auto &entry = item(entries, id);
     const auto key = category == "catalog-tile" ? "_tileFile" : "_heroFile";
     const auto filename = entry.at("launcher").value(key, "");
     const auto relative = fs::u8path(filename);
@@ -690,7 +721,8 @@ Json LauncherService::request(const Json &request) {
   }
 }
 void LauncherService::register_installed_module(Json &next, const Json &definition,
-                                                const fs::path &module_path) {
+                                                const fs::path &module_path,
+                                                const std::string &repository) {
   (void)normalize_dlc_definitions(definition);
   const auto id = module_identity(definition);
   require_module_idle(next, id);
@@ -710,6 +742,14 @@ void LauncherService::register_installed_module(Json &next, const Json &definiti
                                [&](const auto &module) { return module.at("id") == id; });
   const auto previous_version =
       previous == next["modules"].end() ? "" : previous->value("version", "");
+  if (!repository.empty()) {
+    if (previous != next["modules"].end() &&
+        !same_repository(previous->value("repository", std::string(module_repository)),
+                         repository))
+      throw std::runtime_error("This module was installed from another repository. Uninstall "
+                               "it before installing from a different one.");
+    replacement["repository"] = repository;
+  }
   if (previous != next["modules"].end()) {
     auto history = previous->value("previousVersions", Json::array());
     auto backup = *previous;
@@ -728,6 +768,7 @@ void LauncherService::register_installed_module(Json &next, const Json &definiti
          definition.value("name", id) + " " + definition.value("version", "Unknown"));
   next["updateHistory"].push_back({{"id", uuid()},
                                    {"moduleId", id},
+                                   {"repository", repository},
                                    {"action", "install"},
                                    {"outcome", "success"},
                                    {"fromVersion", previous_version},
@@ -744,18 +785,16 @@ void LauncherService::register_installed_module(Json &next, const Json &definiti
     }
 }
 void LauncherService::refresh_module_presentations(Json &next) {
-  std::map<std::string, const Json *> modules, catalog;
+  std::map<std::string, const Json *> modules;
   for (const auto &module : next["modules"])
     modules[module.at("id").get<std::string>()] = &module;
-  for (const auto &entry : next["catalog"]["entries"])
-    catalog[entry.at("id").get<std::string>()] = &entry;
   for (auto &game : next["games"]) {
     const auto id = game.value("moduleId", "");
-    const auto found = modules.find(id), presentation = catalog.find(id);
+    const auto found = modules.find(id);
     if (found != modules.end()) {
       game["module"] = found->second->at("name");
       module_metadata(game, *found->second, next["revision"].get<std::int64_t>() + 1, false,
-                      presentation == catalog.end() ? nullptr : presentation->second);
+                      presentation_catalog_entry(next, id));
     }
   }
 }
@@ -779,7 +818,25 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
   if (action.starts_with("modules.") && data.contains("id") && action != "modules.checkUpdate" &&
       action != "modules.downloadUpdate")
     require_module_idle(next, data.at("id").get<std::string>());
-  if (action == "runtime.configure") {
+  if (action.starts_with("repositories.")) {
+    execute_repositories(next, action, data);
+  } else if (action == "multiplayer.save") {
+    const auto url = data.value("baseUrl", next["settings"].value("network/baseUrl", ""));
+    const auto environment =
+        data.value("environment", next["settings"].value("network/environment", "Offline"));
+    validate_service_url(url, environment);
+    next["multiplayer"] = normalize_multiplayer(data, url);
+    next["settings"]["network/baseUrl"] = url;
+    next["settings"]["network/environment"] = environment;
+  } else if (action == "developer.configure") {
+    configure_developer(next, data);
+  } else if (action == "developer.run") {
+    enqueue_developer(next, data);
+  } else if (action == "developer.openOutput") {
+    open_developer_output(next, data.at("id").get<std::string>());
+  } else if (action == "game.prepare") {
+    enqueue_prepare(next, data.at("gameId").get<std::string>(), false);
+  } else if (action == "runtime.configure") {
     if (safe_mode_ || fixture_runtime_mode_ || !runtime_override_.empty())
       throw std::runtime_error("Runtime selection is locked by safe mode or startup options");
     if (runtime_) {
@@ -1053,6 +1110,14 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
       throw std::runtime_error("Select a module before changing game options");
   } else if (action == "library.update") {
     auto &game = item(next["games"], data.at("id"));
+    if (data.contains("titleUpdatePath")) {
+      require_library_idle(next, data.at("id"));
+      const auto path = data.at("titleUpdatePath").get<std::string>();
+      validate_launcher_path(path);
+      if (!path.empty() && !fs::exists(fs::u8path(path)))
+        throw std::runtime_error("The title update file does not exist");
+      game["titleUpdatePath"] = path;
+    }
     if (data.contains("title")) {
       const auto title = trim(data.at("title"));
       if (title.empty())
@@ -1188,7 +1253,18 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
         value.value("downloadDigest", "") != release.at("asset").value("sha256", ""))
       throw std::runtime_error("Download and verify the selected module files before installing");
     enqueue_install(next, fs::u8path(value.at("_packagePath").get<std::string>()));
+    const auto source = module_source_entry(next, id);
+    const auto repository =
+        source ? source->value("repository", std::string(module_repository)) : std::string();
+    if (!source ||
+        !same_repository(value.value("repository", std::string(module_repository)), repository))
+      throw std::runtime_error("This download no longer matches the module's repository; check "
+                               "for updates again");
+    if (!official_repository_name(repository) && !data.value("acknowledgeNativeCode", false))
+      throw std::runtime_error("Modules from third-party repositories are native code that runs "
+                               "with your permissions. Confirm the warning to install.");
     auto &job = next["jobs"].back();
+    job["_repository"] = repository;
     job["_sha256"] = value.value("_archiveDigest", value.at("downloadDigest").get<std::string>());
     if (release.value("source", "") == "repository")
       job["_repositoryDigest"] = value.at("downloadDigest");
@@ -1254,7 +1330,8 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
       throw std::runtime_error("This operation cannot be retried");
     if (job.value("kind", "") == "module.install") {
       enqueue_install(next, fs::u8path(job.at("_source").get<std::string>()));
-      for (const auto *key : {"_sha256", "_expectedModuleId", "_expectedVersion", "_repositoryDigest"})
+      for (const auto *key : {"_sha256", "_expectedModuleId", "_expectedVersion",
+                              "_repositoryDigest", "_repository"})
         if (job.contains(key))
           next["jobs"].back()[key] = job.at(key);
     } else if (migration_job_kind(job.value("kind", "")))
@@ -1279,7 +1356,11 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
         next["jobs"].push_back(retry);
       } else
         enqueue_library(next, job.at("kind"), job.at("_options"));
-    } else if (job.value("kind", "") == "service.operation")
+    } else if (job.value("kind", "") == "game.prepare")
+      enqueue_prepare(next, job.at("_gameId"), job.value("_launchAfter", false));
+    else if (job.value("kind", "") == "developer.tool")
+      enqueue_developer(next, job.at("_request"));
+    else if (job.value("kind", "") == "service.operation")
       enqueue_service(next, job.at("_command"), job.at("_data"));
     else
       enqueue_network(next, job.at("kind"), job.value("moduleId", ""));
@@ -1522,7 +1603,10 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
     if (!runtime_ || !runtime_->available())
       throw std::runtime_error("The Xenon runtime adapter is not connected");
     require_library_idle(next, data.at("gameId"));
-    next["session"] = runtime_->launch(launch_configuration(next, data.at("gameId")));
+    if (needs_preparation(next, data.at("gameId")))
+      enqueue_prepare(next, data.at("gameId"), true);
+    else
+      next["session"] = runtime_->launch(launch_configuration(next, data.at("gameId")));
     dismissed_session_.clear();
   } else if (action == "session.stop") {
     if (!runtime_)
@@ -1546,11 +1630,22 @@ Json LauncherService::execute(const std::string &command, const Json &payload) {
     runtime_ = std::move(replacement_runtime);
     dismissed_session_.clear();
   }
-  if (!cancel_requested.empty() && running_job_ == cancel_requested && cancel_job_)
-    cancel_job_->store(true);
-  jobs_changed_.notify_one();
-  if (command == "session.launch")
+  if (!cancel_requested.empty()) {
+    if (running_job_ == cancel_requested && cancel_job_)
+      cancel_job_->store(true);
+    for (const auto *lane : {&prepare_lane_, &tool_lane_})
+      if (lane->running == cancel_requested && lane->cancel)
+        lane->cancel->store(true);
+  }
+  jobs_changed_.notify_all();
+  if (command == "session.launch") {
+    const auto &jobs = state_.at("jobs");
+    if (!jobs.empty() && jobs.back().value("kind", "") == "game.prepare" &&
+        jobs.back().value("state", "") == "queued" &&
+        jobs.back().value("_gameId", "") == data.at("gameId").get<std::string>())
+      return {{"jobId", jobs.back().at("id")}};
     return {{"jobId", state_.at("session").at("sessionId")}};
+  }
   return project();
 }
 } // namespace xenon::launcher_next

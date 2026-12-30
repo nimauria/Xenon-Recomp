@@ -2,6 +2,7 @@
 #include "platform/file_path.hpp"
 #include "core/archive.hpp"
 #include "core/releases.hpp"
+#include "core/module_repositories.hpp"
 #include "core/cache_storage.hpp"
 #include "core/file_transfer.hpp"
 #include "picosha2/picosha2.h"
@@ -33,7 +34,9 @@ void LauncherService::cache_catalog_art(Json &entry,
     const auto path = entry["launcher"].value(field, "");
     if (path.find("..") != std::string::npos || !std::regex_match(path, valid))
       continue;
-    const auto url = std::string(module_registry) + path;
+    const auto url = repository_base(entry.value("repository", std::string(module_repository)),
+                                     entry.value("branch", std::string("main"))) +
+                     path;
     const auto filename = picosha2::hash256_hex_string(url.begin(), url.end()) +
                           fs::u8path(path).extension().string();
     const auto target = root / fs::u8path(filename);

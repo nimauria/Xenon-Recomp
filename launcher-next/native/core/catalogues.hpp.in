@@ -3,5 +3,6 @@
 namespace xenon::launcher_next {
 inline const Json& settings_definitions(){static const auto value=Json::parse(R"XENON_SETTINGS(@XENON_SETTINGS_JSON@)XENON_SETTINGS");return value;}
 inline const Json& profile_runtime_definitions(){static const auto value=Json::parse(R"XENON_PROFILE(@XENON_PROFILE_JSON@)XENON_PROFILE");return value;}
+inline const Json& developer_tool_definitions(){static const auto value=Json::parse(R"XENON_DEVTOOLS(@XENON_DEVTOOLS_JSON@)XENON_DEVTOOLS");return value;}
 inline const Json& profile_definitions(){static const auto value=Json::parse(R"XENON_PROFILES(@XENON_PROFILES_JSON@)XENON_PROFILES");return value;}
 }

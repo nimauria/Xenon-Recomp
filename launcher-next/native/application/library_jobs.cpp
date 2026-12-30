@@ -63,13 +63,17 @@ bool library_job_kind(const std::string &kind) {
 }
 bool supported_job_kind(const std::string &kind) {
   return kind == "module.install" || network_job_kind(kind) || migration_job_kind(kind) ||
-         kind == "service.operation" || library_job_kind(kind);
+         kind == "service.operation" || library_job_kind(kind) || lane_job_kind(kind);
 }
 void LauncherService::require_library_idle(const Json &state, const std::string &game_id) const {
   for (const auto &job : state.at("jobs"))
     if (library_job_kind(job.value("kind", "")) && job.value("_gameId", "") == game_id &&
         active(job))
       throw std::runtime_error("Wait for this game's file operation to finish");
+  for (const auto &job : state.at("jobs"))
+    if (job.value("kind", "") == "game.prepare" && job.value("_gameId", "") == game_id &&
+        active(job))
+      throw std::runtime_error("Wait for this game's preparation to finish or cancel it");
   // Runtime owns the live session; inspect the same adapter snapshot used by the launcher.
   const auto current = runtime_ ? runtime_->status() : Json::object();
   if (current.is_object() && current.value("gameId", "") == game_id) {

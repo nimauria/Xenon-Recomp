@@ -20,8 +20,18 @@ if (Test-Path -LiteralPath $vsDeveloper) {
 $cmake = Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
 if (-not $cmake) { $cmake = Join-Path $vsRoot 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe' }
 $ninja = Join-Path $vsRoot 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe'
-$nodeDirectory = 'C:/Program Files/nodejs'
-if (Test-Path -LiteralPath $nodeDirectory) { $env:PATH = $nodeDirectory + ';' + $env:PATH }
+# Node from PATH, else from the installer's registry entry or the Program Files folders.
+if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+  $nodeDirectories = @(foreach ($key in 'HKLM:\SOFTWARE\Node.js', 'HKCU:\SOFTWARE\Node.js') {
+      (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallPath
+    }
+    foreach ($root in $env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)}) {
+      if ($root) { Join-Path $root 'nodejs' }
+    })
+  $nodeDirectory = $nodeDirectories | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'npm.cmd')) } | Select-Object -First 1
+  if (-not $nodeDirectory) { throw 'Node.js was not found. Install it or add it to PATH.' }
+  $env:PATH = $nodeDirectory + [IO.Path]::PathSeparator + $env:PATH
+}
 Push-Location $launcherRoot
 try {
   & npm.cmd run build

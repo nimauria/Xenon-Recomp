@@ -36,7 +36,7 @@ The local normal launcher was configured with the verified host in the current c
 
 ## Next integration stages
 
-1. Preparation: connect the [existing xenon-prepare workflow](../docs/development/GAME_PREPARATION.md) to persisted jobs, progress, cancellation, cached module registration and first-Play handoff. Build success must remain separate from runtime compatibility.
+1. Preparation: connected. Play runs [xenon-prepare](../docs/development/GAME_PREPARATION.md) as a persisted, cancellable job when a module has no prebuilt extension, and hands the result to the runtime host. Build success stays separate from runtime compatibility. Acceptance with a real game from the desktop application is still open.
 2. Content: connect authoritative identification/integrity, effective title updates and add-on mounting. Registered DLC references are not proof of live mounts; the current host requires content-graph roots that must be resolved explicitly.
 3. Live service management: implement the real input-device/profile, filesystem and network providers. Their management controls remain unavailable independently of session launching. Basic launch preferences are already forwarded.
 4. Distribution and acceptance: stage compatible host/tool dependencies, validate actual supported game sessions and stop/restart, and complete Mac/clean-machine/controller/accessibility acceptance. The framework sources currently being edited elsewhere were not modified or rebuilt by this integration pass; the real-host check used the existing binary identified above.

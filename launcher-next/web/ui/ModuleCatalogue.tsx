@@ -2,6 +2,7 @@ import { t, tText, language } from "../localization";
 import { useState } from "react";
 import { Modal, Empty, useLauncher } from "./context";
 import { CoverImage } from "./CoverImage";
+import { ModuleRepositories } from "./ModuleRepositories";
 import { installBlock, updatePackages } from "../updates";
 import { catalogueEntries, type CatalogueFilter } from "../catalogue";
 const descriptions: Record<string, string> = {
@@ -44,25 +45,32 @@ export function InstallPackageButton({
   const value = launcher ? state.launcherUpdate : state.moduleUpdates?.[id];
   const reason = installBlock(value, launcher, supported);
   const hint = reason ? "install.reason." + reason : "";
+  const entry = launcher
+    ? undefined
+    : state.catalog?.entries.find((row) => row.id === id);
+  const thirdParty = entry?.official === false;
   return (
     <button
       className="primary"
       disabled={busy || !value?.canInstall || !supported}
       title={hint ? t(hint) : undefined}
       onClick={() => {
+        const question = launcher
+          ? t("ui.b3544960eb55", { arg0: value?.release?.version })
+          : t("ui.8989db5eff99", {
+              arg0: name,
+              arg1: value?.release?.version,
+            });
         if (
           window.confirm(
-            launcher
-              ? t("ui.b3544960eb55", { arg0: value?.release?.version })
-              : t("ui.8989db5eff99", {
-                  arg0: name,
-                  arg1: value?.release?.version,
-                }),
+            thirdParty
+              ? `${t("repo.installWarning", { name: entry.repository })}\n\n${question}`
+              : question,
           )
         )
           void action(
             launcher ? "updates.install" : "modules.installDownloaded",
-            { id },
+            thirdParty ? { id, acknowledgeNativeCode: true } : { id },
           );
       }}
     >
@@ -321,6 +329,7 @@ function CatalogueContent({ fullPage = false }: { fullPage?: boolean }) {
           </button>
         )}
       </div>
+      <ModuleRepositories />
       {!state.capabilities.online && (
         <p role="status">{t("discover.offline")}</p>
       )}
@@ -337,7 +346,11 @@ function CatalogueContent({ fullPage = false }: { fullPage?: boolean }) {
                     arg0: entries.length,
                     arg1: state.capabilities.networkFixture
                       ? "Network fixture"
-                      : "Official Xenon Modules registry",
+                      : state.moduleRepositories?.some(
+                            (row) => !row.official && row.enabled,
+                          )
+                        ? t("repo.several")
+                        : "Official Xenon Modules registry",
                   })}
       </p>
       {catalog?.lastError && (
@@ -369,6 +382,11 @@ function CatalogueContent({ fullPage = false }: { fullPage?: boolean }) {
                   <span>{t("discover.installed")}</span>
                 )}
                 <span>
+                  {entry.official === false
+                    ? t("repo.from", { name: entry.repository })
+                    : t("repo.official")}
+                </span>
+                <span>
                   {t(
                     entry.assetName
                       ? "discover.platform"
@@ -377,6 +395,12 @@ function CatalogueContent({ fullPage = false }: { fullPage?: boolean }) {
                 </span>
               </div>
               <p>{entry.description}</p>
+              {!!entry.conflicts?.length && (
+                <p role="status">
+                  {t("repo.conflict", { names: entry.conflicts.join(", ") })}
+                </p>
+              )}
+              {entry.updatesBlocked && <p role="status">{t("repo.blocked")}</p>}
               <small>
                 {entry.publisher}
                 {entry.verified ? t("ui.637fe328ab16") : ""}

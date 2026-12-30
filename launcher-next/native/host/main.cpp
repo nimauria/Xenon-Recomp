@@ -79,6 +79,15 @@ void StateSignal::notify(std::int64_t revision) {
       !CefPostDelayedTask(TID_UI, new StateSignalTask(shared_from_this()), 100))
     scheduled_.store(false);
 }
+// XENON_PREPARE_TOOL; read wide on Windows so non-ANSI paths survive.
+fs::path prepare_tool_environment() {
+#ifdef _WIN32
+  const wchar_t *value = _wgetenv(L"XENON_PREPARE_TOOL");
+#else
+  const char *value = std::getenv("XENON_PREPARE_TOOL");
+#endif
+  return value ? fs::path(value) : fs::path{};
+}
 fs::path executable_directory() {
   CefString path;
   CefGetPath(PK_DIR_EXE, path);
@@ -697,6 +706,10 @@ public:
                     fs::u8path(args->GetSwitchValue("fixture-network").ToString()))
               : xenon::launcher_next::platform_http());
       service->configure_update_installation(directory);
+      if (args->HasSwitch("prepare-tool"))
+        service->configure_prepare_tool(fs::u8path(args->GetSwitchValue("prepare-tool").ToString()));
+      else if (const auto tool = prepare_tool_environment(); !tool.empty())
+        service->configure_prepare_tool(tool);
       service->configure_runtime(executable_directory(), args->HasSwitch("runtime-host")
           ? fs::u8path(args->GetSwitchValue("runtime-host").ToString()) : fs::path{});
       CefRegisterSchemeHandlerFactory("xenon", "app", new Assets(directory / "web", service));
@@ -752,6 +765,7 @@ int run(CefMainArgs args, void *sandbox) {
   const auto network_fixture = args_line->GetSwitchValue("fixture-network").ToString();
   const auto runtime_fixture = args_line->GetSwitchValue("fixture-host").ToString();
   const auto production_runtime = args_line->GetSwitchValue("runtime-host").ToString();
+  const auto prepare_tool = args_line->GetSwitchValue("prepare-tool").ToString();
   const auto cache = storage / "cef-cache";
   CefString(&settings.root_cache_path) = xenon::launcher_next::path_string(cache);
   settings.log_severity = LOGSEVERITY_WARNING;
@@ -788,6 +802,8 @@ int run(CefMainArgs args, void *sandbox) {
       arguments.push_back("--fixture-host=" + runtime_fixture);
     if (!production_runtime.empty())
       arguments.push_back("--runtime-host=" + production_runtime);
+    if (!prepare_tool.empty())
+      arguments.push_back("--prepare-tool=" + prepare_tool);
     if (!xenon::launcher_next::launch_detached(fs::u8path(executable_path.ToString()), arguments))
       return 1;
   }

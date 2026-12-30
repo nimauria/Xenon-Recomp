@@ -27,7 +27,8 @@ bool active(const Json &job) {
 }
 bool queued(const Json &job) {
   const auto kind = job.value("kind", "");
-  return supported_job_kind(kind) && job.value("state", "") == "queued";
+  // Preparation and developer tools run for minutes and have their own workers.
+  return supported_job_kind(kind) && !lane_job_kind(kind) && job.value("state", "") == "queued";
 }
 Json &job_row(Json &state, const std::string &id) {
   for (auto &job : state["jobs"])
@@ -166,6 +167,7 @@ void LauncherService::recover_install_jobs() {
       job["_cleanup"] = kind == "library.transfer" || kind == "module.install" ||
                         kind == "module.download" || kind == "launcher.download" ||
                         cache_relocation_job(job);
+      stop_orphaned_worker(job);
       apply_online_error(state_, job,
                          "The previous online operation was interrupted. Retry when ready.");
       job["endedAt"] = time_now();
@@ -456,7 +458,8 @@ void LauncherService::run_install(const Json &job,
   try {
     std::lock_guard lock(mutex_);
     auto next = state_;
-    register_installed_module(next, definition, paths.installed / relative);
+    register_installed_module(next, definition, paths.installed / relative,
+                              job.value("_repository", std::string()));
     for (auto &module : next["modules"])
       if (module.at("id") == module_id) {
         module["_installRoot"] = path_string(paths.installed);

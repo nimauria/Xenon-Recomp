@@ -45,6 +45,15 @@ export interface Dlc {
   catalogId?: string;
 }
 export interface Game {
+  titleUpdatePath?: string;
+  preparation?: {
+    nativeExtensionPath: string;
+    moduleId: string;
+    moduleVersion: string;
+    outcome: string;
+    preparedAt: string;
+    cacheKey?: string;
+  };
   runtimeOverrides?: Record<string, unknown>;
   moduleOverrides?: Record<string, Record<string, unknown>>;
   playCount?: number;
@@ -116,6 +125,7 @@ export interface ModuleSetting {
   maximum?: number;
 }
 export interface Module {
+  repository?: string;
   id: string;
   name: string;
   version: string;
@@ -174,13 +184,53 @@ export interface Job {
   cleaningUp?: boolean;
   sourceName?: string;
   retryOf?: string;
+  toolId?: string;
+  commandLine?: string;
+  outputFolder?: string;
+  output?: string;
+  outputTruncated?: boolean;
+  exitCode?: number;
+  errorCode?: string;
 }
 export interface Preferences {
   theme: "dark" | "light";
   reducedMotion: boolean;
   startPage: Page;
 }
+export interface ModuleRepository {
+  repository: string;
+  branch: string;
+  official: boolean;
+  enabled: boolean;
+  state: string;
+  lastError: string;
+  lastChecked: string;
+  entries: number;
+}
+export interface Multiplayer {
+  mode: "offline" | "systemLink" | "xenonNetwork";
+  peers: string[];
+  adapterAddress: string;
+  displayName: string;
+}
+export interface DeveloperArea {
+  toolsDirectory: string;
+  sourceCheckout: string;
+  pythonPath: string;
+  prepareToolPath: string;
+  prepare: {
+    available: boolean;
+    path: string;
+    source: string;
+    problem: string;
+  };
+  tools: { id: string; available: boolean; path: string }[];
+}
 export interface CatalogEntry {
+  official?: boolean;
+  updatesBlocked?: boolean;
+  conflicts?: string[];
+  branch?: string;
   id: string;
   name: string;
   description: string;
@@ -256,6 +306,9 @@ export interface Community {
 }
 export interface Snapshot {
   developmentDemo?: boolean;
+  moduleRepositories?: ModuleRepository[];
+  multiplayer?: Multiplayer;
+  developer?: DeveloperArea;
   community?: Community;
   cache?: {
     configuredPath: string;

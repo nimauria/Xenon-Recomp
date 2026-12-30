@@ -73,8 +73,10 @@ ProcessIdentity launch_process(const std::filesystem::path &executable,
   PROCESS_INFORMATION process{};
   if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
                       CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW, nullptr,
-                      executable.parent_path().c_str(), &startup, &process))
-    throw std::runtime_error("Could not start the runtime host");
+                      executable.parent_path().c_str(), &startup, &process)) {
+    const auto name = executable.filename().u8string();
+    throw std::runtime_error("Could not start " + std::string(name.begin(), name.end()));
+  }
   FILETIME created{}, exited{}, kernel{}, user{};
   const auto ok = GetProcessTimes(process.hProcess, &created, &exited, &kernel, &user);
   const ProcessIdentity identity{
@@ -175,7 +177,7 @@ ProcessIdentity launch_process(const std::filesystem::path &executable,
   argv.push_back(nullptr);
   pid_t pid{};
   if (posix_spawnp(&pid, file.c_str(), nullptr, nullptr, argv.data(), environ) != 0)
-    throw std::runtime_error("Could not start the runtime host");
+    throw std::runtime_error("Could not start " + executable.filename().string());
   return {static_cast<std::uint64_t>(pid), creation_token(pid)};
 }
 bool process_running(ProcessIdentity identity) {

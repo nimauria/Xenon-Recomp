@@ -1,0 +1,1221 @@
+{
+ "schema": "xenon.developer-tools",
+ "version": 1,
+ "tools": [
+  {
+   "id": "xenon-prepare",
+   "executable": "xenon-prepare",
+   "type": "native",
+   "description": "devtool.tool.prepare",
+   "arguments": [
+    {
+     "id": "content",
+     "flag": "--content",
+     "kind": "path",
+     "help": "devtool.content",
+     "required": true
+    },
+    {
+     "id": "cache-root",
+     "flag": "--cache-root",
+     "kind": "folder",
+     "help": "devtool.cacheRoot",
+     "required": true,
+     "writes": true
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    },
+    {
+     "id": "module-id",
+     "flag": "--module-id",
+     "kind": "text",
+     "help": "devtool.moduleId"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "config",
+     "flag": "--config",
+     "kind": "choice",
+     "help": "devtool.config",
+     "choices": [
+      "Release",
+      "Debug"
+     ]
+    },
+    {
+     "id": "status-file",
+     "flag": "--status-file",
+     "kind": "file",
+     "help": "devtool.statusFile",
+     "writes": true
+    },
+    {
+     "id": "stop-signal",
+     "flag": "--stop-signal",
+     "kind": "file",
+     "help": "devtool.stopSignal"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "recomp-root",
+     "flag": "--recomp-root",
+     "kind": "folder",
+     "help": "devtool.recompRoot"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "compiler",
+     "flag": "--compiler",
+     "kind": "text",
+     "help": "devtool.compiler"
+    },
+    {
+     "id": "cmake",
+     "flag": "--cmake",
+     "kind": "file",
+     "help": "devtool.cmake"
+    },
+    {
+     "id": "force",
+     "flag": "--force",
+     "kind": "flag",
+     "help": "devtool.force"
+    },
+    {
+     "id": "query",
+     "flag": "--query",
+     "kind": "flag",
+     "help": "devtool.query"
+    }
+   ]
+  },
+  {
+   "id": "recomp-driver",
+   "executable": "recomp-driver",
+   "type": "native",
+   "description": "devtool.tool.recompDriver",
+   "arguments": [
+    {
+     "id": "input",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.executableInput",
+     "required": true
+    },
+    {
+     "id": "output",
+     "kind": "positional",
+     "value": "folder",
+     "help": "devtool.outputFolder",
+     "writes": true
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    },
+    {
+     "id": "quiet",
+     "flag": "--quiet",
+     "kind": "flag",
+     "help": "devtool.quiet"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "hints",
+     "flag": "--hints",
+     "kind": "file",
+     "help": "devtool.hints"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "graph-cache",
+     "flag": "--graph-cache",
+     "kind": "folder",
+     "help": "devtool.graphCache",
+     "writes": true
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "knowledge-export",
+     "flag": "--knowledge-export",
+     "kind": "file",
+     "help": "devtool.knowledgeExport",
+     "writes": true
+    },
+    {
+     "id": "knowledge-min-score",
+     "flag": "--knowledge-min-score",
+     "kind": "number",
+     "help": "devtool.knowledgeMinScore"
+    },
+    {
+     "id": "no-knowledge-seed",
+     "flag": "--no-knowledge-seed",
+     "kind": "flag",
+     "help": "devtool.noKnowledgeSeed"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    }
+   ]
+  },
+  {
+   "id": "ppc-disasm",
+   "executable": "ppc-disasm",
+   "type": "native",
+   "description": "devtool.tool.ppcDisasm",
+   "arguments": [
+    {
+     "id": "input",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.executableInput",
+     "required": true
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    },
+    {
+     "id": "quiet",
+     "flag": "--quiet",
+     "kind": "flag",
+     "help": "devtool.quiet"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "hints",
+     "flag": "--hints",
+     "kind": "file",
+     "help": "devtool.hints"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "graph-cache",
+     "flag": "--graph-cache",
+     "kind": "folder",
+     "help": "devtool.graphCache",
+     "writes": true
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "knowledge-export",
+     "flag": "--knowledge-export",
+     "kind": "file",
+     "help": "devtool.knowledgeExport",
+     "writes": true
+    },
+    {
+     "id": "knowledge-min-score",
+     "flag": "--knowledge-min-score",
+     "kind": "number",
+     "help": "devtool.knowledgeMinScore"
+    },
+    {
+     "id": "no-knowledge-seed",
+     "flag": "--no-knowledge-seed",
+     "kind": "flag",
+     "help": "devtool.noKnowledgeSeed"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    }
+   ]
+  },
+  {
+   "id": "ir-dump",
+   "executable": "ir-dump",
+   "type": "native",
+   "description": "devtool.tool.irDump",
+   "arguments": [
+    {
+     "id": "input",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.executableInput",
+     "required": true
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    },
+    {
+     "id": "quiet",
+     "flag": "--quiet",
+     "kind": "flag",
+     "help": "devtool.quiet"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "hints",
+     "flag": "--hints",
+     "kind": "file",
+     "help": "devtool.hints"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "graph-cache",
+     "flag": "--graph-cache",
+     "kind": "folder",
+     "help": "devtool.graphCache",
+     "writes": true
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "knowledge-export",
+     "flag": "--knowledge-export",
+     "kind": "file",
+     "help": "devtool.knowledgeExport",
+     "writes": true
+    },
+    {
+     "id": "knowledge-min-score",
+     "flag": "--knowledge-min-score",
+     "kind": "number",
+     "help": "devtool.knowledgeMinScore"
+    },
+    {
+     "id": "no-knowledge-seed",
+     "flag": "--no-knowledge-seed",
+     "kind": "flag",
+     "help": "devtool.noKnowledgeSeed"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    }
+   ]
+  },
+  {
+   "id": "module-inspector",
+   "executable": "module-inspector",
+   "type": "native",
+   "description": "devtool.tool.moduleInspector",
+   "arguments": [
+    {
+     "id": "input",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.executableInput",
+     "required": true
+    },
+    {
+     "id": "identity",
+     "flag": "--identity",
+     "kind": "flag",
+     "help": "devtool.identity"
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    },
+    {
+     "id": "quiet",
+     "flag": "--quiet",
+     "kind": "flag",
+     "help": "devtool.quiet"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "hints",
+     "flag": "--hints",
+     "kind": "file",
+     "help": "devtool.hints"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "graph-cache",
+     "flag": "--graph-cache",
+     "kind": "folder",
+     "help": "devtool.graphCache",
+     "writes": true
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "knowledge-export",
+     "flag": "--knowledge-export",
+     "kind": "file",
+     "help": "devtool.knowledgeExport",
+     "writes": true
+    },
+    {
+     "id": "knowledge-min-score",
+     "flag": "--knowledge-min-score",
+     "kind": "number",
+     "help": "devtool.knowledgeMinScore"
+    },
+    {
+     "id": "no-knowledge-seed",
+     "flag": "--no-knowledge-seed",
+     "kind": "flag",
+     "help": "devtool.noKnowledgeSeed"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    }
+   ]
+  },
+  {
+   "id": "import-scanner",
+   "executable": "import-scanner",
+   "type": "native",
+   "description": "devtool.tool.importScanner",
+   "arguments": [
+    {
+     "id": "input",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.executableInput",
+     "required": false,
+     "requiredUnless": [
+      "registry"
+     ]
+    },
+    {
+     "id": "registry",
+     "flag": "--registry",
+     "kind": "flag",
+     "help": "devtool.registry",
+     "excludes": [
+      "input"
+     ]
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    },
+    {
+     "id": "quiet",
+     "flag": "--quiet",
+     "kind": "flag",
+     "help": "devtool.quiet"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "hints",
+     "flag": "--hints",
+     "kind": "file",
+     "help": "devtool.hints"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    },
+    {
+     "id": "graph-cache",
+     "flag": "--graph-cache",
+     "kind": "folder",
+     "help": "devtool.graphCache",
+     "writes": true
+    },
+    {
+     "id": "knowledge",
+     "flag": "--knowledge",
+     "kind": "file",
+     "help": "devtool.knowledge"
+    },
+    {
+     "id": "knowledge-export",
+     "flag": "--knowledge-export",
+     "kind": "file",
+     "help": "devtool.knowledgeExport",
+     "writes": true
+    },
+    {
+     "id": "knowledge-min-score",
+     "flag": "--knowledge-min-score",
+     "kind": "number",
+     "help": "devtool.knowledgeMinScore"
+    },
+    {
+     "id": "no-knowledge-seed",
+     "flag": "--no-knowledge-seed",
+     "kind": "flag",
+     "help": "devtool.noKnowledgeSeed"
+    },
+    {
+     "id": "jobs",
+     "flag": "--jobs",
+     "kind": "text",
+     "help": "devtool.jobs"
+    },
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.hintPackage"
+    }
+   ]
+  },
+  {
+   "id": "hint-port",
+   "executable": "hint-port",
+   "type": "native",
+   "description": "devtool.tool.hintPort",
+   "arguments": [
+    {
+     "id": "source",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.sourceContent",
+     "required": true
+    },
+    {
+     "id": "target",
+     "kind": "positional",
+     "value": "path",
+     "help": "devtool.targetContent",
+     "required": true
+    },
+    {
+     "id": "source-hints",
+     "kind": "positional",
+     "value": "file",
+     "help": "devtool.sourceHints",
+     "required": true
+    },
+    {
+     "id": "out-hints",
+     "kind": "positional",
+     "value": "file",
+     "help": "devtool.outHints",
+     "required": true,
+     "writes": true
+    },
+    {
+     "id": "executable",
+     "flag": "--executable",
+     "kind": "text",
+     "help": "devtool.executable"
+    },
+    {
+     "id": "report",
+     "flag": "--report",
+     "kind": "file",
+     "help": "devtool.report",
+     "writes": true
+    },
+    {
+     "id": "map",
+     "flag": "--map",
+     "kind": "file",
+     "help": "devtool.map",
+     "writes": true
+    },
+    {
+     "id": "source-title-update",
+     "flag": "--source-title-update",
+     "kind": "file",
+     "help": "devtool.sourceTitleUpdate"
+    },
+    {
+     "id": "target-title-update",
+     "flag": "--target-title-update",
+     "kind": "file",
+     "help": "devtool.targetTitleUpdate"
+    }
+   ]
+  },
+  {
+   "id": "xenon-extract",
+   "executable": "xenon-extract",
+   "type": "native",
+   "description": "devtool.tool.extract",
+   "arguments": [
+    {
+     "id": "image",
+     "kind": "positional",
+     "value": "file",
+     "help": "devtool.image",
+     "required": true
+    },
+    {
+     "id": "destination",
+     "kind": "positional",
+     "value": "folder",
+     "help": "devtool.destination",
+     "requiredUnless": [
+      "list"
+     ],
+     "writes": true
+    },
+    {
+     "id": "overwrite",
+     "flag": "--overwrite",
+     "kind": "flag",
+     "help": "devtool.overwrite"
+    },
+    {
+     "id": "list",
+     "flag": "--list",
+     "kind": "flag",
+     "help": "devtool.list",
+     "excludes": [
+      "destination",
+      "overwrite"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shader-bench",
+   "executable": "shader-bench",
+   "type": "native",
+   "description": "devtool.tool.shaderBench",
+   "arguments": [
+    {
+     "id": "directory",
+     "kind": "positional",
+     "value": "folder",
+     "help": "devtool.shaderDirectory",
+     "required": true
+    },
+    {
+     "id": "limit",
+     "flag": "--limit",
+     "kind": "number",
+     "help": "devtool.limit"
+    },
+    {
+     "id": "format",
+     "flag": "--format",
+     "kind": "choice",
+     "help": "devtool.format",
+     "choices": [
+      "dxil",
+      "spirv",
+      "all"
+     ]
+    },
+    {
+     "id": "both-formats",
+     "flag": "--both-formats",
+     "kind": "flag",
+     "help": "devtool.bothFormats"
+    }
+   ]
+  },
+  {
+   "id": "draw-bench",
+   "executable": "draw-bench",
+   "type": "native",
+   "description": "devtool.tool.drawBench",
+   "arguments": [
+    {
+     "id": "frames",
+     "flag": "--frames",
+     "kind": "number",
+     "help": "devtool.frames"
+    },
+    {
+     "id": "warmup",
+     "flag": "--warmup",
+     "kind": "number",
+     "help": "devtool.warmup"
+    },
+    {
+     "id": "draws",
+     "flag": "--draws",
+     "kind": "number",
+     "help": "devtool.draws"
+    },
+    {
+     "id": "indices",
+     "flag": "--indices",
+     "kind": "number",
+     "help": "devtool.indices"
+    },
+    {
+     "id": "meshes",
+     "flag": "--meshes",
+     "kind": "number",
+     "help": "devtool.meshes"
+    },
+    {
+     "id": "dynamic",
+     "flag": "--dynamic",
+     "kind": "number",
+     "help": "devtool.dynamic"
+    },
+    {
+     "id": "msaa",
+     "flag": "--msaa",
+     "kind": "choice",
+     "help": "devtool.msaa",
+     "choices": [
+      "1",
+      "2",
+      "4"
+     ]
+    },
+    {
+     "id": "vulkan",
+     "flag": "--vulkan",
+     "kind": "flag",
+     "help": "devtool.vulkan"
+    },
+    {
+     "id": "profile",
+     "flag": "--profile",
+     "kind": "flag",
+     "help": "devtool.profile"
+    }
+   ]
+  },
+  {
+   "id": "gpu-replay",
+   "executable": "gpu-replay",
+   "type": "native",
+   "description": "devtool.tool.gpuReplay",
+   "arguments": [
+    {
+     "id": "capture",
+     "kind": "positional",
+     "value": "file",
+     "help": "devtool.capture",
+     "required": true
+    },
+    {
+     "id": "iterations",
+     "flag": "--iterations",
+     "kind": "number",
+     "help": "devtool.iterations"
+    },
+    {
+     "id": "warmup",
+     "flag": "--warmup",
+     "kind": "number",
+     "help": "devtool.warmup"
+    },
+    {
+     "id": "vulkan",
+     "flag": "--vulkan",
+     "kind": "flag",
+     "help": "devtool.vulkan"
+    },
+    {
+     "id": "profile",
+     "flag": "--profile",
+     "kind": "flag",
+     "help": "devtool.profile"
+    },
+    {
+     "id": "verify",
+     "flag": "--verify",
+     "kind": "flag",
+     "help": "devtool.verify"
+    },
+    {
+     "id": "cold-edram",
+     "flag": "--cold-edram",
+     "kind": "flag",
+     "help": "devtool.coldEdram"
+    },
+    {
+     "id": "dump",
+     "flag": "--dump",
+     "kind": "folder",
+     "help": "devtool.dump",
+     "writes": true
+    },
+    {
+     "id": "shader-cache",
+     "flag": "--shader-cache",
+     "kind": "folder",
+     "help": "devtool.shaderCache",
+     "writes": true
+    }
+   ]
+  },
+  {
+   "id": "xenon-package",
+   "executable": "xenon-package",
+   "type": "native",
+   "description": "devtool.tool.package",
+   "arguments": [
+    {
+     "id": "module",
+     "flag": "--module",
+     "kind": "folder",
+     "help": "devtool.moduleDir",
+     "requiredUnless": [
+      "verify"
+     ]
+    },
+    {
+     "id": "native-extension",
+     "flag": "--native-extension",
+     "kind": "file",
+     "help": "devtool.nativeExtension",
+     "requiredUnless": [
+      "verify"
+     ]
+    },
+    {
+     "id": "name",
+     "flag": "--name",
+     "kind": "text",
+     "help": "devtool.packageName",
+     "requiredUnless": [
+      "verify"
+     ]
+    },
+    {
+     "id": "package-version",
+     "flag": "--package-version",
+     "kind": "text",
+     "help": "devtool.packageVersion",
+     "requiredUnless": [
+      "verify"
+     ],
+     "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    {
+     "id": "output",
+     "flag": "--output",
+     "kind": "file",
+     "help": "devtool.packageOutput",
+     "requiredUnless": [
+      "verify"
+     ],
+     "writes": true
+    },
+    {
+     "id": "format",
+     "flag": "--format",
+     "kind": "choice",
+     "help": "devtool.packageFormat",
+     "choices": [
+      "zip",
+      "exe"
+     ]
+    },
+    {
+     "id": "runtime-dir",
+     "flag": "--runtime-dir",
+     "kind": "folder",
+     "help": "devtool.runtimeDir"
+    },
+    {
+     "id": "player",
+     "flag": "--player",
+     "kind": "file",
+     "help": "devtool.player"
+    },
+    {
+     "id": "game",
+     "flag": "--game",
+     "kind": "text",
+     "help": "devtool.gameName"
+    },
+    {
+     "id": "licenses",
+     "flag": "--licenses",
+     "kind": "folder",
+     "help": "devtool.licenses"
+    },
+    {
+     "id": "repo",
+     "flag": "--repo",
+     "kind": "text",
+     "help": "devtool.repo"
+    },
+    {
+     "id": "settings",
+     "flag": "--settings",
+     "kind": "file",
+     "help": "devtool.settings"
+    },
+    {
+     "id": "notes",
+     "flag": "--notes",
+     "kind": "file",
+     "help": "devtool.notes"
+    },
+    {
+     "id": "overwrite",
+     "flag": "--overwrite",
+     "kind": "flag",
+     "help": "devtool.overwrite"
+    },
+    {
+     "id": "verify",
+     "flag": "--verify",
+     "kind": "file",
+     "help": "devtool.verifyPackage",
+     "excludes": [
+      "module",
+      "native-extension",
+      "name",
+      "package-version",
+      "output",
+      "format",
+      "runtime-dir",
+      "player",
+      "repo",
+      "settings",
+      "notes",
+      "overwrite",
+      "game",
+      "licenses"
+     ]
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    }
+   ]
+  },
+  {
+   "id": "xenon_runtime_host",
+   "executable": "xenon_runtime_host",
+   "type": "runtime",
+   "description": "devtool.tool.runtimeHost",
+   "modifies": true,
+   "arguments": [
+    {
+     "id": "launch-config",
+     "flag": "--launch-config",
+     "kind": "file",
+     "help": "devtool.launchConfig",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "run_capture",
+   "executable": "python",
+   "type": "python",
+   "script": "tools/development/run_capture.py",
+   "description": "devtool.tool.runCapture",
+   "modifies": true,
+   "arguments": [
+    {
+     "id": "name",
+     "flag": "--name",
+     "kind": "text",
+     "help": "devtool.runName"
+    },
+    {
+     "id": "profile",
+     "flag": "--profile",
+     "kind": "choice",
+     "help": "devtool.runProfile",
+     "choices": [
+      "clean",
+      "diag",
+      "scene"
+     ]
+    },
+    {
+     "id": "seconds",
+     "flag": "--seconds",
+     "kind": "number",
+     "help": "devtool.seconds"
+    },
+    {
+     "id": "renderer",
+     "flag": "--renderer",
+     "kind": "choice",
+     "help": "devtool.renderer",
+     "choices": [
+      "D3D12",
+      "Vulkan"
+     ]
+    },
+    {
+     "id": "input-script",
+     "flag": "--input-script",
+     "kind": "file",
+     "help": "devtool.inputScript"
+    },
+    {
+     "id": "frames-every",
+     "flag": "--frames-every",
+     "kind": "number",
+     "help": "devtool.framesEvery"
+    },
+    {
+     "id": "skip-seconds",
+     "flag": "--skip-seconds",
+     "kind": "number",
+     "help": "devtool.skipSeconds"
+    },
+    {
+     "id": "mute",
+     "flag": "--mute",
+     "kind": "flag",
+     "help": "devtool.mute"
+    },
+    {
+     "id": "title-update",
+     "flag": "--title-update",
+     "kind": "file",
+     "help": "devtool.titleUpdate"
+    },
+    {
+     "id": "env",
+     "flag": "--env",
+     "kind": "text",
+     "help": "devtool.env",
+     "repeat": true
+    },
+    {
+     "id": "close-grace",
+     "flag": "--close-grace",
+     "kind": "text",
+     "help": "devtool.closeGrace"
+    },
+    {
+     "id": "dry-run",
+     "flag": "--dry-run",
+     "kind": "flag",
+     "help": "devtool.dryRun"
+    },
+    {
+     "id": "compare",
+     "flag": "--compare",
+     "kind": "folder",
+     "help": "devtool.compare",
+     "count": 2
+    },
+    {
+     "id": "template",
+     "flag": "--template",
+     "kind": "file",
+     "help": "devtool.template"
+    },
+    {
+     "id": "run-root",
+     "flag": "--run-root",
+     "kind": "folder",
+     "help": "devtool.runRoot",
+     "writes": true
+    },
+    {
+     "id": "xenon",
+     "flag": "--xenon",
+     "kind": "folder",
+     "help": "devtool.xenon"
+    },
+    {
+     "id": "vcvars",
+     "flag": "--vcvars",
+     "kind": "file",
+     "help": "devtool.vcvars"
+    },
+    {
+     "id": "cmake-bin",
+     "flag": "--cmake-bin",
+     "kind": "folder",
+     "help": "devtool.cmakeBin"
+    },
+    {
+     "id": "prepare-cache",
+     "flag": "--prepare-cache",
+     "kind": "folder",
+     "help": "devtool.prepareCache"
+    },
+    {
+     "id": "observations",
+     "flag": "--observations",
+     "kind": "file",
+     "help": "devtool.observations"
+    }
+   ]
+  },
+  {
+   "id": "run_summary",
+   "executable": "python",
+   "type": "python",
+   "script": "tools/run_summary.py",
+   "description": "devtool.tool.runSummary",
+   "arguments": [
+    {
+     "id": "run",
+     "kind": "positional",
+     "value": "folder",
+     "help": "devtool.runFolder",
+     "required": true
+    },
+    {
+     "id": "baseline",
+     "flag": "--baseline",
+     "kind": "file",
+     "help": "devtool.baseline"
+    },
+    {
+     "id": "save-baseline",
+     "flag": "--save-baseline",
+     "kind": "file",
+     "help": "devtool.saveBaseline",
+     "writes": true
+    },
+    {
+     "id": "budget",
+     "flag": "--budget",
+     "kind": "text",
+     "help": "devtool.budget",
+     "repeat": true
+    },
+    {
+     "id": "skip-frames",
+     "flag": "--skip-frames",
+     "kind": "number",
+     "help": "devtool.skipFrames"
+    },
+    {
+     "id": "mixer-thread",
+     "flag": "--mixer-thread",
+     "kind": "text",
+     "help": "devtool.mixerThread"
+    },
+    {
+     "id": "json",
+     "flag": "--json",
+     "kind": "flag",
+     "help": "devtool.json"
+    }
+   ]
+  }
+ ]
+}

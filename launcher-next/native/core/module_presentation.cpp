@@ -1,4 +1,5 @@
 #include "module_presentation.hpp"
+#include "module_repositories.hpp"
 #include <algorithm>
 #include <cmath>
 namespace xenon::launcher_next {
@@ -10,11 +11,7 @@ std::string text(const Json &object, const char *key) {
 }
 } // namespace
 const Json *presentation_catalog_entry(const Json &state, const std::string &module_id) {
-  if (state.contains("catalog"))
-    for (const auto &entry : state.at("catalog").at("entries"))
-      if (entry.at("id") == module_id)
-        return &entry;
-  return nullptr;
+  return module_source_entry(state, module_id);
 }
 void apply_module_presentation(Json &game, const Json &module, const Json *catalog_entry,
                                std::int64_t revision, bool refresh_title) {

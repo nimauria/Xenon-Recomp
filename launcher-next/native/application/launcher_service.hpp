@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <thread>
 #include <functional>
+#include <map>
 
 namespace xenon::launcher_next {
 using Json = nlohmann::json;
@@ -36,6 +37,8 @@ public:
   void configure_runtime(const std::filesystem::path &installation,
                          const std::filesystem::path &explicit_host = {});
   std::filesystem::path prepare_update_installation(ProcessIdentity parent);
+  // --prepare-tool / XENON_PREPARE_TOOL: takes precedence over every discovered location.
+  void configure_prepare_tool(const std::filesystem::path &override_path);
   void update_handoff_failed(const std::string &message);
   std::optional<std::filesystem::path> asset_path(const std::string &category,
                                                   const std::string &id) const;
@@ -53,7 +56,8 @@ private:
   void poll_runtime();
   Json project() const;
   Json community_state() const;
-  Json launch_configuration(const Json &state, const std::string &game_id) const;
+  Json launch_configuration(const Json &state, const std::string &game_id,
+                            const std::string &prepared_extension = "") const;
   std::unique_ptr<IRuntimeAdapter> configured_runtime(const Json &state) const;
   void enqueue_install(Json &next, const std::filesystem::path &source);
   void recover_install_jobs();
@@ -62,7 +66,29 @@ private:
   void update_job(const std::string &id, const Json &fields);
   void cleanup_install(const Json &job);
   void register_installed_module(Json &next, const Json &definition,
-                                 const std::filesystem::path &module_path);
+                                 const std::filesystem::path &module_path,
+                                 const std::string &repository);
+  void migrate_repositories();
+  void execute_repositories(Json &next, const std::string &command, const Json &data);
+  // Long-running external processes. Each lane runs one job at a time on its own thread.
+  struct Lane {
+    std::thread thread;
+    std::string running;
+    std::shared_ptr<std::atomic_bool> cancel;
+  };
+  void lane_worker(Lane &lane, const std::string &kind) noexcept;
+  void reserve_job_slot(Json &next) const;
+  void stop_orphaned_worker(const Json &job) const;
+  bool needs_preparation(const Json &state, const std::string &game_id) const;
+  void enqueue_prepare(Json &next, const std::string &game_id, bool launch_after);
+  void run_prepare(const Json &job, const std::shared_ptr<std::atomic_bool> &cancel);
+  void configure_developer(Json &next, const Json &data);
+  void enqueue_developer(Json &next, const Json &data);
+  void run_developer(const Json &job, const std::shared_ptr<std::atomic_bool> &cancel);
+  void open_developer_output(const Json &state, const std::string &job_id);
+  void project_developer(Json &result) const;
+  void load_developer_history();
+  std::filesystem::path job_directory(const Json &job) const;
   void load_online_state();
   void project_online(Json &result) const;
   void enqueue_network(Json &next, const std::string &kind, const std::string &module_id = "");
@@ -99,7 +125,13 @@ private:
   Json state_;
   bool safe_mode_ = false;
   std::unique_ptr<IRuntimeAdapter> runtime_;
-  std::filesystem::path runtime_installation_, runtime_override_;
+  std::filesystem::path runtime_installation_, runtime_override_, prepare_override_;
+  struct ToolOutput {
+    std::string tail;
+    bool truncated = false;
+  };
+  std::map<std::string, ToolOutput> tool_output_;
+  Lane prepare_lane_, tool_lane_;
   bool fixture_runtime_mode_ = false;
   std::unique_ptr<IHostServices> host_services_;
   std::string dismissed_session_;
@@ -122,5 +154,6 @@ std::string path_string(const std::filesystem::path &path);
 bool network_job_kind(const std::string &kind);
 bool migration_job_kind(const std::string &kind);
 bool library_job_kind(const std::string &kind);
+bool lane_job_kind(const std::string &kind);
 bool supported_job_kind(const std::string &kind);
 } // namespace xenon::launcher_next

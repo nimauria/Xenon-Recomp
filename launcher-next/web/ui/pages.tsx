@@ -1,3 +1,4 @@
+import { NetworkPlay } from "./NetworkPlay";
 import { t, tText, tCount } from "../localization";
 import { LanguageSettings } from "./LanguageSettings";
 import { ActionMenu, type MenuRequest } from "./ActionMenu";
@@ -448,12 +449,19 @@ function GameProperties({ game, close }: { game: Game; close: () => void }) {
   const [mediaDirty, setMediaDirty] = useState(false);
   const [title, setTitle] = useState(game.title);
   const [moduleId, setModule] = useState(game.moduleId ?? "");
+  const [titleUpdatePath, setTitleUpdate] = useState(
+    game.titleUpdatePath ?? "",
+  );
+  const titleUpdateDirty = titleUpdatePath !== (game.titleUpdatePath ?? "");
   return (
     <Modal
       title={t("ui.164931685fcc")}
       close={close}
       dirty={
-        mediaDirty || title !== game.title || moduleId !== (game.moduleId ?? "")
+        mediaDirty ||
+        titleUpdateDirty ||
+        title !== game.title ||
+        moduleId !== (game.moduleId ?? "")
       }
     >
       <form
@@ -466,6 +474,8 @@ function GameProperties({ game, close }: { game: Game; close: () => void }) {
               id: game.id,
               title,
               moduleId,
+              // Only sent when edited: the launcher validates the file it names.
+              ...(titleUpdateDirty ? { titleUpdatePath } : {}),
             })
           )
             close();
@@ -490,6 +500,14 @@ function GameProperties({ game, close }: { game: Game; close: () => void }) {
             ))}
           </select>
         </label>
+        <label>
+          {t("update.titleUpdate")}
+          <input
+            value={titleUpdatePath}
+            onChange={(e) => setTitleUpdate(e.target.value)}
+          />
+        </label>
+        <TitleUpdatePicker change={setTitleUpdate} />
         <p>
           {t("ui.659b29bd027a")}
           {playtime(game.totalPlayTimeMs)} · {game.playCount ?? 0}
@@ -627,6 +645,22 @@ function GameProperties({ game, close }: { game: Game; close: () => void }) {
         )}
       </form>
     </Modal>
+  );
+}
+
+function TitleUpdatePicker({ change }: { change: (path: string) => void }) {
+  const { state, busy, pick } = useLauncher();
+  return (
+    <button
+      type="button"
+      disabled={busy || state.mode !== "native"}
+      onClick={async () => {
+        const [path] = await pick("open");
+        if (path) change(path);
+      }}
+    >
+      {t("update.chooseTitleUpdate")}
+    </button>
   );
 }
 
@@ -1638,6 +1672,7 @@ export function Settings() {
             </button>
           </div>
         )}
+        {category === "network" && !query && <NetworkPlay />}
         {category === "network" && !query && (
           <button onClick={() => navigate("Network")}>
             {t("ui.ff2d496df641")}

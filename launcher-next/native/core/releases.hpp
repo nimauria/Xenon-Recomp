@@ -14,11 +14,15 @@ std::string host_key();
 inline constexpr auto module_repository = "nimauria/Xenon-Modules";
 inline constexpr auto module_registry =
     "https://raw.githubusercontent.com/nimauria/Xenon-Modules/main/";
-void centralize_module_entry(Json &entry);
+// The serving repository owns the entry, whatever the entry itself declares.
+void centralize_module_entry(Json &entry, const std::string &repository = module_repository,
+                             const std::string &branch = "main");
 Json repository_package(const Json &source, const Json &entry);
 Json catalog_paths(const Json &document);
 Json catalog_entry(const Json &source, const std::string &path,
-                   const std::string &host = host_key());
+                   const std::string &host = host_key(),
+                   const std::string &repository = module_repository,
+                   const std::string &branch = "main");
 Json best_release(const Json &releases, const std::string &repository, const std::string &asset,
                   bool prerelease);
 bool newer_version(const std::string &candidate, const std::string &current);

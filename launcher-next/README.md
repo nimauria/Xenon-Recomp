@@ -41,7 +41,7 @@ Browser preview uses its own localStorage. Native imports, package installation,
 
 Game modules are discovered and installed directly from Xenon-Modules under `games/<contributor>/<game>/`, with per-file SHA-256 checks and digest-based updates. No game releases or separate game repositories are required. See [module distribution](../docs/modules/GITHUB_MODULE_RELEASES.md). Cached/bundled entries, staged installation, rollback and update history are connected. Captures use an asynchronous bounded index and virtualized thumbnails with zoom/navigation. Copied legacy data can be reviewed and imported under Settings → General, with backups and unchanged originals.
 
-The production session bridge can now use the real Xenon runtime host. Settings → Runtime selects a host; an explicit `--runtime-host` or a host beside the launcher is also supported. See [INTEGRATION.md](INTEGRATION.md) for running, verified evidence and the remaining preparation/content/live-service work. Native-message translation, Mac and broader accessibility/distribution checks remain open. Optional Discord presence has an opt-in local IPC provider.
+The production session bridge can now use the real Xenon runtime host. Settings → Runtime selects a host; an explicit `--runtime-host` or a host beside the launcher is also supported. See [INTEGRATION.md](INTEGRATION.md) for running, verified evidence and the remaining content/live-service work. Native-message translation, Mac and broader accessibility/distribution checks remain open. Optional Discord presence has an opt-in local IPC provider.
 
 ## Planned graphics controls
 
@@ -146,3 +146,15 @@ Every selected game has **Game settings**, also available in its action menu. Gr
 `npm run test:acceptance` runs isolated CEF workflows with fresh data, local fixtures and owned processes. Pass scenario names to narrow a run, for example `npm run test:acceptance -- game-settings controller localization profile-cache`. Reports live under ignored `build/desktop-validation-*`. `XENON_TEST_DESKTOP` selects an already packaged payload; `XENON_TEST_BUILD` selects the native fixture build. Tests never opt into real Discord publication.
 
 `npm run desktop:build` and `npm run desktop:package -- --skip-build` select the host platform. Windows produces a ZIP; Linux/macOS produce a tar.gz with a SHA-256 sidecar. macOS packages still require real build, signing/notarization and runtime acceptance before distribution. Linux distributions need compatible CEF system libraries and a supported sandbox configuration. No Node, Qt or development server is shipped.
+
+## Module repositories
+
+The official `nimauria/Xenon-Modules` repository is always listed; it can be disabled but not removed. Discover lets users add up to 16 GitHub repositories as `owner/name` or a github.com URL with an optional `@branch`. Each uses the same `catalog.json`, entry and package format and is fetched only from the allowed GitHub hosts. A failing repository keeps its cached listing and reports its own error. On a module identity conflict the official repository wins and the other publishers are shown. An installed module records its repository and is updated only from it. Third-party entries cannot claim to be official or verified, and adding a repository or installing from one asks the user to acknowledge that modules are native code. State written by earlier versions is migrated once; the previous file is kept as `state.before-repositories-v1.json`.
+
+## Developer area
+
+With developer mode enabled, the Developer page runs the Xenon command line tools described by `contracts/developer-tools.json`: each argument has a form control, the process is started with an argument vector (no shell), output is captured live, and a run can be cancelled with its whole process tree. Runs that can write files ask for confirmation. Tools are searched in the configured tools folder, beside the runtime host and launcher, then in the configured source checkout's build folders; Python tools need the source checkout. `web/developerTools.test.tsx` compares every flag in the contract with the tools' option parsers, so add new flags to both. The same page starts game preparation and fills the `xenon-package` form from an installed module. `xenon-player`, the program inside a shared package, is not listed because it only works from that package's folder.
+
+## Multiplayer settings
+
+Settings, Network saves the co-op mode (offline, System Link or Xenon Network), direct peers, adapter address, display name and service address. `launch-config.json` carries them as `multiplayer: { mode, peers, adapterAddress, displayName, service: { baseUrl, environment } }`. Xenon Network cannot be selected without a service address. The launcher only hands these values over; the runtime host and game module decide what they do.

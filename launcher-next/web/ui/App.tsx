@@ -31,6 +31,8 @@ import { navigationGroups } from "../navigation";
 import { applyAppearance, resolveAppearance } from "../appearance";
 import { ThemeBackdrop } from "./ThemeBackdrop";
 import { SessionPanel } from "./SessionPanel";
+import { PreparationPanel } from "./Preparation";
+import { DeveloperTools } from "./DeveloperTools";
 import { Icon } from "./Icon";
 import { Flourish, Vine } from "./Filigree";
 import { Glyph } from "./Signal";
@@ -697,7 +699,8 @@ export function App() {
               </p>
             )}
             <SessionPanel />
-            <div className="heading">
+            <PreparationPanel />
+            <div className="heading page-header">
               <div>
                 <p className="eyebrow">{t("ui.7f001e843613")}</p>
                 <h1>{tText(page)}</h1>
@@ -734,6 +737,7 @@ export function App() {
             {(["Developer", "Network", "Filesystem"] as Page[]).includes(
               page,
             ) && <RuntimeTools page={page} />}
+            {page === "Developer" && <DeveloperTools />}
           </main>
           <footer>
             <span>{t("ui.c3b26bd9718b")}</span>
