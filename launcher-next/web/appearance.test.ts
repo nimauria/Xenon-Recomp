@@ -5,18 +5,29 @@ import { initialState } from "./backend";
 import { backgrounds, palettes, resolveAppearance } from "./appearance";
 
 describe("converted legacy appearance", () => {
-  it("preserves all four original palettes and follows system appearance", () => {
+  it("preserves all four original palettes and saved choices", () => {
     expect(palettes.map((p) => p.id).sort()).toEqual([
       "carbon",
       "industrial",
       "light",
       "xenon-dark",
     ]);
-    expect(resolveAppearance(initialState(), true).id).toBe("xenon-dark");
-    expect(resolveAppearance(initialState(), false).id).toBe("light");
     const state = initialState();
-    state.settings = { "ui/theme": "carbon" };
-    expect(resolveAppearance(state, false).palette.window).toBe("#0D1114");
+    for (const [id, window, accent] of [
+      ["xenon-dark", "#07131D", "#35D7EA"],
+      ["carbon", "#0D1114", "#7ED6C6"],
+      ["industrial", "#141513", "#EFB23B"],
+      ["light", "#F4F7F9", "#18C8BA"],
+    ]) {
+      state.settings = { "ui/theme": id };
+      // A saved choice wins over the system colour scheme.
+      for (const systemDark of [true, false]) {
+        const appearance = resolveAppearance(state, systemDark);
+        expect(appearance.id).toBe(id);
+        expect(appearance.palette.window).toBe(window);
+        expect(appearance.accent).toBe(accent);
+      }
+    }
   });
   it("retains original theme backgrounds rather than substituting placeholders", () => {
     let count = 0;

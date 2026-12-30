@@ -201,6 +201,7 @@ public:
                        : ext == ".webp"                    ? "image/webp"
                        : ext == ".bmp"                     ? "image/bmp"
                        : ext == ".json"                    ? "application/json"
+                       : ext == ".woff2"                   ? "font/woff2"
                                                            : "application/octet-stream";
     CefResponse::HeaderMap headers;
     headers.insert({"Content-Security-Policy",
@@ -310,11 +311,11 @@ public:
     fallback_ =
         "data:text/html;charset=utf-8," +
         CefURIEncode(
-            "<!doctype html><html lang='"+copy.language()+"'><body style='background:#07131d;color:#f4f8fa;font:16px "
+            "<!doctype html><html lang='"+copy.language()+"'><body style='background:#0a0e19;color:#eef0f8;font:16px "
             "system-ui;padding:48px'><h1>"+text("Xenon could not load the interface")+"</h1><p>" +
                 text(description) +
-                "</p><p>"+text("Your launcher data has been preserved. Check renderer.log in the launcher data directory.")+"</p><p><a style='color:#35d7ea' "
-                "href='xenon://app/'>"+text("Retry")+"</a></p><p><a style='color:#35d7ea' "
+                "</p><p>"+text("Your launcher data has been preserved. Check renderer.log in the launcher data directory.")+"</p><p><a style='color:#b9a1ff' "
+                "href='xenon://app/'>"+text("Retry")+"</a></p><p><a style='color:#b9a1ff' "
                 "href='xenon://recovery/restart-safe'>"+text("Restart in safe mode")+"</a></p></body></html>",
             false)
             .ToString();
@@ -631,18 +632,18 @@ void show_startup_failure(const std::string &message, const fs::path &storage) {
       "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src "
       "'unsafe-inline'\">" +
       "<title>"+text("Xenon Launcher startup problem")+"</title></head>" +
-      "<body style='background:#0d1114;color:#eef4f8;font:17px "
+      "<body style='background:#0a0e19;color:#eef0f8;font:17px "
       "system-ui;padding:36px;line-height:1.6'>" +
       "<h1>"+text("The launcher could not start")+"</h1><p>"+text("Saved data has been kept. Close another launcher using this data folder, or review the startup log and any saved-data backup before trying again.")+"</p>" +
       "<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>" + text(message) + "</pre>" +
       "<p>"+text("Data folder:")+" <code>" + html_text(xenon::launcher_next::path_string(storage)) +
       "</code></p>" +
-      "<p><a style='color:#19d2c0' href='xenon://startup/retry'>"+text("Retry startup")+"</a> &nbsp; " +
-      "<a style='color:#19d2c0' href='xenon://startup/retry-safe'>"+text("Restart in safe mode")+"</a></p>" +
+      "<p><a style='color:#b9a1ff' href='xenon://startup/retry'>"+text("Retry startup")+"</a> &nbsp; " +
+      "<a style='color:#b9a1ff' href='xenon://startup/retry-safe'>"+text("Restart in safe mode")+"</a></p>" +
       "<p>"+text("Safe mode does not reset or replace saved data.")+"</p></body></html>";
   const auto url = "data:text/html;charset=utf-8," + CefURIEncode(document, false).ToString();
   CefBrowserSettings settings;
-  settings.background_color = CefColorSetARGB(255, 13, 17, 20);
+  settings.background_color = CefColorSetARGB(255, 10, 14, 25);
   auto view = CefBrowserView::CreateBrowserView(new StartupFailure(url), url, settings, nullptr,
                                                 nullptr, nullptr);
   CefWindow::CreateTopLevelWindow(new Window(view, nullptr));
@@ -701,7 +702,7 @@ public:
       CefRegisterSchemeHandlerFactory("xenon", "app", new Assets(directory / "web", service));
       auto client = CefRefPtr<Client>(new Client(service));
       CefBrowserSettings browser_settings;
-      browser_settings.background_color = CefColorSetARGB(255, 7, 19, 29);
+      browser_settings.background_color = CefColorSetARGB(255, 10, 14, 25);
       auto view = CefBrowserView::CreateBrowserView(client, "xenon://app/", browser_settings,
                                                     nullptr, nullptr, nullptr);
       CefWindow::CreateTopLevelWindow(new Window(view, service));

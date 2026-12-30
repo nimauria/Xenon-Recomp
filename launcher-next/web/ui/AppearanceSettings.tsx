@@ -3,11 +3,38 @@ import { useEffect, useState } from "react";
 import {
   themes,
   accents,
-  backgrounds,
+  backgroundChoices,
+  isVectorTheme,
+  rasterImage,
   resolveAppearance,
-  type ThemeId,
+  type Appearance,
 } from "../appearance";
+import { HorizonScene } from "./HorizonScene";
 import { useLauncher } from "./context";
+function ThemeSwatch({ themes }: { themes: Appearance[] }) {
+  return (
+    <span className="theme-swatch">
+      {themes.map(({ palette, accent }) => (
+        <span
+          key={palette.id}
+          style={{ background: palette.window, borderColor: palette.border }}
+        >
+          <i style={{ background: palette.sidebar }} />
+          <b style={{ background: palette.surface, color: palette.text }}>
+            Aa
+            <i style={{ background: accent }} />
+          </b>
+        </span>
+      ))}
+    </span>
+  );
+}
+const variantLabels: Record<string, string> = {
+  hud: "ui.c40c747ee79e",
+  filigree: "appearance.variant.filigree",
+  constellation: "appearance.variant.constellation",
+  aurora: "appearance.variant.aurora",
+};
 function RangeSetting({
   label,
   value,
@@ -66,10 +93,11 @@ export function AppearanceSettings() {
       <h3>{t("ui.efb52e7172b7")}</h3>
       <div className="theme-options">
         {themes.map((theme) => {
-          const palette = resolveAppearance(
-            { ...state, settings: { ...settings, "ui/theme": theme.id } },
-            dark,
-          ).palette;
+          const preview = (systemDark: boolean) =>
+            resolveAppearance(
+              { ...state, settings: { ...settings, "ui/theme": theme.id } },
+              systemDark,
+            );
           return (
             <button
               key={theme.id}
@@ -77,22 +105,21 @@ export function AppearanceSettings() {
               aria-pressed={appearance.selected === theme.id}
               onClick={() => save("ui/theme", theme.id)}
             >
-              <span
-                className="theme-swatch"
-                style={{
-                  background: palette.window,
-                  borderColor: palette.border,
-                }}
-              >
-                <i style={{ background: palette.sidebar }} />
-                <i style={{ background: palette.surface }} />
-                <i style={{ background: palette.accent }} />
-              </span>
+              <ThemeSwatch
+                themes={
+                  theme.id === "system"
+                    ? [preview(true), preview(false)]
+                    : [preview(dark)]
+                }
+              />
               {tText(theme.label)}
             </button>
           );
         })}
       </div>
+      {appearance.selected === "system" && (
+        <p className="appearance-note">{t("appearance.system")}</p>
+      )}
       <h3>{t("ui.12376f4cbd6c")}</h3>
       <div className="accent-options">
         {accents.map((accent) => (
@@ -150,27 +177,29 @@ export function AppearanceSettings() {
         />
       </label>
       <div className="background-options">
-        {backgrounds[appearance.id as ThemeId].map((variant) => (
+        {backgroundChoices(appearance.id).map((variant) => (
           <button
-            key={tText(variant)}
+            key={variant}
             disabled={busy}
             aria-pressed={appearance.variant === variant}
             onClick={() =>
               save(`appearance/backdropVariant/${appearance.id}`, variant)
             }
           >
-            {appearance.id === "light" ? (
-              <span className="background-minimal">{t("ui.057b5de48d7b")}</span>
-            ) : (
+            {isVectorTheme(appearance.id) ? (
+              <HorizonScene className="background-preview" variant={variant} />
+            ) : rasterImage(appearance.id, variant) ? (
               <img
                 loading="lazy"
-                src={`/theme-art/backgrounds/theme-${appearance.id}-${variant}.png`}
+                src={rasterImage(appearance.id, variant)}
                 alt=""
               />
+            ) : (
+              <span className="background-minimal">{t("ui.057b5de48d7b")}</span>
             )}
             <span>
-              {variant === "hud"
-                ? t("ui.c40c747ee79e")
+              {variantLabels[variant]
+                ? t(variantLabels[variant])
                 : variant[0].toUpperCase() + variant.slice(1)}
             </span>
           </button>

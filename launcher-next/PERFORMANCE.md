@@ -1,5 +1,9 @@
 # Launcher performance
 
+## Web bundle after the Horizon restyle, 4 December 2026
+
+Production web build, compared with the previous commit's build on the same machine: stylesheet 23.5 kB to 50.4 kB (10.5 kB gzip), main script 501 kB to 522 kB (164 kB gzip, still above Vite's 500 kB chunk warning, which the previous build also reported), plus eleven local font subsets totalling about 233 kB that load by Unicode range. Backgrounds for the Horizon themes are static inline vectors; decorative motion is CSS only and stops for reduced motion. The startup and library measurements below predate this change and have not been repeated.
+
 ## Process startup, 6 November 2026
 
 Final branded Windows package: `build/packages/2f6635359cea43e5bb4e2929c4221932`. Sequential rerun after desktop checks finished, same hardware/method below, five launches per cell:

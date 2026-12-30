@@ -71,7 +71,7 @@ export function GameAddons({ game }: { game: Game }) {
     <section aria-label={t("ui.6b478486ef01")}>
       <h3>{t("ui.ccfc53fcbd49")}</h3>
       <p>{t("ui.4746843e3ae2")}</p>
-      <label>
+      <label className="field">
         {t("ui.eb005f7b45f6")}
         <input
           type="search"

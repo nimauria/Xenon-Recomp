@@ -1,0 +1,252 @@
+/* Adaptive atmosphere, theme artwork and Living Filigree. Decoration only. */
+.theme-backdrop {
+  position: sticky;
+  top: 0;
+  z-index: 0;
+  flex: none;
+  height: 100vh;
+  margin-bottom: -100vh;
+  overflow: hidden;
+  contain: paint;
+  pointer-events: none;
+}
+.theme-backdrop > * {
+  position: absolute;
+  pointer-events: none;
+}
+.backdrop-raster {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+  opacity: calc(var(--backdrop-strength) * 0.66);
+}
+.backdrop-shade {
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 18%, transparent),
+    color-mix(in srgb, var(--bg) 62%, transparent)
+  );
+}
+.theme-backdrop[data-kind="vector"] .backdrop-shade {
+  background: none;
+}
+.backdrop-atmosphere {
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse at 85% -15%,
+      color-mix(in srgb, var(--illumination) 24%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 5% 115%,
+      color-mix(in srgb, var(--teal) 15%, transparent),
+      transparent 55%
+    );
+  opacity: var(--backdrop-strength);
+}
+:root[data-theme="light"] .backdrop-atmosphere {
+  opacity: calc(var(--backdrop-strength) * 0.85);
+}
+
+.backdrop-scene {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--backdrop-strength);
+}
+.horizon-scene .scene-line {
+  fill: none;
+  stroke: var(--ornament);
+  stroke-width: 1;
+  stroke-opacity: 0.34;
+  vector-effect: non-scaling-stroke;
+}
+.horizon-scene .scene-faint {
+  stroke-opacity: 0.17;
+}
+.horizon-scene .scene-star {
+  fill: var(--gold);
+  fill-opacity: 0.6;
+}
+.horizon-scene .scene-waypoint {
+  fill: var(--teal);
+  fill-opacity: 0.75;
+}
+.scene-stop-teal {
+  stop-color: var(--teal);
+}
+.scene-stop-accent {
+  stop-color: var(--accent);
+}
+.background-preview .scene-line {
+  stroke-opacity: 0.8;
+}
+
+/* Converted raster themes keep their own decoration set. */
+.decor-strip {
+  left: 0;
+  top: 0;
+  width: 13%;
+  max-width: 140px;
+  height: 100%;
+  opacity: calc(var(--backdrop-strength) * 0.36);
+}
+.decor-corner {
+  left: 0;
+  top: 0;
+  width: 18%;
+  max-width: 180px;
+  opacity: calc(var(--backdrop-strength) * 0.32);
+}
+.decor-corner-bottom {
+  right: 0;
+  bottom: 0;
+  width: 18%;
+  max-width: 180px;
+  opacity: calc(var(--backdrop-strength) * 0.28);
+}
+.decor-rail {
+  left: 8px;
+  top: 30%;
+  width: 52px;
+  height: 240px;
+  opacity: calc(var(--backdrop-strength) * 0.28);
+}
+.decor-arc {
+  left: 16px;
+  bottom: 32px;
+  width: 18%;
+  max-width: 190px;
+  opacity: calc(var(--backdrop-strength) * 0.26);
+}
+.decor-slashes {
+  left: 24px;
+  bottom: 16px;
+  width: 132px;
+  height: 28px;
+  opacity: calc(var(--backdrop-strength) * 0.38);
+}
+.decor-divider {
+  right: 24px;
+  top: 90px;
+  width: 26%;
+  max-width: 300px;
+  height: 18px;
+  opacity: calc(var(--backdrop-strength) * 0.24);
+}
+.decor-overlay {
+  inset: 0;
+  opacity: calc(var(--backdrop-strength) * 0.05);
+}
+
+/* Structural threads. */
+.filigree {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+.filigree-line {
+  fill: none;
+  stroke: var(--ornament);
+  stroke-width: 1;
+  stroke-opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+.filigree-light {
+  fill: none;
+  stroke: var(--starlight);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 6 94;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  vector-effect: non-scaling-stroke;
+}
+.filigree-star {
+  fill: var(--gold);
+}
+:root[data-decor="minimal"] .filigree-vine,
+:root[data-decor="off"] .filigree {
+  display: none !important;
+}
+@keyframes hz-dash {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hz-travel-y {
+  from {
+    background-position:
+      0 100%,
+      0 0;
+  }
+  to {
+    background-position:
+      0 -160%,
+      0 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .decor-rail,
+  .decor-arc,
+  .decor-divider {
+    display: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-transparency="full"] .topbar {
+    background: var(--header);
+    backdrop-filter: none;
+  }
+  :root[data-transparency="full"] dialog::backdrop {
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .theme-backdrop,
+  .filigree,
+  .card::before,
+  .detail::before,
+  .card.hero::after,
+  .empty::before {
+    display: none !important;
+  }
+  .brand-mark {
+    background: CanvasText;
+  }
+  .rail nav button[aria-current],
+  .category-nav button[aria-current],
+  .section-tabs button[aria-current],
+  .virtual-games button[aria-pressed="true"],
+  .carousel-shelf > button[aria-pressed="true"],
+  .command-list button[aria-selected="true"],
+  .theme-options button[aria-pressed="true"],
+  .accent-options button[aria-pressed="true"],
+  .background-options button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rail nav button[aria-current]::before {
+    background: Highlight;
+    animation: none;
+  }
+  .support-heart {
+    stroke: CanvasText;
+  }
+  .signal-glyph {
+    fill: CanvasText;
+  }
+  .signal-glyph .signal-stroke {
+    fill: none;
+    stroke: CanvasText;
+  }
+  .theme-swatch,
+  .accent-options i {
+    forced-color-adjust: none;
+  }
+}

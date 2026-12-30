@@ -1,0 +1,463 @@
+/* Shared components: panels, signals, rows, dialogs, menus and progress. */
+
+/* ------------------------------------------------------------------ panels */
+.card,
+.detail {
+  position: relative;
+  min-width: 0;
+  padding: var(--panel-pad);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: rgb(var(--surface-rgb) / var(--panel-opacity));
+  box-shadow: var(--edge-light), var(--elevation-1);
+}
+.card > h2:first-child,
+.card > h3:first-child {
+  margin-top: 0;
+}
+.card + .card {
+  margin-top: var(--space-4);
+}
+.cards > .card + .card,
+.discover-grid > .card + .card,
+.overview-side > .card + .card {
+  margin-top: 0;
+}
+/* Panel filigree: a fine illuminated edge that answers hover and focus. */
+.card::before,
+.detail::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  inset-inline: 18px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent) 30%,
+    var(--teal) 70%,
+    transparent
+  );
+  opacity: 0.18;
+  pointer-events: none;
+  transition: opacity var(--motion-select) var(--ease-standard);
+}
+.card:hover::before,
+.card:focus-within::before,
+.detail:focus-within::before {
+  opacity: 0.8;
+}
+:root[data-decor="off"] .card::before,
+:root[data-decor="off"] .detail::before {
+  display: none;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+/* ----------------------------------------------------------------- layouts */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.actions label {
+  display: grid;
+  flex: 1;
+  gap: var(--space-1);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  color: var(--muted);
+}
+.actions > * {
+  max-width: 100%;
+}
+.toolbar {
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--divider);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.row {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+}
+.row small,
+label small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------------ states */
+.empty {
+  max-width: 640px;
+  margin: var(--space-4) auto;
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+.empty::before {
+  content: "";
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 0 auto var(--space-3);
+  background: var(--gold);
+  clip-path: polygon(
+    50% 0,
+    60% 40%,
+    100% 50%,
+    60% 60%,
+    50% 100%,
+    40% 60%,
+    0 50%,
+    40% 40%
+  );
+  opacity: 0.8;
+}
+.empty h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--type-title);
+  font-weight: 500;
+}
+.empty p {
+  max-width: 48ch;
+  margin: var(--space-3) auto 0;
+}
+.error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--text);
+}
+ul.error {
+  display: block;
+  padding-inline-start: var(--space-8);
+}
+.update-error {
+  color: var(--danger);
+}
+.demo-banner {
+  margin-top: 0;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--gold) 10%, var(--surface));
+  color: var(--text);
+}
+.status {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption);
+  color: var(--accent-fg);
+}
+.badge {
+  display: inline-block;
+  min-width: 1.35rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.35rem;
+  text-align: center;
+}
+:is(h2, h3, button) > .badge {
+  margin-inline-start: var(--space-2);
+  vertical-align: middle;
+}
+
+/* Status never relies on colour: each tone has its own glyph beside text. */
+.signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.signal > span {
+  color: var(--text);
+}
+.signal-glyph {
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  fill: currentColor;
+  vertical-align: -0.04rem;
+}
+.signal-glyph .signal-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.tone-ok {
+  color: var(--success);
+}
+.tone-warning {
+  color: var(--warning);
+}
+.tone-danger {
+  color: var(--danger);
+}
+.tone-info {
+  color: var(--teal);
+}
+.tone-neutral {
+  color: var(--text-faint);
+}
+.tone-paused {
+  color: var(--gold);
+}
+.tone-progress {
+  color: var(--accent-fg);
+}
+
+/* ---------------------------------------------------------------- progress */
+.operation progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--bg-sunken);
+  accent-color: var(--accent);
+}
+.operation progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.operation progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--teal), var(--accent));
+  transition: width var(--motion-data-change) var(--ease-standard);
+}
+.operation progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--accent);
+}
+.operation[data-tone="danger"] progress::-webkit-progress-value {
+  background: var(--danger);
+}
+.operation[data-tone="warning"] progress::-webkit-progress-value {
+  background: var(--warning);
+}
+.operation[data-tone="neutral"] progress::-webkit-progress-value {
+  background: var(--text-faint);
+}
+article.operation {
+  margin-top: var(--space-4);
+}
+.operation .actions {
+  margin-top: var(--space-3);
+}
+
+/* ----------------------------------------------------------------- session */
+.session-panel {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--panel-radius);
+  background:
+    linear-gradient(100deg, var(--accent-soft), transparent 80%),
+    var(--surface-alt);
+  box-shadow: var(--edge-light), var(--elevation-2);
+}
+.session-panel > div {
+  min-width: 0;
+}
+.session-panel strong,
+.session-panel [role="status"],
+.session-panel small {
+  display: block;
+}
+.session-panel [role="status"] {
+  margin-top: var(--space-1);
+  text-transform: capitalize;
+}
+.session-panel small {
+  margin-top: var(--space-2);
+}
+.session-panel p {
+  margin: var(--space-2) 0 0;
+}
+.session-failed {
+  border-color: var(--danger-line);
+  background: var(--surface-alt);
+}
+.session-failed p {
+  color: var(--danger);
+}
+.session-log {
+  max-height: 18rem;
+  overflow: auto;
+}
+@media (max-width: 700px) {
+  .session-panel {
+    flex-direction: column;
+    align-items: start;
+  }
+}
+
+/* ------------------------------------------------------- dialogs and menus */
+dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: 85vh;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--dialog-radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--edge-light), var(--elevation-3);
+}
+dialog[open] {
+  animation: hz-rise var(--motion-panel) var(--ease-emphasized);
+}
+dialog::backdrop {
+  background: var(--overlay);
+}
+:root[data-transparency="full"] dialog::backdrop {
+  backdrop-filter: blur(4px);
+}
+dialog > section {
+  padding: var(--space-6);
+}
+dialog > section > .heading:first-child {
+  margin: 0 0 var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+}
+dialog .heading h2 {
+  margin: 0;
+}
+dialog > section > .heading:first-child h2 {
+  font-family: var(--font-display);
+  font-size: var(--type-title);
+  font-weight: 500;
+}
+dialog article.card {
+  margin-top: var(--space-3);
+}
+dialog > section > button + button {
+  margin-inline-start: var(--space-2);
+}
+
+/* Native popovers stay above modal-free page content and use the shared tokens. */
+.action-menu {
+  position: fixed;
+  inset: auto;
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  margin: 0;
+  padding: var(--space-1);
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--edge-light), var(--elevation-3);
+}
+.action-menu:popover-open {
+  animation: hz-rise var(--motion-select) var(--ease-enter);
+}
+.action-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
+  text-align: start;
+}
+.action-menu button:focus-visible,
+.action-menu button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.command-list small {
+  font-weight: 400;
+}
+/* A labelled full-width input: caption above the control. */
+label.field {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.command-list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 55vh;
+  margin-top: var(--space-4);
+  padding: 2px;
+  overflow: auto;
+}
+.command-list button {
+  display: grid;
+  gap: var(--space-1);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  text-align: start;
+}
+.command-list button[aria-selected="true"],
+.command-list button[aria-selected="true"]:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.notification-toast {
+  position: fixed;
+  z-index: 30;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  width: min(360px, calc(100vw - 48px));
+  background: var(--surface-raised);
+  box-shadow: var(--edge-light), var(--elevation-3);
+  animation: hz-rise var(--motion-panel) var(--ease-enter);
+}
+.notification-toast p {
+  margin: var(--space-2) 0;
+}
+
+@keyframes hz-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

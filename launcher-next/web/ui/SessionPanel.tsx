@@ -1,4 +1,6 @@
 import { t, tText } from "../localization";
+import { sessionTone } from "../status";
+import { Glyph } from "./Signal";
 import { useLauncher } from "./context";
 export function SessionPanel() {
   const { state, busy, action } = useLauncher();
@@ -15,6 +17,7 @@ export function SessionPanel() {
           {session.fixture ? t("ui.b85587ed6193") : t("ui.92fbc8484002")}
         </strong>
         <span role="status">
+          <Glyph tone={sessionTone(session.state)} />{" "}
           {session.title ? `${session.title} · ` : ""}
           {tText(session.state)}
         </span>

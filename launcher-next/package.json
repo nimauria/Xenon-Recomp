@@ -43,6 +43,9 @@
     "test:localization": "node scripts/smoke-localization.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/cormorant-garamond": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/manrope": "5.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

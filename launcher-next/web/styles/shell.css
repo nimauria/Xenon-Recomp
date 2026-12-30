@@ -1,0 +1,408 @@
+/* Application shell: navigation column, command bar, page header and footer. */
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+.rail {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--sidebar-width);
+  height: 100vh;
+  padding: var(--space-5) var(--space-3) var(--space-4);
+  border-right: 1px solid var(--border);
+  background:
+    radial-gradient(
+      120% 34% at 0% 0%,
+      color-mix(in srgb, var(--illumination) 14%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      120% 40% at 100% 100%,
+      color-mix(in srgb, var(--teal) 9%, transparent),
+      transparent
+    ),
+    var(--sidebar);
+}
+.rail > .filigree-vine {
+  position: absolute;
+  top: 110px;
+  left: 0;
+  width: 13px;
+  height: calc(100% - 230px);
+  opacity: 0.7;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+}
+.brand strong {
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1;
+}
+.brand-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  background: linear-gradient(150deg, var(--starlight), var(--accent) 60%);
+  mask: url("/branding/xenon-mark.svg") center / contain no-repeat;
+}
+.rail > .eyebrow {
+  margin: var(--space-3) var(--space-2) var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+  font-size: 0.59375rem;
+  letter-spacing: 0.2em;
+}
+.sidebar-toggle,
+.rail nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 0.3rem 0.75rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  text-align: start;
+}
+.sidebar-toggle:hover:not(:disabled),
+.rail nav button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+.rail nav {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) 2px 2px;
+}
+.nav-group {
+  display: grid;
+  gap: 2px;
+}
+.nav-group-label {
+  padding: 0 0.75rem var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.nav-group-bottom {
+  margin-top: auto;
+  padding-top: var(--space-3);
+}
+.rail nav button[aria-current],
+.rail nav button[aria-current]:hover:not(:disabled) {
+  background: linear-gradient(90deg, var(--accent-soft), transparent 135%);
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+/* The active destination carries a structural thread with a travelling light. */
+.rail nav button[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px -1px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+:root[data-filigree="animated"] .rail nav button[aria-current]::before {
+  background:
+    linear-gradient(
+        180deg,
+        transparent 35%,
+        var(--starlight) 50%,
+        transparent 65%
+      )
+      0 0 / 100% 260%,
+    var(--accent);
+  animation: hz-travel-y var(--motion-filigree) linear infinite;
+}
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+.rail button[aria-current] .icon,
+.rail button:hover .icon {
+  color: var(--accent-fg);
+}
+.nav-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rail nav .badge {
+  margin-inline-start: auto;
+}
+.rail-bottom {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-3) 0;
+  border-top: 1px solid var(--divider);
+  font-size: var(--type-caption);
+  color: var(--muted);
+}
+.rail-bottom small {
+  grid-column: 1 / -1;
+  font-size: 0.6875rem;
+  color: var(--text-faint);
+}
+
+.app[data-sidebar="compact"] .rail {
+  width: var(--sidebar-compact);
+  padding-inline: var(--space-2);
+}
+.app[data-sidebar="compact"] .rail .brand {
+  justify-content: center;
+  padding-bottom: var(--space-3);
+}
+.app[data-sidebar="compact"] .rail .brand strong,
+.app[data-sidebar="compact"] .rail > .eyebrow,
+.app[data-sidebar="compact"] .rail > .filigree-vine,
+.app[data-sidebar="compact"] .nav-group-label,
+.app[data-sidebar="compact"] .nav-label,
+.app[data-sidebar="compact"] .rail-status-copy,
+.app[data-sidebar="compact"] .rail-bottom small {
+  display: none;
+}
+.app[data-sidebar="compact"] .rail nav button,
+.app[data-sidebar="compact"] .sidebar-toggle {
+  justify-content: center;
+  padding-inline: var(--space-2);
+}
+.app[data-sidebar="compact"] .nav-group + .nav-group {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--divider);
+}
+.app[data-sidebar="compact"] .rail nav .badge {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  min-width: 1.05rem;
+  padding: 0 0.2rem;
+  font-size: 0.5625rem;
+  line-height: 1.05rem;
+}
+.app[data-sidebar="compact"] .rail-bottom {
+  display: flex;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.workspace {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.workspace > main,
+.workspace > footer {
+  position: relative;
+  z-index: 1;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--topbar-height);
+  padding: var(--space-2) clamp(16px, 2.5vw, 32px);
+  border-bottom: 1px solid var(--border);
+  background: var(--header);
+}
+:root[data-transparency="full"] .topbar {
+  background: rgb(var(--header-rgb) / 0.82);
+  backdrop-filter: blur(14px) saturate(1.15);
+}
+.topbar .search {
+  flex: 1;
+  min-width: 180px;
+  max-width: 520px;
+  margin-inline-end: auto;
+}
+.topbar .search input {
+  width: 100%;
+}
+.topbar select {
+  max-width: 190px;
+}
+.workspace > main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin-inline: auto;
+  padding: var(--space-6) clamp(16px, 2.5vw, 32px) var(--space-10);
+  /* Focus and anchor jumps must not slide under the command bar. */
+  scroll-margin-top: var(--topbar-height);
+}
+main button,
+main input,
+main select,
+main article {
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-3))
+    var(--space-3);
+}
+.heading,
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+}
+.page-header {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-5);
+}
+.page-header .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--accent-fg);
+}
+.page-header .eyebrow::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: var(--gold);
+  transform: rotate(45deg);
+}
+.page-header .filigree-flourish {
+  width: 150px;
+  height: 17px;
+}
+.workspace > footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) clamp(16px, 2.5vw, 32px);
+  border-top: 1px solid var(--divider);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+}
+.workspace > footer button {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.6rem;
+  font-size: var(--type-caption);
+  font-family: var(--font-body);
+}
+
+.startup {
+  max-width: 600px;
+  margin: 15vh auto;
+  padding: 0 var(--space-6);
+}
+
+@media (max-width: 800px) {
+  :root {
+    --sidebar-width: max(176px, min(9rem, 28vw));
+  }
+  .brand strong {
+    font-size: 1.25rem;
+    letter-spacing: 0.12em;
+  }
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+  }
+  .rail > .eyebrow,
+  .rail > .filigree-vine {
+    display: none;
+  }
+  .workspace > main {
+    padding-top: var(--space-5);
+  }
+}
+@media (max-width: 520px) {
+  .app {
+    display: block;
+  }
+  .rail,
+  .app[data-sidebar="compact"] .rail {
+    position: relative;
+    width: 100%;
+    height: auto;
+    padding: var(--space-4) var(--space-3) var(--space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .app[data-sidebar="compact"] .rail .brand {
+    justify-content: flex-start;
+    padding-bottom: 0;
+  }
+  .app[data-sidebar="compact"] .rail .brand strong {
+    display: block;
+  }
+  .sidebar-toggle {
+    margin-top: var(--space-2);
+  }
+  .rail nav {
+    flex-direction: row;
+    gap: var(--space-2);
+    max-height: none;
+    overflow-x: auto;
+    padding-top: var(--space-2);
+  }
+  .rail nav button {
+    width: auto;
+    min-width: 2.5rem;
+    white-space: nowrap;
+  }
+  .nav-group,
+  .app[data-sidebar="compact"] .nav-group + .nav-group {
+    display: flex;
+    flex-shrink: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .nav-group-label,
+  .rail-bottom,
+  .app[data-sidebar="compact"] .rail-bottom {
+    display: none;
+  }
+  .nav-group-bottom {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .topbar {
+    position: static;
+  }
+  .topbar .search {
+    flex-basis: 100%;
+    order: 2;
+    max-width: none;
+  }
+}

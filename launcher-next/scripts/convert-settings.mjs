@@ -63,6 +63,16 @@ const appearance = JSON.parse(
     "utf8",
   ),
 );
+// Nimauria Horizon themes are authored in this project; the legacy sources do
+// not know them, so they are merged into the converted choices.
+const horizon = JSON.parse(
+  readFileSync(new URL("../contracts/horizon.json", import.meta.url), "utf8"),
+);
+const themeChoices = [
+  ...appearance.themes.filter((theme) => theme.id === "system"),
+  ...horizon.themes,
+  ...appearance.themes.filter((theme) => theme.id !== "system"),
+];
 const choice = (key, label, defaultValue, options) => ({
   key,
   category: "appearance",
@@ -76,7 +86,7 @@ const choice = (key, label, defaultValue, options) => ({
   ),
 });
 definitions.push(
-  choice("ui/theme", "Theme", "system", appearance.themes),
+  choice("ui/theme", "Theme", "system", themeChoices),
   choice("ui/accent", "Accent colour", "default", appearance.accents),
   choice("ui/corners", "Corner style", "rounded", [
     { id: "rounded", label: "Rounded" },
@@ -100,6 +110,15 @@ for (const palette of appearance.palettes)
       "Background variant",
       palette.defaultBackdrop,
       appearance.backgrounds[palette.id],
+    ),
+  );
+for (const palette of horizon.palettes)
+  definitions.push(
+    choice(
+      `appearance/backdropVariant/${palette.id}`,
+      "Background variant",
+      palette.defaultBackdrop,
+      horizon.backgrounds[palette.id],
     ),
   );
 writeFileSync(

@@ -22,7 +22,7 @@ export function CommandPalette({
   }, [selected, query]);
   return (
     <Modal title={t("ui.fa8a81ce45d6")} close={close}>
-      <label>
+      <label className="field">
         {t("ui.00ff7398c308")}
         <input
           autoFocus

@@ -886,6 +886,14 @@
         "value": "system"
       },
       {
+        "label": "Horizon Midnight",
+        "value": "horizon"
+      },
+      {
+        "label": "Horizon Pearl",
+        "value": "pearl"
+      },
+      {
         "label": "Xenon Dark",
         "value": "xenon-dark"
       },
@@ -1034,6 +1042,48 @@
       {
         "label": "hud",
         "value": "hud"
+      }
+    ]
+  },
+  {
+    "key": "appearance/backdropVariant/horizon",
+    "category": "appearance",
+    "label": "Background variant",
+    "type": "enum",
+    "default": "filigree",
+    "options": [
+      {
+        "label": "filigree",
+        "value": "filigree"
+      },
+      {
+        "label": "constellation",
+        "value": "constellation"
+      },
+      {
+        "label": "aurora",
+        "value": "aurora"
+      }
+    ]
+  },
+  {
+    "key": "appearance/backdropVariant/pearl",
+    "category": "appearance",
+    "label": "Background variant",
+    "type": "enum",
+    "default": "filigree",
+    "options": [
+      {
+        "label": "filigree",
+        "value": "filigree"
+      },
+      {
+        "label": "constellation",
+        "value": "constellation"
+      },
+      {
+        "label": "aurora",
+        "value": "aurora"
       }
     ]
   }

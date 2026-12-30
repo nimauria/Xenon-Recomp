@@ -47,6 +47,16 @@ int main() {
             "Unknown path settings must not become workflows");
     rejects([&] { validate_setting("community/discordRichPresence", true); },
             "An unavailable provider must not persist a latent Rich Presence opt-in");
+    for (const auto *theme :
+         {"system", "horizon", "pearl", "xenon-dark", "carbon", "industrial", "light"})
+      validate_setting("ui/theme", theme);
+    rejects([&] { validate_setting("ui/theme", "unknown-theme"); },
+            "Only catalogued themes may be saved");
+    for (const auto *key : {"appearance/backdropVariant/horizon", "appearance/backdropVariant/pearl"})
+      for (const auto *variant : {"filigree", "constellation", "aurora"})
+        validate_setting(key, variant);
+    rejects([&] { validate_setting("appearance/backdropVariant/horizon", "orbit"); },
+            "Raster backgrounds must stay scoped to their own theme");
     {
       LauncherService service(root);
       check(call(service, "launcher.action",

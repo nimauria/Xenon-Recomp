@@ -9,12 +9,22 @@ Evidence recorded 6 November 2026; consolidated 11 November 2026 after removing 
 - Original themes, backgrounds, accents, profiles, library/media/DLC, module lifecycle/settings, captures, jobs, notifications, support and recovery have native implementations and desktop checks.
 - Per-game Graphics, Audio, Controls and Game Options: atomic saving, inheritance/reset controls and active-game locks. Resolution is game, then profile, then launcher defaults; module options remain isolated per game.
 - Dedicated Updates navigation, visible install controls with availability explanations and Downloads' Ready to install section. Packages remain reachable after finished job records are cleared.
-- File-backed English master and French/German/Spanish: 888 UI/recovery entries in all four languages. Native startup/crash recovery use the same catalogue. Many native diagnostics remain English; see [LOCALIZATION.md](LOCALIZATION.md).
+- File-backed English master and French/German/Spanish: 936 UI/recovery entries in all four languages. Native startup/crash recovery use the same catalogue. Many native diagnostics remain English; see [LOCALIZATION.md](LOCALIZATION.md).
 - Explicit populated developer demo: four fictional games, two profiles, artwork, captures, notifications, jobs and functional local download/install/update packages. `npm run demo:fresh` uses separate data below `build/demo/`. Normal launches contain no seeded example library.
 - Original Xenon Windows executable and caption/taskbar icons in multiple sizes. The native caption has been visually checked.
 - Standalone Windows/Linux/macOS build/packaging entry points, licence notices and CI matrix. Marked Windows packages support automatic replacement; other platforms use manual replacement.
 
 ## Evidence
+
+### Horizon restyle and Ko-fi section, 4 December 2026
+
+- Web: type check and production build pass; 61 frontend tests in 16 files pass.
+- Native, Windows Release built in a separate temporary directory: the CEF desktop and 22 of 22 native suites pass, including the new theme-setting cases.
+- Desktop: all 23 acceptance checks have passed against this build, including controller (emulated), localisation, appearance and the Ko-fi section. The link is not activated by desktop checks; a browser run with a stand-in bridge confirmed that keyboard activation sends `system.openUrl` with the Ko-fi address.
+- Open: the `game-settings` check failed twice in 60 unmodified-harness runs of this build (once saved master volume read 0.2 instead of 0.25; once a dialog tab detached before it could be clicked). 52 runs of the previous web bundle and 58 further instrumented runs of this build did not fail. The cause is not established and a regression has not been ruled out.
+- Not repeated for this change: Linux and macOS builds, packaging, startup and library benchmarks, physical controllers and screen readers.
+
+### Earlier evidence
 
 - Production web bundle builds; 37 frontend tests pass. Discover/Home adds a first-class catalogue, real-state attention shortcuts, immediate Downloads filters and keyboard command scrolling. Navigation remembers the selected page, resets document scroll before deep links, and preserves the library's own scrolling. The command palette loads on demand.
 - 22 native Release suites pass on Windows and Linux. Linux desktop builds and sandbox-enabled Xvfb startup/four-language package checks have passed in the existing isolated Ubuntu container. The real Windows host consumed the launch configuration and reported the expected invalid-content error, with logs and saved host selection verified; this is not proof of a running game.

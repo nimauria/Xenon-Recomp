@@ -3,6 +3,7 @@ import type { LauncherIntent, Snapshot } from "../contracts/launcher";
 import definitions from "../contracts/settings.json";
 import { navigationGroups } from "./navigation";
 import { sessionActive } from "./session";
+import { koFiUrl } from "./links";
 export interface SearchResult {
   id: string;
   group: string;
@@ -96,6 +97,16 @@ export function commandResults(
       name: "system.openUrl",
       data: { url: "https://discord.gg/zVGw3HADgA" },
     },
+  });
+  add({
+    id: "support:donate",
+    group: tText("Commands"),
+    title: t("donate.tab"),
+    description: t("donate.command"),
+    keywords: `donate donation ko-fi kofi ${koFiUrl}`,
+    priority: 56,
+    quick: true,
+    intent: { type: "navigate", page: "Support", section: "donate" },
   });
   if (state.session && sessionActive(state.session.state))
     add({

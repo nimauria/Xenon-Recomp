@@ -12,10 +12,10 @@
         zIndex: "9999",
         padding: "32px",
         overflow: "auto",
-        background: "#07131d",
-        color: "#f4f8fa",
+        background: "#0a0e19",
+        color: "#eef0f8",
         font: "16px system-ui",
-        border: "1px solid #f06470",
+        border: "1px solid #ff9aab",
       });
       const title = document.createElement("h1");
       title.textContent = "Xenon could not open the interface";

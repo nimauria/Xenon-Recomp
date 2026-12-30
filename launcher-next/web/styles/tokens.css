@@ -1,0 +1,153 @@
+/*
+ * Nimauria Horizon, Xenon profile: shared scale tokens.
+ *
+ * Colour roles, corner radii and focus width are set per theme at runtime by
+ * `appearance.ts`. The values below are the Horizon Midnight fallbacks that
+ * apply before the first snapshot arrives. Type is in rem so the launcher's
+ * text-scale setting reaches every label.
+ */
+:root {
+  color-scheme: dark;
+
+  --font-display:
+    "Cormorant Garamond Variable", Georgia, "Times New Roman", serif;
+  --font-body:
+    "Manrope Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas,
+    monospace;
+
+  --type-display: 2.375rem;
+  --type-title: 1.5rem;
+  --type-heading: 0.9375rem;
+  --type-body: 0.875rem;
+  --type-small: 0.8125rem;
+  --type-caption: 0.75rem;
+  --type-label: 0.65625rem;
+  --tracking-label: 0.12em;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --control-height: 2.25rem;
+  --panel-pad: 20px;
+  /* Grows with the text scale so navigation labels do not break mid-word. */
+  --sidebar-width: max(244px, min(12rem, 26vw));
+  --sidebar-compact: 76px;
+  --topbar-height: 58px;
+  --content-max: 1520px;
+
+  /* One duration and easing per motion intent. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0, 1.15);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --motion-hover: 120ms;
+  --motion-press: 80ms;
+  --motion-select: 160ms;
+  --motion-navigate: 220ms;
+  --motion-panel: 260ms;
+  --motion-data-change: 320ms;
+  --motion-filigree: 3600ms;
+
+  --bg: #0a0e19;
+  --bg-sunken: #070a13;
+  --header: #0d121e;
+  --header-rgb: 13 18 30;
+  --sidebar: #0d121e;
+  --panel: #121927;
+  --surface: #121927;
+  --surface-rgb: 18 25 39;
+  --surface-alt: #172030;
+  --surface-hover: #1c2638;
+  --surface-raised: #172030;
+  --input: #0d1420;
+  --line: #253146;
+  --border: #253146;
+  --border-strong: #37445b;
+  --border-control: #6c7a94;
+  --divider: #1f2a3d;
+  --text: #eef0f8;
+  --muted: #b3bccd;
+  --text-faint: #98a3b9;
+  --accent: #b9a1ff;
+  --accent-fg: #b9a1ff;
+  --accent-strong: #d2c3ff;
+  --accent-soft: #23233f;
+  --accent-line: #b9a1ff59;
+  --accent-text: #160f2b;
+  --illumination: #8f6cf0;
+  --starlight: #e1d5ff;
+  --ornament: #b7ade6;
+  --teal: #7fd9cb;
+  --teal-soft: #7fd9cb1a;
+  --teal-line: #7fd9cb59;
+  --gold: #e5c991;
+  --gold-soft: #e5c9911a;
+  --gold-line: #e5c99159;
+  --success: #7fd9cb;
+  --success-soft: #7fd9cb1a;
+  --success-line: #7fd9cb59;
+  --warning: #e5c991;
+  --warning-soft: #e5c9911a;
+  --warning-line: #e5c99159;
+  --danger: #ff9aab;
+  --danger-soft: #ff9aab1a;
+  --danger-line: #ff9aab66;
+  --focus: #7fd9cb;
+  --selection: #b9a1ff55;
+  --overlay: #04060ccc;
+  --panel-opacity: 0.94;
+  --chip-radius: 5px;
+  --control-radius: 8px;
+  --panel-radius: 12px;
+  --dialog-radius: 14px;
+  --focus-width: 2px;
+  --backdrop-strength: 0.72;
+
+  --edge-light: inset 0 1px 0 #ffffff0a;
+  --elevation-1: 0 1px 2px #00000040;
+  --elevation-2: 0 6px 18px #00000047, 0 1px 3px #00000040;
+  --elevation-3: 0 16px 44px #00000066, 0 2px 8px #00000040;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --edge-light: inset 0 1px 0 #ffffffcc;
+  --elevation-1: 0 1px 2px #1c18300f;
+  --elevation-2: 0 6px 18px #1c18301a, 0 1px 3px #1c183014;
+  --elevation-3: 0 16px 48px #1c183029, 0 2px 8px #1c18301a;
+}
+:root[data-contrast="high"] {
+  --edge-light: 0 0 #0000;
+  --elevation-1: 0 0 #0000;
+}
+/* Reduced motion: every intent collapses; nothing travels. */
+:root[data-motion="reduced"] {
+  --motion-hover: 0ms;
+  --motion-press: 0ms;
+  --motion-select: 0ms;
+  --motion-navigate: 0ms;
+  --motion-panel: 0ms;
+  --motion-data-change: 0ms;
+}
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

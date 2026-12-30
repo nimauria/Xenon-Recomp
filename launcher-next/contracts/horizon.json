@@ -1,0 +1,102 @@
+{
+  "palettes": [
+    {
+      "id": "horizon",
+      "name": "Horizon Midnight",
+      "dark": true,
+      "window": "#0A0E19",
+      "header": "#0D121E",
+      "sidebar": "#0D121E",
+      "surface": "#121927",
+      "surfaceAlt": "#172030",
+      "surfaceHover": "#1C2638",
+      "surfaceRaised": "#172030",
+      "border": "#253146",
+      "divider": "#1F2A3D",
+      "text": "#EEF0F8",
+      "textMuted": "#B3BCCD",
+      "accent": "#B9A1FF",
+      "accentStrong": "#D2C3FF",
+      "accentSoft": "#23233F",
+      "accentText": "#160F2B",
+      "success": "#7FD9CB",
+      "warning": "#E5C991",
+      "danger": "#FF9AAB",
+      "input": "#0D1420",
+      "overlay": "#CC04060C",
+      "decorFamily": "horizon",
+      "defaultBackdrop": "filigree"
+    },
+    {
+      "id": "pearl",
+      "name": "Horizon Pearl",
+      "dark": false,
+      "window": "#F4F3F9",
+      "header": "#FFFFFF",
+      "sidebar": "#EEECF6",
+      "surface": "#FFFFFF",
+      "surfaceAlt": "#F9F8FD",
+      "surfaceHover": "#F0EDFA",
+      "surfaceRaised": "#FFFFFF",
+      "border": "#DCD8EA",
+      "divider": "#E6E3F0",
+      "text": "#171428",
+      "textMuted": "#48475F",
+      "accent": "#5A3EC8",
+      "accentStrong": "#4528AD",
+      "accentSoft": "#EEEBF9",
+      "accentText": "#FFFFFF",
+      "success": "#0B6D61",
+      "warning": "#835810",
+      "danger": "#AE2238",
+      "input": "#FFFFFF",
+      "overlay": "#A61C1830",
+      "decorFamily": "horizon",
+      "defaultBackdrop": "filigree"
+    }
+  ],
+  "themes": [
+    {
+      "id": "horizon",
+      "label": "Horizon Midnight"
+    },
+    {
+      "id": "pearl",
+      "label": "Horizon Pearl"
+    }
+  ],
+  "system": {
+    "dark": "horizon",
+    "light": "pearl"
+  },
+  "backgrounds": {
+    "horizon": ["filigree", "constellation", "aurora"],
+    "pearl": ["filigree", "constellation", "aurora"]
+  },
+  "roles": {
+    "horizon": {
+      "secondary": "#7FD9CB",
+      "gold": "#E5C991"
+    },
+    "pearl": {
+      "secondary": "#0B6D61",
+      "gold": "#835810"
+    },
+    "xenon-dark": {
+      "secondary": "#B9A1FF",
+      "gold": "#E5C991"
+    },
+    "carbon": {
+      "secondary": "#B9A1FF",
+      "gold": "#E5C991"
+    },
+    "industrial": {
+      "secondary": "#7FD9CB",
+      "gold": "#E5C991"
+    },
+    "light": {
+      "secondary": "#5A3EC8",
+      "gold": "#835810"
+    }
+  }
+}

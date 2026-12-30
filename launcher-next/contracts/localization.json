@@ -1575,7 +1575,255 @@
       "modules.source.current": "The installed module files are current.",
       "modules.source.version": "Module version: ",
       "modules.source.open": "View module files",
-      "modules.source.download": "Download module files"
+      "modules.source.download": "Download module files",
+      "home.greeting.night": "Good night",
+      "home.greeting.morning": "Good morning",
+      "home.greeting.afternoon": "Good afternoon",
+      "home.greeting.evening": "Good evening",
+      "home.continue": "Continue playing",
+      "home.continue.lastPlayed": "Last played {time}",
+      "home.continue.playtime": "{playtime} recorded",
+      "home.continue.unavailable": "Play is not available right now. Open the game for details.",
+      "home.status": "Launcher status",
+      "home.status.services": "Services",
+      "home.status.operations": "Operations",
+      "home.status.running": "Running: {count}",
+      "home.status.idle": "None running",
+      "home.status.notifications": "Inbox",
+      "home.status.unread": "Unread: {count}",
+      "home.status.read": "Nothing unread",
+      "home.status.safeMode": "Safe mode",
+      "home.status.on": "On",
+      "home.status.runtimeSettings": "Runtime settings",
+      "appearance.system": "System follows your device: Horizon Midnight in dark mode, Horizon Pearl in light mode.",
+      "theme.horizon": "Horizon Midnight",
+      "theme.pearl": "Horizon Pearl",
+      "appearance.variant.filigree": "Filigree",
+      "appearance.variant.constellation": "Constellation",
+      "appearance.variant.aurora": "Aurora",
+      "support.sections": "Support sections",
+      "support.help": "Help and diagnostics",
+      "donate.tab": "Support me on Ko-fi",
+      "donate.command": "Read about optional donations",
+      "donate.eyebrow": "Optional support",
+      "donate.title": "Please consider supporting me",
+      "donate.ask": "All support helps me keep supporting Xenon, and keep doing what I do, whether that’s coding, drawing, making music or livestreaming.",
+      "donate.open": "Open Ko-fi in your browser",
+      "donate.copy": "Copy Ko-fi address",
+      "donate.copied": "Address copied.",
+      "donate.copyFailed": "The address could not be copied. It is shown above.",
+      "donate.browser": "Ko-fi opens in your default web browser. Nothing from it is loaded inside the launcher.",
+      "donate.preview": "Opening links needs the desktop launcher. In this preview, copy the address instead.",
+      "donate.thanks": "Thank you for using Xenon.",
+      "donate.free": "Xenon is free for everyone.",
+      "devtool.content": "Game disc image, folder or XEX.",
+      "devtool.cacheRoot": "Folder for the preparation cache.",
+      "devtool.hintPackage": "Module hint package folder (the one holding manifest.json).",
+      "devtool.moduleDir": "Module package folder.",
+      "devtool.moduleId": "Module identifier.",
+      "devtool.titleUpdate": "Title update package or patch file.",
+      "devtool.config": "Build configuration of the native module.",
+      "devtool.statusFile": "File that receives progress as JSON.",
+      "devtool.stopSignal": "Creating this file cancels the run.",
+      "devtool.observations": "Adaptive observations file from earlier runs.",
+      "devtool.knowledge": "Knowledge base file to read.",
+      "devtool.recompRoot": "Xenon-Recomp source folder used for the native build.",
+      "devtool.jobs": "Parallel jobs: auto or a positive number.",
+      "devtool.compiler": "Compiler: auto, clang, msvc or a path. Leave empty to detect it.",
+      "devtool.cmake": "CMake executable. Leave empty to detect it.",
+      "devtool.force": "Rebuild even when the cache is current.",
+      "devtool.query": "Only report whether preparation is needed.",
+      "devtool.executableInput": "Executable, disc image or extracted folder to analyse.",
+      "devtool.outputFolder": "Folder that receives the generated project.",
+      "devtool.json": "Print the result as JSON.",
+      "devtool.quiet": "Hide progress messages.",
+      "devtool.hints": "Analysis hint file.",
+      "devtool.graphCache": "Folder for the compilation graph cache.",
+      "devtool.knowledgeExport": "Knowledge base file to write.",
+      "devtool.knowledgeMinScore": "Lowest match score accepted from the knowledge base.",
+      "devtool.noKnowledgeSeed": "Do not seed analysis from the knowledge base.",
+      "devtool.identity": "Print only the revision identity, without analysis.",
+      "devtool.registry": "List every export the runtime registers (no game needed).",
+      "devtool.sourceContent": "Content the hints were written for.",
+      "devtool.targetContent": "Content to translate the hints to.",
+      "devtool.sourceHints": "Hint file to translate.",
+      "devtool.outHints": "Translated hint file to write.",
+      "devtool.executable": "Executable path inside the content.",
+      "devtool.report": "Report file to write.",
+      "devtool.map": "Address map file to write.",
+      "devtool.sourceTitleUpdate": "Title update for the source content.",
+      "devtool.targetTitleUpdate": "Title update for the target content.",
+      "devtool.image": "Xbox 360 game disc image (.iso or .dvd).",
+      "devtool.destination": "Folder to extract to.",
+      "devtool.overwrite": "Replace existing files.",
+      "devtool.list": "Only list the files in the image.",
+      "devtool.shaderDirectory": "Shader cache folder.",
+      "devtool.limit": "Largest number of shaders to time.",
+      "devtool.format": "Shader format to time.",
+      "devtool.bothFormats": "Compile each shader for both formats.",
+      "devtool.frames": "Measured frames.",
+      "devtool.warmup": "Warm-up frames or iterations not measured.",
+      "devtool.draws": "Draw calls per frame.",
+      "devtool.indices": "Indices per draw.",
+      "devtool.meshes": "Distinct meshes.",
+      "devtool.dynamic": "Meshes updated every frame.",
+      "devtool.msaa": "Multisample count.",
+      "devtool.vulkan": "Use the Vulkan backend.",
+      "devtool.profile": "Collect a host profile.",
+      "devtool.capture": "GPU capture file (.xgc).",
+      "devtool.iterations": "Replay iterations.",
+      "devtool.coldEdram": "Start each iteration with empty EDRAM.",
+      "devtool.verify": "Check that replays produce identical bytes.",
+      "devtool.shaderCache": "Shader cache folder to use.",
+      "devtool.dump": "Folder that receives dumped images.",
+      "devtool.nativeExtension": "Prepared game module library (xenon_game_module).",
+      "devtool.packageName": "Display name of the package.",
+      "devtool.packageVersion": "Package version as x.y.z.",
+      "devtool.packageOutput": "Package file to write (.zip or .exe).",
+      "devtool.packageFormat": "Package format.",
+      "devtool.runtimeDir": "Runtime folder to include.",
+      "devtool.player": "Player program to include.",
+      "devtool.repo": "Source repository as owner/name.",
+      "devtool.settings": "JSON file of the form {\"launch\": {...}, \"env\": {\"NAME\": \"text\"}}. Environment values must be text; fields the player decides and system variables such as PATH are refused.",
+      "devtool.notes": "Release notes file.",
+      "devtool.verifyPackage": "Check an existing package instead of building one.",
+      "devtool.launchConfig": "Launch configuration JSON file.",
+      "devtool.runName": "Name added to the run folder.",
+      "devtool.runProfile": "Diagnostic profile.",
+      "devtool.seconds": "Seconds from launch until the window closes.",
+      "devtool.renderer": "Graphics backend.",
+      "devtool.inputScript": "Timed controller script.",
+      "devtool.framesEvery": "Take a screenshot every N presented frames.",
+      "devtool.skipSeconds": "Warm-up seconds left out of the report.",
+      "devtool.mute": "Run with master volume zero.",
+      "devtool.env": "Extra environment variables as KEY=VALUE, one per line.",
+      "devtool.closeGrace": "Seconds allowed for the game to close.",
+      "devtool.dryRun": "Write the configuration without starting the game.",
+      "devtool.compare": "Two run folders to compare, one per line.",
+      "devtool.template": "Launch configuration to start from.",
+      "devtool.runRoot": "Folder that receives one sub-folder per run.",
+      "devtool.xenon": "Xenon source folder.",
+      "devtool.vcvars": "Visual C++ environment script (vcvars64.bat).",
+      "devtool.cmakeBin": "Folder holding cmake and ctest.",
+      "devtool.prepareCache": "Preparation cache folder.",
+      "devtool.runFolder": "Run folder to summarise.",
+      "devtool.baseline": "Baseline JSON to compare against.",
+      "devtool.saveBaseline": "Write this run’s metrics as JSON.",
+      "devtool.budget": "Regression budgets as NAME=PERCENT, one per line.",
+      "devtool.skipFrames": "Initial frames to ignore.",
+      "devtool.mixerThread": "Pattern naming the guest mixer thread.",
+      "devtool.tool.prepare": "Prepare a game’s native module.",
+      "devtool.tool.recompDriver": "Analyse an executable and generate native code.",
+      "devtool.tool.ppcDisasm": "Disassemble PowerPC code.",
+      "devtool.tool.irDump": "Print the intermediate representation.",
+      "devtool.tool.moduleInspector": "Inspect an executable’s identity and analysis.",
+      "devtool.tool.importScanner": "Audit which imports Xenon implements.",
+      "devtool.tool.hintPort": "Translate hints to another executable revision.",
+      "devtool.tool.extract": "Extract or list a game disc image.",
+      "devtool.tool.shaderBench": "Time shader compilation.",
+      "devtool.tool.drawBench": "Time a synthetic draw stream.",
+      "devtool.tool.gpuReplay": "Replay a GPU capture.",
+      "devtool.tool.package": "Build or check a shareable package.",
+      "devtool.tool.runtimeHost": "Start the runtime host with a configuration.",
+      "devtool.tool.runCapture": "Run a timed, diagnosed game session.",
+      "devtool.tool.runSummary": "Summarise the metrics of a run.",
+      "repo.title": "Module repositories ({count})",
+      "repo.description": "The catalogue is read from these GitHub repositories. The official Xenon Modules repository can be disabled but not removed. If two repositories offer the same module, the official one wins.",
+      "repo.warning": "Modules are native code that runs with your permissions. Only add repositories you trust.",
+      "repo.desktopOnly": "Repositories can only be changed in the desktop launcher.",
+      "repo.enabledFor": "Use {name}",
+      "repo.official": "Official",
+      "repo.thirdParty": "Third party",
+      "repo.state.idle": "Not checked yet",
+      "repo.state.ready": "Up to date",
+      "repo.state.error": "Could not be read",
+      "repo.state.disabled": "Disabled",
+      "repo.entries": "{count} modules",
+      "repo.remove": "Remove",
+      "repo.removeFor": "Remove {name}",
+      "repo.removeConfirm": "Remove {name}? Installed modules stay installed but no longer receive updates from it.",
+      "repo.addConfirm": "Add {name}? Its modules are native code that runs with your permissions and is not reviewed by Project Xenon.",
+      "repo.address": "GitHub repository (owner/name or URL, optionally @branch)",
+      "repo.add": "Add repository",
+      "repo.installWarning": "This module comes from {name}, not from Project Xenon. It is native code that runs with your permissions.",
+      "repo.several": "your module repositories",
+      "repo.from": "From {name}",
+      "repo.conflict": "Also offered by {names}. This entry is the one in use.",
+      "repo.blocked": "Updates are blocked because the repository this module was installed from is not available.",
+      "coop.title": "Multiplayer and co-op",
+      "coop.runtimeNote": "These settings are passed to the runtime host when a game starts. Whether multiplayer works depends on support in the runtime and the game module.",
+      "coop.mode": "Mode",
+      "coop.offline": "Offline",
+      "coop.systemLink": "System Link (local network)",
+      "coop.xenonNetwork": "Xenon Network",
+      "coop.xenonUnavailable": "Xenon Network (not available)",
+      "coop.firewall": "System Link may make Windows ask whether to allow the game through the firewall.",
+      "coop.needsService": "Xenon Network is not available until a service address is set.",
+      "coop.peers": "Direct peers (IPv4 addresses or host names, one per line, at most 16)",
+      "coop.adapter": "Network adapter address",
+      "coop.automatic": "Automatic",
+      "coop.displayName": "Display name",
+      "coop.serviceUrl": "Service address",
+      "coop.environment": "Service environment",
+      "coop.environment.offline": "Offline",
+      "coop.environment.development": "Development",
+      "coop.environment.production": "Production",
+      "coop.save": "Save multiplayer settings",
+      "prepare.title": "Game preparation",
+      "prepare.progress": "Progress of {name}",
+      "prepare.cancel": "Cancel preparation",
+      "prepare.retry": "Retry",
+      "prepare.details": "Details",
+      "prepare.help": "Builds the native module for a game on this computer. It needs a C++ compiler toolchain and can take several minutes.",
+      "prepare.game": "Game",
+      "prepare.start": "Prepare",
+      "dev.required": "required",
+      "dev.notSet": "Not set",
+      "dev.onePerLine": "One value per line",
+      "dev.browseFile": "Choose file",
+      "dev.browseFileFor": "Choose a file for {name}",
+      "dev.browseFolder": "Choose folder",
+      "dev.browseFolderFor": "Choose a folder for {name}",
+      "dev.locations": "Tool locations",
+      "dev.locationsHelp": "Leave a location empty to search beside the runtime host and the launcher. Python tools need a Xenon source folder.",
+      "dev.toolsDirectory": "Xenon tools folder",
+      "dev.sourceCheckout": "Xenon source folder",
+      "dev.pythonPath": "Python interpreter",
+      "dev.prepareToolPath": "xenon-prepare program",
+      "dev.automatic": "Automatic",
+      "dev.choose": "Choose",
+      "dev.chooseFor": "Choose {name}",
+      "dev.clear": "Clear",
+      "dev.clearFor": "Clear {name}",
+      "dev.prepareFound": "xenon-prepare: {path}",
+      "dev.tools": "Command line tools",
+      "dev.tool": "Tool",
+      "dev.available": "Program: {path}",
+      "dev.unavailable": "This tool was not found. Set its location above.",
+      "dev.writes": "This run can create or overwrite files. You will be asked to confirm.",
+      "dev.confirm": "Run {name}? It can create or overwrite files.",
+      "dev.run": "Run",
+      "dev.resetForm": "Clear form",
+      "dev.history": "Run history",
+      "dev.noHistory": "No tool has been run yet.",
+      "dev.exitCode": "exit code {code}",
+      "dev.truncated": "Only the end of the output is shown. The full log is in the operation folder.",
+      "dev.output": "Output",
+      "dev.cancel": "Cancel",
+      "dev.copy": "Copy command line",
+      "dev.copied": "Command line copied.",
+      "dev.copyFailed": "Copying failed. Select the command line above.",
+      "dev.openFolder": "Open output folder",
+      "package.title": "Build a shareable package",
+      "package.noGameFiles": "The package contains the module and its prepared native code. No game files are included.",
+      "package.rights": "The module’s compiled code is generated from the game, so check that you have the right to share it.",
+      "package.module": "Installed module",
+      "package.fill": "Fill in the package form",
+      "package.noPrepared": "No prepared native code is recorded for this module. Prepare its game first, or choose the DLL yourself.",
+      "update.titleUpdate": "Title update file",
+      "update.chooseTitleUpdate": "Choose title update",
+      "devtool.gameName": "The game's own name shown to players. Left empty, the module's registry entry is used, then the module name.",
+      "devtool.licenses": "Folder of licence texts to include. Left empty, the texts beside the build are used."
     },
     "fr": {
       "ui.e1e2d099ffa0": "Xenon",
@@ -2525,7 +2773,255 @@
       "modules.source.current": "Les fichiers installés du module sont à jour.",
       "modules.source.version": "Version du module : ",
       "modules.source.open": "Voir les fichiers du module",
-      "modules.source.download": "Télécharger les fichiers du module"
+      "modules.source.download": "Télécharger les fichiers du module",
+      "home.greeting.night": "Bonne nuit",
+      "home.greeting.morning": "Bonjour",
+      "home.greeting.afternoon": "Bon après-midi",
+      "home.greeting.evening": "Bonsoir",
+      "home.continue": "Reprendre le jeu",
+      "home.continue.lastPlayed": "Dernière partie : {time}",
+      "home.continue.playtime": "Temps enregistré : {playtime}",
+      "home.continue.unavailable": "Le jeu ne peut pas être lancé pour le moment. Ouvrez-le pour voir les détails.",
+      "home.status": "État du lanceur",
+      "home.status.services": "Services",
+      "home.status.operations": "Opérations",
+      "home.status.running": "En cours : {count}",
+      "home.status.idle": "Aucune en cours",
+      "home.status.notifications": "Boîte de réception",
+      "home.status.unread": "Non lus : {count}",
+      "home.status.read": "Aucun message non lu",
+      "home.status.safeMode": "Mode sans échec",
+      "home.status.on": "Activé",
+      "home.status.runtimeSettings": "Paramètres d’exécution",
+      "appearance.system": "Le thème Système suit votre appareil : Horizon Minuit en mode sombre, Horizon Perle en mode clair.",
+      "theme.horizon": "Horizon Minuit",
+      "theme.pearl": "Horizon Perle",
+      "appearance.variant.filigree": "Filigrane",
+      "appearance.variant.constellation": "Constellation",
+      "appearance.variant.aurora": "Aurore",
+      "support.sections": "Rubriques d’assistance",
+      "support.help": "Aide et diagnostic",
+      "donate.tab": "Soutenez-moi sur Ko-fi",
+      "donate.command": "Découvrir les dons facultatifs",
+      "donate.eyebrow": "Soutien facultatif",
+      "donate.title": "Et si vous me souteniez ?",
+      "donate.ask": "Tout soutien m’aide à continuer de faire vivre Xenon et à poursuivre mes activités, qu’il s’agisse de coder, de dessiner, de faire de la musique ou de diffuser en direct.",
+      "donate.open": "Ouvrir Ko-fi dans le navigateur",
+      "donate.copy": "Copier l’adresse Ko-fi",
+      "donate.copied": "Adresse copiée.",
+      "donate.copyFailed": "Impossible de copier l’adresse. Elle est affichée ci-dessus.",
+      "donate.browser": "Ko-fi s’ouvre dans votre navigateur par défaut. Rien n’en est chargé dans le lanceur.",
+      "donate.preview": "L’ouverture de liens nécessite le lanceur de bureau. Dans cet aperçu, copiez plutôt l’adresse.",
+      "donate.thanks": "Merci d’utiliser Xenon.",
+      "donate.free": "Xenon est gratuit pour tout le monde.",
+      "devtool.content": "Image disque, dossier ou XEX du jeu.",
+      "devtool.cacheRoot": "Dossier du cache de préparation.",
+      "devtool.hintPackage": "Dossier d’indices du module (contenant manifest.json).",
+      "devtool.moduleDir": "Dossier du paquet de module.",
+      "devtool.moduleId": "Identifiant du module.",
+      "devtool.titleUpdate": "Paquet ou fichier correctif de la mise à jour du titre.",
+      "devtool.config": "Configuration de compilation du module natif.",
+      "devtool.statusFile": "Fichier recevant la progression en JSON.",
+      "devtool.stopSignal": "La création de ce fichier annule l’exécution.",
+      "devtool.observations": "Fichier d’observations adaptatives des exécutions précédentes.",
+      "devtool.knowledge": "Base de connaissances à lire.",
+      "devtool.recompRoot": "Dossier source Xenon-Recomp utilisé pour la compilation.",
+      "devtool.jobs": "Tâches parallèles : auto ou un nombre positif.",
+      "devtool.compiler": "Compilateur : auto, clang, msvc ou un chemin. Vide pour le détecter.",
+      "devtool.cmake": "Exécutable CMake. Vide pour le détecter.",
+      "devtool.force": "Reconstruire même si le cache est à jour.",
+      "devtool.query": "Indiquer seulement si une préparation est nécessaire.",
+      "devtool.executableInput": "Exécutable, image disque ou dossier extrait à analyser.",
+      "devtool.outputFolder": "Dossier recevant le projet généré.",
+      "devtool.json": "Afficher le résultat en JSON.",
+      "devtool.quiet": "Masquer les messages de progression.",
+      "devtool.hints": "Fichier d’indices d’analyse.",
+      "devtool.graphCache": "Dossier du cache du graphe de compilation.",
+      "devtool.knowledgeExport": "Base de connaissances à écrire.",
+      "devtool.knowledgeMinScore": "Score de correspondance minimal accepté.",
+      "devtool.noKnowledgeSeed": "Ne pas amorcer l’analyse avec la base de connaissances.",
+      "devtool.identity": "Afficher seulement l’identité de la révision, sans analyse.",
+      "devtool.registry": "Lister toutes les exportations du runtime (sans jeu).",
+      "devtool.sourceContent": "Contenu pour lequel les indices ont été écrits.",
+      "devtool.targetContent": "Contenu vers lequel traduire les indices.",
+      "devtool.sourceHints": "Fichier d’indices à traduire.",
+      "devtool.outHints": "Fichier d’indices traduit à écrire.",
+      "devtool.executable": "Chemin de l’exécutable dans le contenu.",
+      "devtool.report": "Fichier de rapport à écrire.",
+      "devtool.map": "Fichier de table d’adresses à écrire.",
+      "devtool.sourceTitleUpdate": "Mise à jour du titre du contenu source.",
+      "devtool.targetTitleUpdate": "Mise à jour du titre du contenu cible.",
+      "devtool.image": "Image disque de jeu Xbox 360 (.iso ou .dvd).",
+      "devtool.destination": "Dossier de destination de l’extraction.",
+      "devtool.overwrite": "Remplacer les fichiers existants.",
+      "devtool.list": "Lister seulement les fichiers de l’image.",
+      "devtool.shaderDirectory": "Dossier du cache de shaders.",
+      "devtool.limit": "Nombre maximal de shaders à mesurer.",
+      "devtool.format": "Format de shader à mesurer.",
+      "devtool.bothFormats": "Compiler chaque shader dans les deux formats.",
+      "devtool.frames": "Images mesurées.",
+      "devtool.warmup": "Images ou itérations de chauffe non mesurées.",
+      "devtool.draws": "Appels de dessin par image.",
+      "devtool.indices": "Indices par dessin.",
+      "devtool.meshes": "Maillages distincts.",
+      "devtool.dynamic": "Maillages mis à jour à chaque image.",
+      "devtool.msaa": "Nombre d’échantillons MSAA.",
+      "devtool.vulkan": "Utiliser le moteur Vulkan.",
+      "devtool.profile": "Recueillir un profil hôte.",
+      "devtool.capture": "Fichier de capture GPU (.xgc).",
+      "devtool.iterations": "Itérations de relecture.",
+      "devtool.coldEdram": "Commencer chaque itération avec une EDRAM vide.",
+      "devtool.verify": "Vérifier que les relectures donnent les mêmes octets.",
+      "devtool.shaderCache": "Dossier de cache de shaders à utiliser.",
+      "devtool.dump": "Dossier recevant les images exportées.",
+      "devtool.nativeExtension": "Bibliothèque de module préparée (xenon_game_module).",
+      "devtool.packageName": "Nom affiché du paquet.",
+      "devtool.packageVersion": "Version du paquet au format x.y.z.",
+      "devtool.packageOutput": "Fichier de paquet à écrire (.zip ou .exe).",
+      "devtool.packageFormat": "Format du paquet.",
+      "devtool.runtimeDir": "Dossier du runtime à inclure.",
+      "devtool.player": "Programme lecteur à inclure.",
+      "devtool.repo": "Dépôt source au format propriétaire/nom.",
+      "devtool.settings": "Fichier JSON de la forme {\"launch\": {...}, \"env\": {\"NAME\": \"texte\"}}. Les valeurs d’environnement doivent être du texte ; les champs choisis par le joueur et les variables système comme PATH sont refusés.",
+      "devtool.notes": "Fichier de notes de version.",
+      "devtool.verifyPackage": "Vérifier un paquet existant au lieu d’en créer un.",
+      "devtool.launchConfig": "Fichier JSON de configuration de lancement.",
+      "devtool.runName": "Nom ajouté au dossier d’exécution.",
+      "devtool.runProfile": "Profil de diagnostic.",
+      "devtool.seconds": "Secondes entre le lancement et la fermeture.",
+      "devtool.renderer": "Moteur graphique.",
+      "devtool.inputScript": "Script de manette minuté.",
+      "devtool.framesEvery": "Capturer toutes les N images présentées.",
+      "devtool.skipSeconds": "Secondes de chauffe exclues du rapport.",
+      "devtool.mute": "Exécuter avec le volume à zéro.",
+      "devtool.env": "Variables d’environnement CLÉ=VALEUR, une par ligne.",
+      "devtool.closeGrace": "Secondes accordées au jeu pour se fermer.",
+      "devtool.dryRun": "Écrire la configuration sans lancer le jeu.",
+      "devtool.compare": "Deux dossiers d’exécution à comparer, un par ligne.",
+      "devtool.template": "Configuration de lancement de départ.",
+      "devtool.runRoot": "Dossier recevant un sous-dossier par exécution.",
+      "devtool.xenon": "Dossier source de Xenon.",
+      "devtool.vcvars": "Script d’environnement Visual C++ (vcvars64.bat).",
+      "devtool.cmakeBin": "Dossier contenant cmake et ctest.",
+      "devtool.prepareCache": "Dossier du cache de préparation.",
+      "devtool.runFolder": "Dossier d’exécution à résumer.",
+      "devtool.baseline": "JSON de référence à comparer.",
+      "devtool.saveBaseline": "Écrire les mesures de cette exécution en JSON.",
+      "devtool.budget": "Budgets de régression NOM=POURCENT, un par ligne.",
+      "devtool.skipFrames": "Images initiales à ignorer.",
+      "devtool.mixerThread": "Motif désignant le fil du mixeur invité.",
+      "devtool.tool.prepare": "Préparer le module natif d’un jeu.",
+      "devtool.tool.recompDriver": "Analyser un exécutable et générer du code natif.",
+      "devtool.tool.ppcDisasm": "Désassembler le code PowerPC.",
+      "devtool.tool.irDump": "Afficher la représentation intermédiaire.",
+      "devtool.tool.moduleInspector": "Examiner l’identité et l’analyse d’un exécutable.",
+      "devtool.tool.importScanner": "Auditer les importations que Xenon implémente.",
+      "devtool.tool.hintPort": "Traduire les indices vers une autre révision.",
+      "devtool.tool.extract": "Extraire ou lister une image disque de jeu.",
+      "devtool.tool.shaderBench": "Mesurer la compilation des shaders.",
+      "devtool.tool.drawBench": "Mesurer un flux de dessin synthétique.",
+      "devtool.tool.gpuReplay": "Rejouer une capture GPU.",
+      "devtool.tool.package": "Créer ou vérifier un paquet partageable.",
+      "devtool.tool.runtimeHost": "Démarrer l’hôte d’exécution avec une configuration.",
+      "devtool.tool.runCapture": "Lancer une session de jeu minutée et diagnostiquée.",
+      "devtool.tool.runSummary": "Résumer les mesures d’une exécution.",
+      "repo.title": "Dépôts de modules ({count})",
+      "repo.description": "Le catalogue est lu depuis ces dépôts GitHub. Le dépôt officiel Xenon Modules peut être désactivé mais pas supprimé. Si deux dépôts proposent le même module, le dépôt officiel est prioritaire.",
+      "repo.warning": "Les modules sont du code natif exécuté avec vos autorisations. N’ajoutez que des dépôts de confiance.",
+      "repo.desktopOnly": "Les dépôts ne peuvent être modifiés que dans le lanceur de bureau.",
+      "repo.enabledFor": "Utiliser {name}",
+      "repo.official": "Officiel",
+      "repo.thirdParty": "Tiers",
+      "repo.state.idle": "Pas encore vérifié",
+      "repo.state.ready": "À jour",
+      "repo.state.error": "Lecture impossible",
+      "repo.state.disabled": "Désactivé",
+      "repo.entries": "{count} modules",
+      "repo.remove": "Supprimer",
+      "repo.removeFor": "Supprimer {name}",
+      "repo.removeConfirm": "Supprimer {name} ? Les modules installés le restent mais ne recevront plus de mises à jour depuis ce dépôt.",
+      "repo.addConfirm": "Ajouter {name} ? Ses modules sont du code natif exécuté avec vos autorisations et non vérifié par Project Xenon.",
+      "repo.address": "Dépôt GitHub (propriétaire/nom ou URL, @branche facultative)",
+      "repo.add": "Ajouter le dépôt",
+      "repo.installWarning": "Ce module provient de {name}, pas de Project Xenon. C’est du code natif exécuté avec vos autorisations.",
+      "repo.several": "vos dépôts de modules",
+      "repo.from": "Depuis {name}",
+      "repo.conflict": "Également proposé par {names}. Cette entrée est celle utilisée.",
+      "repo.blocked": "Les mises à jour sont bloquées car le dépôt d’origine de ce module n’est pas disponible.",
+      "coop.title": "Multijoueur et coopération",
+      "coop.runtimeNote": "Ces paramètres sont transmis à l’hôte d’exécution au démarrage d’un jeu. Le multijoueur dépend de la prise en charge par le runtime et le module du jeu.",
+      "coop.mode": "Mode",
+      "coop.offline": "Hors ligne",
+      "coop.systemLink": "System Link (réseau local)",
+      "coop.xenonNetwork": "Xenon Network",
+      "coop.xenonUnavailable": "Xenon Network (indisponible)",
+      "coop.firewall": "System Link peut amener Windows à demander d’autoriser le jeu dans le pare-feu.",
+      "coop.needsService": "Xenon Network est indisponible tant qu’aucune adresse de service n’est définie.",
+      "coop.peers": "Pairs directs (adresses IPv4 ou noms d’hôte, un par ligne, 16 au maximum)",
+      "coop.adapter": "Adresse de la carte réseau",
+      "coop.automatic": "Automatique",
+      "coop.displayName": "Nom affiché",
+      "coop.serviceUrl": "Adresse du service",
+      "coop.environment": "Environnement du service",
+      "coop.environment.offline": "Hors ligne",
+      "coop.environment.development": "Développement",
+      "coop.environment.production": "Production",
+      "coop.save": "Enregistrer les paramètres multijoueur",
+      "prepare.title": "Préparation du jeu",
+      "prepare.progress": "Progression de {name}",
+      "prepare.cancel": "Annuler la préparation",
+      "prepare.retry": "Réessayer",
+      "prepare.details": "Détails",
+      "prepare.help": "Compile le module natif d’un jeu sur cet ordinateur. Nécessite une chaîne de compilation C++ et peut prendre plusieurs minutes.",
+      "prepare.game": "Jeu",
+      "prepare.start": "Préparer",
+      "dev.required": "obligatoire",
+      "dev.notSet": "Non défini",
+      "dev.onePerLine": "Une valeur par ligne",
+      "dev.browseFile": "Choisir un fichier",
+      "dev.browseFileFor": "Choisir un fichier pour {name}",
+      "dev.browseFolder": "Choisir un dossier",
+      "dev.browseFolderFor": "Choisir un dossier pour {name}",
+      "dev.locations": "Emplacements des outils",
+      "dev.locationsHelp": "Laissez un emplacement vide pour chercher près de l’hôte d’exécution et du lanceur. Les outils Python nécessitent un dossier source Xenon.",
+      "dev.toolsDirectory": "Dossier des outils Xenon",
+      "dev.sourceCheckout": "Dossier source Xenon",
+      "dev.pythonPath": "Interpréteur Python",
+      "dev.prepareToolPath": "Programme xenon-prepare",
+      "dev.automatic": "Automatique",
+      "dev.choose": "Choisir",
+      "dev.chooseFor": "Choisir {name}",
+      "dev.clear": "Effacer",
+      "dev.clearFor": "Effacer {name}",
+      "dev.prepareFound": "xenon-prepare : {path}",
+      "dev.tools": "Outils en ligne de commande",
+      "dev.tool": "Outil",
+      "dev.available": "Programme : {path}",
+      "dev.unavailable": "Outil introuvable. Indiquez son emplacement ci-dessus.",
+      "dev.writes": "Cette exécution peut créer ou écraser des fichiers. Une confirmation sera demandée.",
+      "dev.confirm": "Exécuter {name} ? Des fichiers peuvent être créés ou écrasés.",
+      "dev.run": "Exécuter",
+      "dev.resetForm": "Vider le formulaire",
+      "dev.history": "Historique des exécutions",
+      "dev.noHistory": "Aucun outil n’a encore été exécuté.",
+      "dev.exitCode": "code de sortie {code}",
+      "dev.truncated": "Seule la fin de la sortie est affichée. Le journal complet se trouve dans le dossier de l’opération.",
+      "dev.output": "Sortie",
+      "dev.cancel": "Annuler",
+      "dev.copy": "Copier la ligne de commande",
+      "dev.copied": "Ligne de commande copiée.",
+      "dev.copyFailed": "La copie a échoué. Sélectionnez la ligne de commande ci-dessus.",
+      "dev.openFolder": "Ouvrir le dossier de sortie",
+      "package.title": "Créer un paquet à partager",
+      "package.noGameFiles": "Le paquet contient le module et son code natif préparé. Aucun fichier du jeu n’est inclus.",
+      "package.rights": "Le code compilé du module est généré à partir du jeu : vérifiez que vous avez le droit de le partager.",
+      "package.module": "Module installé",
+      "package.fill": "Remplir le formulaire du paquet",
+      "package.noPrepared": "Aucun code natif préparé n’est enregistré pour ce module. Préparez d’abord son jeu ou choisissez la DLL vous-même.",
+      "update.titleUpdate": "Fichier de mise à jour du titre",
+      "update.chooseTitleUpdate": "Choisir la mise à jour du titre",
+      "devtool.gameName": "Nom du jeu affiché aux joueurs. Vide, l’entrée de registre du module est utilisée, puis le nom du module.",
+      "devtool.licenses": "Dossier des textes de licence à inclure. Vide, ceux situés à côté de la compilation sont utilisés."
     },
     "de": {
       "ui.e1e2d099ffa0": "Xenon",
@@ -3475,7 +3971,255 @@
       "modules.source.current": "Die installierten Moduldateien sind aktuell.",
       "modules.source.version": "Modulversion: ",
       "modules.source.open": "Moduldateien ansehen",
-      "modules.source.download": "Moduldateien herunterladen"
+      "modules.source.download": "Moduldateien herunterladen",
+      "home.greeting.night": "Gute Nacht",
+      "home.greeting.morning": "Guten Morgen",
+      "home.greeting.afternoon": "Guten Tag",
+      "home.greeting.evening": "Guten Abend",
+      "home.continue": "Weiterspielen",
+      "home.continue.lastPlayed": "Zuletzt gespielt: {time}",
+      "home.continue.playtime": "Erfasste Spielzeit: {playtime}",
+      "home.continue.unavailable": "Spielen ist derzeit nicht möglich. Öffnen Sie das Spiel für Details.",
+      "home.status": "Launcher-Status",
+      "home.status.services": "Dienste",
+      "home.status.operations": "Vorgänge",
+      "home.status.running": "Aktiv: {count}",
+      "home.status.idle": "Keine aktiv",
+      "home.status.notifications": "Posteingang",
+      "home.status.unread": "Ungelesen: {count}",
+      "home.status.read": "Nichts Ungelesenes",
+      "home.status.safeMode": "Abgesicherter Modus",
+      "home.status.on": "Eingeschaltet",
+      "home.status.runtimeSettings": "Laufzeiteinstellungen",
+      "appearance.system": "„System“ folgt Ihrem Gerät: Horizon Mitternacht im dunklen Modus, Horizon Perle im hellen Modus.",
+      "theme.horizon": "Horizon Mitternacht",
+      "theme.pearl": "Horizon Perle",
+      "appearance.variant.filigree": "Filigran",
+      "appearance.variant.constellation": "Sternbild",
+      "appearance.variant.aurora": "Polarlicht",
+      "support.sections": "Support-Bereiche",
+      "support.help": "Hilfe und Diagnose",
+      "donate.tab": "Unterstützt mich auf Ko-fi",
+      "donate.command": "Mehr über freiwillige Spenden erfahren",
+      "donate.eyebrow": "Freiwillige Unterstützung",
+      "donate.title": "Magst du mich unterstützen?",
+      "donate.ask": "Jede Unterstützung hilft mir, Xenon weiter zu unterstützen und weiter das zu tun, was ich tue, ob Programmieren, Zeichnen, Musik machen oder Livestreamen.",
+      "donate.open": "Ko-fi im Browser öffnen",
+      "donate.copy": "Ko-fi-Adresse kopieren",
+      "donate.copied": "Adresse kopiert.",
+      "donate.copyFailed": "Die Adresse konnte nicht kopiert werden. Sie steht oben.",
+      "donate.browser": "Ko-fi öffnet sich in deinem Standardbrowser. Im Launcher wird nichts davon geladen.",
+      "donate.preview": "Zum Öffnen von Links wird der Desktop-Launcher benötigt. Kopiere in dieser Vorschau stattdessen die Adresse.",
+      "donate.thanks": "Danke, dass du Xenon nutzt.",
+      "donate.free": "Xenon ist für alle kostenlos.",
+      "devtool.content": "Spiel-Disc-Image, Ordner oder XEX.",
+      "devtool.cacheRoot": "Ordner für den Vorbereitungscache.",
+      "devtool.hintPackage": "Hinweispaket des Moduls (Ordner mit manifest.json).",
+      "devtool.moduleDir": "Modulpaketordner.",
+      "devtool.moduleId": "Modulkennung.",
+      "devtool.titleUpdate": "Titelupdate-Paket oder Patchdatei.",
+      "devtool.config": "Build-Konfiguration des nativen Moduls.",
+      "devtool.statusFile": "Datei für den Fortschritt als JSON.",
+      "devtool.stopSignal": "Das Anlegen dieser Datei bricht den Lauf ab.",
+      "devtool.observations": "Datei mit Beobachtungen früherer Läufe.",
+      "devtool.knowledge": "Zu lesende Wissensdatei.",
+      "devtool.recompRoot": "Xenon-Recomp-Quellordner für den nativen Build.",
+      "devtool.jobs": "Parallele Aufgaben: auto oder eine positive Zahl.",
+      "devtool.compiler": "Compiler: auto, clang, msvc oder ein Pfad. Leer zur automatischen Erkennung.",
+      "devtool.cmake": "CMake-Programm. Leer zur automatischen Erkennung.",
+      "devtool.force": "Auch bei aktuellem Cache neu bauen.",
+      "devtool.query": "Nur melden, ob eine Vorbereitung nötig ist.",
+      "devtool.executableInput": "Zu analysierende Programmdatei, Disc-Image oder Ordner.",
+      "devtool.outputFolder": "Ordner für das erzeugte Projekt.",
+      "devtool.json": "Ergebnis als JSON ausgeben.",
+      "devtool.quiet": "Fortschrittsmeldungen ausblenden.",
+      "devtool.hints": "Analyse-Hinweisdatei.",
+      "devtool.graphCache": "Ordner für den Kompilierungsgraph-Cache.",
+      "devtool.knowledgeExport": "Zu schreibende Wissensdatei.",
+      "devtool.knowledgeMinScore": "Niedrigste akzeptierte Übereinstimmungsbewertung.",
+      "devtool.noKnowledgeSeed": "Analyse nicht aus der Wissensbasis vorbelegen.",
+      "devtool.identity": "Nur die Revisionskennung ausgeben, ohne Analyse.",
+      "devtool.registry": "Alle Runtime-Exporte auflisten (ohne Spiel).",
+      "devtool.sourceContent": "Inhalt, für den die Hinweise geschrieben wurden.",
+      "devtool.targetContent": "Inhalt, auf den die Hinweise übertragen werden.",
+      "devtool.sourceHints": "Zu übertragende Hinweisdatei.",
+      "devtool.outHints": "Zu schreibende übertragene Hinweisdatei.",
+      "devtool.executable": "Programmpfad innerhalb des Inhalts.",
+      "devtool.report": "Zu schreibende Berichtsdatei.",
+      "devtool.map": "Zu schreibende Adresstabelle.",
+      "devtool.sourceTitleUpdate": "Titelupdate des Quellinhalts.",
+      "devtool.targetTitleUpdate": "Titelupdate des Zielinhalts.",
+      "devtool.image": "Xbox-360-Disc-Image (.iso oder .dvd).",
+      "devtool.destination": "Zielordner zum Entpacken.",
+      "devtool.overwrite": "Vorhandene Dateien ersetzen.",
+      "devtool.list": "Nur die Dateien im Image auflisten.",
+      "devtool.shaderDirectory": "Shader-Cache-Ordner.",
+      "devtool.limit": "Höchstzahl zu messender Shader.",
+      "devtool.format": "Zu messendes Shaderformat.",
+      "devtool.bothFormats": "Jeden Shader für beide Formate kompilieren.",
+      "devtool.frames": "Gemessene Bilder.",
+      "devtool.warmup": "Nicht gemessene Aufwärmbilder oder -durchläufe.",
+      "devtool.draws": "Zeichenaufrufe pro Bild.",
+      "devtool.indices": "Indizes pro Zeichenaufruf.",
+      "devtool.meshes": "Verschiedene Netze.",
+      "devtool.dynamic": "Pro Bild aktualisierte Netze.",
+      "devtool.msaa": "MSAA-Stichprobenzahl.",
+      "devtool.vulkan": "Vulkan-Backend verwenden.",
+      "devtool.profile": "Ein Host-Profil erfassen.",
+      "devtool.capture": "GPU-Aufzeichnung (.xgc).",
+      "devtool.iterations": "Wiedergabedurchläufe.",
+      "devtool.coldEdram": "Jeden Durchlauf mit leerem EDRAM beginnen.",
+      "devtool.verify": "Prüfen, ob Wiedergaben identische Bytes liefern.",
+      "devtool.shaderCache": "Zu verwendender Shader-Cache-Ordner.",
+      "devtool.dump": "Ordner für ausgegebene Bilder.",
+      "devtool.nativeExtension": "Vorbereitete Modulbibliothek (xenon_game_module).",
+      "devtool.packageName": "Anzeigename des Pakets.",
+      "devtool.packageVersion": "Paketversion im Format x.y.z.",
+      "devtool.packageOutput": "Zu schreibende Paketdatei (.zip oder .exe).",
+      "devtool.packageFormat": "Paketformat.",
+      "devtool.runtimeDir": "Mitzuliefernder Runtime-Ordner.",
+      "devtool.player": "Mitzulieferndes Player-Programm.",
+      "devtool.repo": "Quell-Repository als Besitzer/Name.",
+      "devtool.settings": "JSON-Datei der Form {\"launch\": {...}, \"env\": {\"NAME\": \"Text\"}}. Umgebungswerte müssen Text sein; vom Spieler festgelegte Felder und Systemvariablen wie PATH werden abgelehnt.",
+      "devtool.notes": "Datei mit Versionshinweisen.",
+      "devtool.verifyPackage": "Ein vorhandenes Paket prüfen statt eines zu bauen.",
+      "devtool.launchConfig": "JSON-Startkonfigurationsdatei.",
+      "devtool.runName": "Name im Laufordner.",
+      "devtool.runProfile": "Diagnoseprofil.",
+      "devtool.seconds": "Sekunden vom Start bis zum Schließen.",
+      "devtool.renderer": "Grafik-Backend.",
+      "devtool.inputScript": "Zeitgesteuertes Controller-Skript.",
+      "devtool.framesEvery": "Alle N Bilder einen Screenshot aufnehmen.",
+      "devtool.skipSeconds": "Nicht ausgewertete Aufwärmsekunden.",
+      "devtool.mute": "Mit Lautstärke null ausführen.",
+      "devtool.env": "Zusätzliche Umgebungsvariablen SCHLÜSSEL=WERT, eine pro Zeile.",
+      "devtool.closeGrace": "Sekunden, die das Spiel zum Beenden hat.",
+      "devtool.dryRun": "Konfiguration schreiben, ohne das Spiel zu starten.",
+      "devtool.compare": "Zwei Laufordner zum Vergleich, einer pro Zeile.",
+      "devtool.template": "Ausgangs-Startkonfiguration.",
+      "devtool.runRoot": "Ordner mit einem Unterordner je Lauf.",
+      "devtool.xenon": "Xenon-Quellordner.",
+      "devtool.vcvars": "Visual-C++-Umgebungsskript (vcvars64.bat).",
+      "devtool.cmakeBin": "Ordner mit cmake und ctest.",
+      "devtool.prepareCache": "Vorbereitungscache-Ordner.",
+      "devtool.runFolder": "Auszuwertender Laufordner.",
+      "devtool.baseline": "Vergleichs-Basiswerte als JSON.",
+      "devtool.saveBaseline": "Messwerte dieses Laufs als JSON speichern.",
+      "devtool.budget": "Regressionsgrenzen NAME=PROZENT, eine pro Zeile.",
+      "devtool.skipFrames": "Zu ignorierende Anfangsbilder.",
+      "devtool.mixerThread": "Muster für den Namen des Gast-Mixer-Threads.",
+      "devtool.tool.prepare": "Das native Modul eines Spiels vorbereiten.",
+      "devtool.tool.recompDriver": "Programmdatei analysieren und nativen Code erzeugen.",
+      "devtool.tool.ppcDisasm": "PowerPC-Code disassemblieren.",
+      "devtool.tool.irDump": "Die Zwischendarstellung ausgeben.",
+      "devtool.tool.moduleInspector": "Kennung und Analyse einer Programmdatei prüfen.",
+      "devtool.tool.importScanner": "Prüfen, welche Importe Xenon implementiert.",
+      "devtool.tool.hintPort": "Hinweise auf eine andere Revision übertragen.",
+      "devtool.tool.extract": "Ein Spiel-Disc-Image entpacken oder auflisten.",
+      "devtool.tool.shaderBench": "Shader-Kompilierung messen.",
+      "devtool.tool.drawBench": "Einen synthetischen Zeichenstrom messen.",
+      "devtool.tool.gpuReplay": "Eine GPU-Aufzeichnung wiedergeben.",
+      "devtool.tool.package": "Ein weitergebbares Paket bauen oder prüfen.",
+      "devtool.tool.runtimeHost": "Den Runtime-Host mit einer Konfiguration starten.",
+      "devtool.tool.runCapture": "Eine zeitlich begrenzte Diagnosesitzung ausführen.",
+      "devtool.tool.runSummary": "Die Messwerte eines Laufs zusammenfassen.",
+      "repo.title": "Modul-Repositorys ({count})",
+      "repo.description": "Der Katalog wird aus diesen GitHub-Repositorys gelesen. Das offizielle Xenon-Modules-Repository kann deaktiviert, aber nicht entfernt werden. Bieten zwei Repositorys dasselbe Modul an, hat das offizielle Vorrang.",
+      "repo.warning": "Module sind nativer Code, der mit Ihren Berechtigungen ausgeführt wird. Fügen Sie nur vertrauenswürdige Repositorys hinzu.",
+      "repo.desktopOnly": "Repositorys können nur im Desktop-Launcher geändert werden.",
+      "repo.enabledFor": "{name} verwenden",
+      "repo.official": "Offiziell",
+      "repo.thirdParty": "Drittanbieter",
+      "repo.state.idle": "Noch nicht geprüft",
+      "repo.state.ready": "Aktuell",
+      "repo.state.error": "Konnte nicht gelesen werden",
+      "repo.state.disabled": "Deaktiviert",
+      "repo.entries": "{count} Module",
+      "repo.remove": "Entfernen",
+      "repo.removeFor": "{name} entfernen",
+      "repo.removeConfirm": "{name} entfernen? Installierte Module bleiben erhalten, bekommen daraus aber keine Updates mehr.",
+      "repo.addConfirm": "{name} hinzufügen? Seine Module sind nativer Code, der mit Ihren Berechtigungen läuft und nicht von Project Xenon geprüft wird.",
+      "repo.address": "GitHub-Repository (Besitzer/Name oder URL, optional @Branch)",
+      "repo.add": "Repository hinzufügen",
+      "repo.installWarning": "Dieses Modul stammt von {name}, nicht von Project Xenon. Es ist nativer Code, der mit Ihren Berechtigungen ausgeführt wird.",
+      "repo.several": "Ihre Modul-Repositorys",
+      "repo.from": "Aus {name}",
+      "repo.conflict": "Wird auch von {names} angeboten. Dieser Eintrag wird verwendet.",
+      "repo.blocked": "Updates sind blockiert, weil das Repository, aus dem dieses Modul installiert wurde, nicht verfügbar ist.",
+      "coop.title": "Mehrspieler und Koop",
+      "coop.runtimeNote": "Diese Einstellungen werden beim Spielstart an den Laufzeit-Host übergeben. Ob Mehrspieler funktioniert, hängt von der Unterstützung in Laufzeit und Spielmodul ab.",
+      "coop.mode": "Modus",
+      "coop.offline": "Offline",
+      "coop.systemLink": "System Link (lokales Netzwerk)",
+      "coop.xenonNetwork": "Xenon Network",
+      "coop.xenonUnavailable": "Xenon Network (nicht verfügbar)",
+      "coop.firewall": "Bei System Link fragt Windows eventuell, ob das Spiel durch die Firewall darf.",
+      "coop.needsService": "Xenon Network ist erst verfügbar, wenn eine Dienstadresse festgelegt ist.",
+      "coop.peers": "Direkte Gegenstellen (IPv4-Adressen oder Hostnamen, eine pro Zeile, höchstens 16)",
+      "coop.adapter": "Adresse des Netzwerkadapters",
+      "coop.automatic": "Automatisch",
+      "coop.displayName": "Anzeigename",
+      "coop.serviceUrl": "Dienstadresse",
+      "coop.environment": "Dienstumgebung",
+      "coop.environment.offline": "Offline",
+      "coop.environment.development": "Entwicklung",
+      "coop.environment.production": "Produktion",
+      "coop.save": "Mehrspielereinstellungen speichern",
+      "prepare.title": "Spielvorbereitung",
+      "prepare.progress": "Fortschritt von {name}",
+      "prepare.cancel": "Vorbereitung abbrechen",
+      "prepare.retry": "Erneut versuchen",
+      "prepare.details": "Details",
+      "prepare.help": "Baut das native Modul eines Spiels auf diesem Computer. Dafür ist eine C++-Toolchain nötig; es kann mehrere Minuten dauern.",
+      "prepare.game": "Spiel",
+      "prepare.start": "Vorbereiten",
+      "dev.required": "erforderlich",
+      "dev.notSet": "Nicht festgelegt",
+      "dev.onePerLine": "Ein Wert pro Zeile",
+      "dev.browseFile": "Datei wählen",
+      "dev.browseFileFor": "Datei für {name} wählen",
+      "dev.browseFolder": "Ordner wählen",
+      "dev.browseFolderFor": "Ordner für {name} wählen",
+      "dev.locations": "Werkzeugpfade",
+      "dev.locationsHelp": "Leer lassen, um neben Laufzeit-Host und Launcher zu suchen. Python-Werkzeuge benötigen einen Xenon-Quellordner.",
+      "dev.toolsDirectory": "Ordner der Xenon-Werkzeuge",
+      "dev.sourceCheckout": "Xenon-Quellordner",
+      "dev.pythonPath": "Python-Interpreter",
+      "dev.prepareToolPath": "Programm xenon-prepare",
+      "dev.automatic": "Automatisch",
+      "dev.choose": "Wählen",
+      "dev.chooseFor": "{name} wählen",
+      "dev.clear": "Löschen",
+      "dev.clearFor": "{name} löschen",
+      "dev.prepareFound": "xenon-prepare: {path}",
+      "dev.tools": "Befehlszeilenwerkzeuge",
+      "dev.tool": "Werkzeug",
+      "dev.available": "Programm: {path}",
+      "dev.unavailable": "Werkzeug nicht gefunden. Legen Sie oben den Pfad fest.",
+      "dev.writes": "Dieser Lauf kann Dateien anlegen oder überschreiben. Sie werden um Bestätigung gebeten.",
+      "dev.confirm": "{name} ausführen? Dabei können Dateien angelegt oder überschrieben werden.",
+      "dev.run": "Ausführen",
+      "dev.resetForm": "Formular leeren",
+      "dev.history": "Ausführungsverlauf",
+      "dev.noHistory": "Noch kein Werkzeug ausgeführt.",
+      "dev.exitCode": "Exit-Code {code}",
+      "dev.truncated": "Nur das Ende der Ausgabe wird angezeigt. Das vollständige Protokoll liegt im Vorgangsordner.",
+      "dev.output": "Ausgabe",
+      "dev.cancel": "Abbrechen",
+      "dev.copy": "Befehlszeile kopieren",
+      "dev.copied": "Befehlszeile kopiert.",
+      "dev.copyFailed": "Kopieren fehlgeschlagen. Markieren Sie die Befehlszeile oben.",
+      "dev.openFolder": "Ausgabeordner öffnen",
+      "package.title": "Weitergebbares Paket erstellen",
+      "package.noGameFiles": "Das Paket enthält das Modul und seinen vorbereiteten nativen Code. Es sind keine Spieldateien enthalten.",
+      "package.rights": "Der kompilierte Code des Moduls wird aus dem Spiel erzeugt. Prüfen Sie, ob Sie ihn weitergeben dürfen.",
+      "package.module": "Installiertes Modul",
+      "package.fill": "Paketformular ausfüllen",
+      "package.noPrepared": "Für dieses Modul ist kein vorbereiteter nativer Code erfasst. Bereiten Sie zuerst das Spiel vor oder wählen Sie die DLL selbst.",
+      "update.titleUpdate": "Titelupdate-Datei",
+      "update.chooseTitleUpdate": "Titelupdate wählen",
+      "devtool.gameName": "Name des Spiels, den Spieler sehen. Leer gelassen wird der Registry-Eintrag des Moduls verwendet, sonst der Modulname.",
+      "devtool.licenses": "Ordner mit beizulegenden Lizenztexten. Leer gelassen werden die neben dem Build liegenden verwendet."
     },
     "es": {
       "ui.e1e2d099ffa0": "Xenon",
@@ -4425,7 +5169,255 @@
       "modules.source.current": "Los archivos instalados del módulo están actualizados.",
       "modules.source.version": "Versión del módulo: ",
       "modules.source.open": "Ver archivos del módulo",
-      "modules.source.download": "Descargar archivos del módulo"
+      "modules.source.download": "Descargar archivos del módulo",
+      "home.greeting.night": "Buenas noches",
+      "home.greeting.morning": "Buenos días",
+      "home.greeting.afternoon": "Buenas tardes",
+      "home.greeting.evening": "Buenas tardes",
+      "home.continue": "Seguir jugando",
+      "home.continue.lastPlayed": "Última partida: {time}",
+      "home.continue.playtime": "Tiempo registrado: {playtime}",
+      "home.continue.unavailable": "No se puede jugar en este momento. Abra el juego para ver los detalles.",
+      "home.status": "Estado del lanzador",
+      "home.status.services": "Servicios",
+      "home.status.operations": "Operaciones",
+      "home.status.running": "En curso: {count}",
+      "home.status.idle": "Ninguna en curso",
+      "home.status.notifications": "Bandeja de entrada",
+      "home.status.unread": "Sin leer: {count}",
+      "home.status.read": "Nada sin leer",
+      "home.status.safeMode": "Modo seguro",
+      "home.status.on": "Activado",
+      "home.status.runtimeSettings": "Ajustes de ejecución",
+      "appearance.system": "El tema Sistema sigue a su dispositivo: Horizon Medianoche en modo oscuro y Horizon Perla en modo claro.",
+      "theme.horizon": "Horizon Medianoche",
+      "theme.pearl": "Horizon Perla",
+      "appearance.variant.filigree": "Filigrana",
+      "appearance.variant.constellation": "Constelación",
+      "appearance.variant.aurora": "Aurora boreal",
+      "support.sections": "Secciones de soporte",
+      "support.help": "Ayuda y diagnóstico",
+      "donate.tab": "Apóyame en Ko-fi",
+      "donate.command": "Información sobre las donaciones opcionales",
+      "donate.eyebrow": "Apoyo opcional",
+      "donate.title": "¿Te animas a apoyarme?",
+      "donate.ask": "Todo apoyo me ayuda a seguir apoyando Xenon y a continuar con lo que hago, ya sea programar, dibujar, hacer música o emitir en directo.",
+      "donate.open": "Abrir Ko-fi en el navegador",
+      "donate.copy": "Copiar la dirección de Ko-fi",
+      "donate.copied": "Dirección copiada.",
+      "donate.copyFailed": "No se pudo copiar la dirección. Aparece arriba.",
+      "donate.browser": "Ko-fi se abre en tu navegador predeterminado. No se carga nada suyo dentro del lanzador.",
+      "donate.preview": "Para abrir enlaces se necesita el lanzador de escritorio. En esta vista previa, copia la dirección.",
+      "donate.thanks": "Gracias por usar Xenon.",
+      "donate.free": "Xenon es gratis para todo el mundo.",
+      "devtool.content": "Imagen de disco, carpeta o XEX del juego.",
+      "devtool.cacheRoot": "Carpeta de la caché de preparación.",
+      "devtool.hintPackage": "Carpeta de indicaciones del módulo (con manifest.json).",
+      "devtool.moduleDir": "Carpeta del paquete del módulo.",
+      "devtool.moduleId": "Identificador del módulo.",
+      "devtool.titleUpdate": "Paquete o parche de la actualización del título.",
+      "devtool.config": "Configuración de compilación del módulo nativo.",
+      "devtool.statusFile": "Archivo que recibe el progreso en JSON.",
+      "devtool.stopSignal": "Crear este archivo cancela la ejecución.",
+      "devtool.observations": "Archivo de observaciones de ejecuciones anteriores.",
+      "devtool.knowledge": "Base de conocimiento que se lee.",
+      "devtool.recompRoot": "Carpeta de código de Xenon-Recomp para compilar.",
+      "devtool.jobs": "Tareas paralelas: auto o un número positivo.",
+      "devtool.compiler": "Compilador: auto, clang, msvc o una ruta. Vacío para detectarlo.",
+      "devtool.cmake": "Ejecutable de CMake. Vacío para detectarlo.",
+      "devtool.force": "Recompilar aunque la caché esté al día.",
+      "devtool.query": "Solo informar si hace falta preparar.",
+      "devtool.executableInput": "Ejecutable, imagen de disco o carpeta que analizar.",
+      "devtool.outputFolder": "Carpeta que recibe el proyecto generado.",
+      "devtool.json": "Mostrar el resultado en JSON.",
+      "devtool.quiet": "Ocultar los mensajes de progreso.",
+      "devtool.hints": "Archivo de indicaciones de análisis.",
+      "devtool.graphCache": "Carpeta de caché del grafo de compilación.",
+      "devtool.knowledgeExport": "Base de conocimiento que se escribe.",
+      "devtool.knowledgeMinScore": "Puntuación mínima de coincidencia aceptada.",
+      "devtool.noKnowledgeSeed": "No iniciar el análisis con la base de conocimiento.",
+      "devtool.identity": "Mostrar solo la identidad de la revisión, sin analizar.",
+      "devtool.registry": "Listar todas las exportaciones del runtime (sin juego).",
+      "devtool.sourceContent": "Contenido para el que se escribieron las indicaciones.",
+      "devtool.targetContent": "Contenido al que se traducen las indicaciones.",
+      "devtool.sourceHints": "Archivo de indicaciones que se traduce.",
+      "devtool.outHints": "Archivo traducido que se escribe.",
+      "devtool.executable": "Ruta del ejecutable dentro del contenido.",
+      "devtool.report": "Archivo de informe que se escribe.",
+      "devtool.map": "Archivo de mapa de direcciones que se escribe.",
+      "devtool.sourceTitleUpdate": "Actualización del contenido de origen.",
+      "devtool.targetTitleUpdate": "Actualización del contenido de destino.",
+      "devtool.image": "Imagen de disco de Xbox 360 (.iso o .dvd).",
+      "devtool.destination": "Carpeta donde extraer.",
+      "devtool.overwrite": "Reemplazar los archivos existentes.",
+      "devtool.list": "Solo listar los archivos de la imagen.",
+      "devtool.shaderDirectory": "Carpeta de caché de sombreadores.",
+      "devtool.limit": "Número máximo de sombreadores que medir.",
+      "devtool.format": "Formato de sombreador que medir.",
+      "devtool.bothFormats": "Compilar cada sombreador en ambos formatos.",
+      "devtool.frames": "Fotogramas medidos.",
+      "devtool.warmup": "Fotogramas o iteraciones de calentamiento sin medir.",
+      "devtool.draws": "Llamadas de dibujo por fotograma.",
+      "devtool.indices": "Índices por dibujo.",
+      "devtool.meshes": "Mallas distintas.",
+      "devtool.dynamic": "Mallas actualizadas en cada fotograma.",
+      "devtool.msaa": "Número de muestras MSAA.",
+      "devtool.vulkan": "Usar el backend Vulkan.",
+      "devtool.profile": "Recoger un perfil del host.",
+      "devtool.capture": "Archivo de captura de GPU (.xgc).",
+      "devtool.iterations": "Iteraciones de reproducción.",
+      "devtool.coldEdram": "Empezar cada iteración con la EDRAM vacía.",
+      "devtool.verify": "Comprobar que las repeticiones den los mismos bytes.",
+      "devtool.shaderCache": "Carpeta de caché de sombreadores.",
+      "devtool.dump": "Carpeta que recibe las imágenes volcadas.",
+      "devtool.nativeExtension": "Biblioteca de módulo preparada (xenon_game_module).",
+      "devtool.packageName": "Nombre visible del paquete.",
+      "devtool.packageVersion": "Versión del paquete como x.y.z.",
+      "devtool.packageOutput": "Archivo de paquete que se escribe (.zip o .exe).",
+      "devtool.packageFormat": "Formato del paquete.",
+      "devtool.runtimeDir": "Carpeta del runtime que incluir.",
+      "devtool.player": "Programa reproductor que incluir.",
+      "devtool.repo": "Repositorio de origen como propietario/nombre.",
+      "devtool.settings": "Archivo JSON con la forma {\"launch\": {...}, \"env\": {\"NAME\": \"texto\"}}. Los valores de entorno deben ser texto; se rechazan los campos que decide el jugador y variables del sistema como PATH.",
+      "devtool.notes": "Archivo de notas de la versión.",
+      "devtool.verifyPackage": "Comprobar un paquete existente en lugar de crear uno.",
+      "devtool.launchConfig": "Archivo JSON de configuración de inicio.",
+      "devtool.runName": "Nombre añadido a la carpeta de la ejecución.",
+      "devtool.runProfile": "Perfil de diagnóstico.",
+      "devtool.seconds": "Segundos desde el inicio hasta el cierre.",
+      "devtool.renderer": "Backend gráfico.",
+      "devtool.inputScript": "Guion de mando temporizado.",
+      "devtool.framesEvery": "Capturar cada N fotogramas presentados.",
+      "devtool.skipSeconds": "Segundos de calentamiento excluidos.",
+      "devtool.mute": "Ejecutar con el volumen a cero.",
+      "devtool.env": "Variables de entorno CLAVE=VALOR, una por línea.",
+      "devtool.closeGrace": "Segundos para que el juego se cierre.",
+      "devtool.dryRun": "Escribir la configuración sin iniciar el juego.",
+      "devtool.compare": "Dos carpetas de ejecución que comparar, una por línea.",
+      "devtool.template": "Configuración de inicio de partida.",
+      "devtool.runRoot": "Carpeta con una subcarpeta por ejecución.",
+      "devtool.xenon": "Carpeta de código de Xenon.",
+      "devtool.vcvars": "Script de entorno de Visual C++ (vcvars64.bat).",
+      "devtool.cmakeBin": "Carpeta con cmake y ctest.",
+      "devtool.prepareCache": "Carpeta de caché de preparación.",
+      "devtool.runFolder": "Carpeta de ejecución que resumir.",
+      "devtool.baseline": "JSON de referencia para comparar.",
+      "devtool.saveBaseline": "Guardar las métricas en JSON.",
+      "devtool.budget": "Límites de regresión NOMBRE=PORCENTAJE, uno por línea.",
+      "devtool.skipFrames": "Fotogramas iniciales que ignorar.",
+      "devtool.mixerThread": "Patrón del nombre del hilo mezclador.",
+      "devtool.tool.prepare": "Preparar el módulo nativo de un juego.",
+      "devtool.tool.recompDriver": "Analizar un ejecutable y generar código nativo.",
+      "devtool.tool.ppcDisasm": "Desensamblar código PowerPC.",
+      "devtool.tool.irDump": "Mostrar la representación intermedia.",
+      "devtool.tool.moduleInspector": "Examinar la identidad y el análisis de un ejecutable.",
+      "devtool.tool.importScanner": "Auditar las importaciones que Xenon implementa.",
+      "devtool.tool.hintPort": "Traducir indicaciones a otra revisión.",
+      "devtool.tool.extract": "Extraer o listar una imagen de disco.",
+      "devtool.tool.shaderBench": "Medir la compilación de sombreadores.",
+      "devtool.tool.drawBench": "Medir un flujo de dibujo sintético.",
+      "devtool.tool.gpuReplay": "Reproducir una captura de GPU.",
+      "devtool.tool.package": "Crear o comprobar un paquete para compartir.",
+      "devtool.tool.runtimeHost": "Iniciar el host de ejecución con una configuración.",
+      "devtool.tool.runCapture": "Ejecutar una sesión de juego temporizada con diagnóstico.",
+      "devtool.tool.runSummary": "Resumir las métricas de una ejecución.",
+      "repo.title": "Repositorios de módulos ({count})",
+      "repo.description": "El catálogo se lee de estos repositorios de GitHub. El repositorio oficial Xenon Modules se puede desactivar, pero no quitar. Si dos repositorios ofrecen el mismo módulo, prevalece el oficial.",
+      "repo.warning": "Los módulos son código nativo que se ejecuta con sus permisos. Añada solo repositorios de confianza.",
+      "repo.desktopOnly": "Los repositorios solo se pueden cambiar en el lanzador de escritorio.",
+      "repo.enabledFor": "Usar {name}",
+      "repo.official": "Oficial",
+      "repo.thirdParty": "Terceros",
+      "repo.state.idle": "Aún sin comprobar",
+      "repo.state.ready": "Actualizado",
+      "repo.state.error": "No se pudo leer",
+      "repo.state.disabled": "Desactivado",
+      "repo.entries": "{count} módulos",
+      "repo.remove": "Quitar",
+      "repo.removeFor": "Quitar {name}",
+      "repo.removeConfirm": "¿Quitar {name}? Los módulos instalados se conservan, pero dejarán de recibir actualizaciones desde él.",
+      "repo.addConfirm": "¿Añadir {name}? Sus módulos son código nativo que se ejecuta con sus permisos y Project Xenon no los revisa.",
+      "repo.address": "Repositorio de GitHub (propietario/nombre o URL, @rama opcional)",
+      "repo.add": "Añadir repositorio",
+      "repo.installWarning": "Este módulo procede de {name}, no de Project Xenon. Es código nativo que se ejecuta con sus permisos.",
+      "repo.several": "sus repositorios de módulos",
+      "repo.from": "De {name}",
+      "repo.conflict": "También lo ofrecen {names}. Se usa esta entrada.",
+      "repo.blocked": "Las actualizaciones están bloqueadas porque el repositorio desde el que se instaló este módulo no está disponible.",
+      "coop.title": "Multijugador y cooperativo",
+      "coop.runtimeNote": "Estos ajustes se entregan al anfitrión de ejecución al iniciar un juego. Que el multijugador funcione depende del soporte del runtime y del módulo del juego.",
+      "coop.mode": "Modo",
+      "coop.offline": "Sin conexión",
+      "coop.systemLink": "System Link (red local)",
+      "coop.xenonNetwork": "Xenon Network",
+      "coop.xenonUnavailable": "Xenon Network (no disponible)",
+      "coop.firewall": "System Link puede hacer que Windows pregunte si permite el juego en el firewall.",
+      "coop.needsService": "Xenon Network no está disponible hasta que se configure una dirección de servicio.",
+      "coop.peers": "Pares directos (direcciones IPv4 o nombres de host, uno por línea, máximo 16)",
+      "coop.adapter": "Dirección del adaptador de red",
+      "coop.automatic": "Automático",
+      "coop.displayName": "Nombre visible",
+      "coop.serviceUrl": "Dirección del servicio",
+      "coop.environment": "Entorno del servicio",
+      "coop.environment.offline": "Sin conexión",
+      "coop.environment.development": "Desarrollo",
+      "coop.environment.production": "Producción",
+      "coop.save": "Guardar ajustes multijugador",
+      "prepare.title": "Preparación del juego",
+      "prepare.progress": "Progreso de {name}",
+      "prepare.cancel": "Cancelar preparación",
+      "prepare.retry": "Reintentar",
+      "prepare.details": "Detalles",
+      "prepare.help": "Compila el módulo nativo de un juego en este equipo. Necesita un compilador de C++ y puede tardar varios minutos.",
+      "prepare.game": "Juego",
+      "prepare.start": "Preparar",
+      "dev.required": "obligatorio",
+      "dev.notSet": "Sin definir",
+      "dev.onePerLine": "Un valor por línea",
+      "dev.browseFile": "Elegir archivo",
+      "dev.browseFileFor": "Elegir un archivo para {name}",
+      "dev.browseFolder": "Elegir carpeta",
+      "dev.browseFolderFor": "Elegir una carpeta para {name}",
+      "dev.locations": "Ubicaciones de las herramientas",
+      "dev.locationsHelp": "Deje una ubicación vacía para buscar junto al anfitrión de ejecución y el lanzador. Las herramientas de Python necesitan una carpeta de código fuente de Xenon.",
+      "dev.toolsDirectory": "Carpeta de herramientas de Xenon",
+      "dev.sourceCheckout": "Carpeta de código fuente de Xenon",
+      "dev.pythonPath": "Intérprete de Python",
+      "dev.prepareToolPath": "Programa xenon-prepare",
+      "dev.automatic": "Automático",
+      "dev.choose": "Elegir",
+      "dev.chooseFor": "Elegir {name}",
+      "dev.clear": "Borrar",
+      "dev.clearFor": "Borrar {name}",
+      "dev.prepareFound": "xenon-prepare: {path}",
+      "dev.tools": "Herramientas de línea de comandos",
+      "dev.tool": "Herramienta",
+      "dev.available": "Programa: {path}",
+      "dev.unavailable": "No se encontró la herramienta. Indique su ubicación arriba.",
+      "dev.writes": "Esta ejecución puede crear o sobrescribir archivos. Se pedirá confirmación.",
+      "dev.confirm": "¿Ejecutar {name}? Puede crear o sobrescribir archivos.",
+      "dev.run": "Ejecutar",
+      "dev.resetForm": "Vaciar formulario",
+      "dev.history": "Historial de ejecuciones",
+      "dev.noHistory": "Todavía no se ha ejecutado ninguna herramienta.",
+      "dev.exitCode": "código de salida {code}",
+      "dev.truncated": "Solo se muestra el final de la salida. El registro completo está en la carpeta de la operación.",
+      "dev.output": "Salida",
+      "dev.cancel": "Cancelar",
+      "dev.copy": "Copiar línea de comandos",
+      "dev.copied": "Línea de comandos copiada.",
+      "dev.copyFailed": "No se pudo copiar. Seleccione la línea de comandos de arriba.",
+      "dev.openFolder": "Abrir carpeta de salida",
+      "package.title": "Crear un paquete para compartir",
+      "package.noGameFiles": "El paquete contiene el módulo y su código nativo preparado. No incluye archivos del juego.",
+      "package.rights": "El código compilado del módulo se genera a partir del juego: compruebe que tiene derecho a compartirlo.",
+      "package.module": "Módulo instalado",
+      "package.fill": "Rellenar el formulario del paquete",
+      "package.noPrepared": "No hay código nativo preparado para este módulo. Prepare primero su juego o elija usted la DLL.",
+      "update.titleUpdate": "Archivo de actualización del título",
+      "update.chooseTitleUpdate": "Elegir actualización del título",
+      "devtool.gameName": "Nombre del juego que ven los jugadores. Si se deja vacío, se usa la entrada del registro del módulo y, si no, el nombre del módulo.",
+      "devtool.licenses": "Carpeta con los textos de licencia que se incluyen. Si se deja vacía, se usan los que están junto a la compilación."
     }
   },
   "sources": {
@@ -14639,6 +15631,1494 @@
       "original": "Download module files",
       "locations": [
         "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "home.greeting.night": {
+      "original": "Good night",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.greeting.morning": {
+      "original": "Good morning",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.greeting.afternoon": {
+      "original": "Good afternoon",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.greeting.evening": {
+      "original": "Good evening",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.continue": {
+      "original": "Continue playing",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "home.continue.lastPlayed": {
+      "original": "Last played {time}",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "home.continue.playtime": {
+      "original": "{playtime} recorded",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "home.continue.unavailable": {
+      "original": "Play is not available right now. Open the game for details.",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "home.status": {
+      "original": "Launcher status",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "home.status.services": {
+      "original": "Services",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.operations": {
+      "original": "Operations",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.running": {
+      "original": "Running: {count}",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.idle": {
+      "original": "None running",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.notifications": {
+      "original": "Inbox",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.unread": {
+      "original": "Unread: {count}",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.read": {
+      "original": "Nothing unread",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.safeMode": {
+      "original": "Safe mode",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.on": {
+      "original": "On",
+      "locations": [
+        "web/dashboard.ts"
+      ]
+    },
+    "home.status.runtimeSettings": {
+      "original": "Runtime settings",
+      "locations": [
+        "web/ui/Dashboard.tsx"
+      ]
+    },
+    "appearance.system": {
+      "original": "System follows your device: Horizon Midnight in dark mode, Horizon Pearl in light mode.",
+      "locations": [
+        "web/ui/AppearanceSettings.tsx"
+      ]
+    },
+    "theme.horizon": {
+      "original": "Horizon Midnight",
+      "locations": [
+        "contracts/horizon.json"
+      ]
+    },
+    "theme.pearl": {
+      "original": "Horizon Pearl",
+      "locations": [
+        "contracts/horizon.json"
+      ]
+    },
+    "appearance.variant.filigree": {
+      "original": "Filigree",
+      "locations": [
+        "web/ui/AppearanceSettings.tsx"
+      ]
+    },
+    "appearance.variant.constellation": {
+      "original": "Constellation",
+      "locations": [
+        "web/ui/AppearanceSettings.tsx"
+      ]
+    },
+    "appearance.variant.aurora": {
+      "original": "Aurora",
+      "locations": [
+        "web/ui/AppearanceSettings.tsx"
+      ]
+    },
+    "support.sections": {
+      "original": "Support sections",
+      "locations": [
+        "web/ui/pages.tsx"
+      ]
+    },
+    "support.help": {
+      "original": "Help and diagnostics",
+      "locations": [
+        "web/ui/pages.tsx"
+      ]
+    },
+    "donate.tab": {
+      "original": "Support me on Ko-fi",
+      "locations": [
+        "web/ui/pages.tsx"
+      ]
+    },
+    "donate.command": {
+      "original": "Read about optional donations",
+      "locations": [
+        "web/search.ts"
+      ]
+    },
+    "donate.eyebrow": {
+      "original": "Optional support",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.title": {
+      "original": "Please consider supporting me",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.ask": {
+      "original": "All support helps me keep supporting Xenon, and keep doing what I do, whether that’s coding, drawing, making music or livestreaming.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.open": {
+      "original": "Open Ko-fi in your browser",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.copy": {
+      "original": "Copy Ko-fi address",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.copied": {
+      "original": "Address copied.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.copyFailed": {
+      "original": "The address could not be copied. It is shown above.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.browser": {
+      "original": "Ko-fi opens in your default web browser. Nothing from it is loaded inside the launcher.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.preview": {
+      "original": "Opening links needs the desktop launcher. In this preview, copy the address instead.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.thanks": {
+      "original": "Thank you for using Xenon.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "donate.free": {
+      "original": "Xenon is free for everyone.",
+      "locations": [
+        "web/ui/SupportCreator.tsx"
+      ]
+    },
+    "devtool.content": {
+      "original": "Game disc image, folder or XEX.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.cacheRoot": {
+      "original": "Folder for the preparation cache.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.hintPackage": {
+      "original": "Module hint package folder (the one holding manifest.json).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.moduleDir": {
+      "original": "Module package folder.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.moduleId": {
+      "original": "Module identifier.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.titleUpdate": {
+      "original": "Title update package or patch file.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.config": {
+      "original": "Build configuration of the native module.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.statusFile": {
+      "original": "File that receives progress as JSON.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.stopSignal": {
+      "original": "Creating this file cancels the run.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.observations": {
+      "original": "Adaptive observations file from earlier runs.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.knowledge": {
+      "original": "Knowledge base file to read.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.recompRoot": {
+      "original": "Xenon-Recomp source folder used for the native build.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.jobs": {
+      "original": "Parallel jobs: auto or a positive number.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.compiler": {
+      "original": "Compiler: auto, clang, msvc or a path. Leave empty to detect it.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.cmake": {
+      "original": "CMake executable. Leave empty to detect it.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.force": {
+      "original": "Rebuild even when the cache is current.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.query": {
+      "original": "Only report whether preparation is needed.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.executableInput": {
+      "original": "Executable, disc image or extracted folder to analyse.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.outputFolder": {
+      "original": "Folder that receives the generated project.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.json": {
+      "original": "Print the result as JSON.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.quiet": {
+      "original": "Hide progress messages.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.hints": {
+      "original": "Analysis hint file.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.graphCache": {
+      "original": "Folder for the compilation graph cache.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.knowledgeExport": {
+      "original": "Knowledge base file to write.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.knowledgeMinScore": {
+      "original": "Lowest match score accepted from the knowledge base.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.noKnowledgeSeed": {
+      "original": "Do not seed analysis from the knowledge base.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.identity": {
+      "original": "Print only the revision identity, without analysis.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.registry": {
+      "original": "List every export the runtime registers (no game needed).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.sourceContent": {
+      "original": "Content the hints were written for.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.targetContent": {
+      "original": "Content to translate the hints to.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.sourceHints": {
+      "original": "Hint file to translate.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.outHints": {
+      "original": "Translated hint file to write.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.executable": {
+      "original": "Executable path inside the content.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.report": {
+      "original": "Report file to write.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.map": {
+      "original": "Address map file to write.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.sourceTitleUpdate": {
+      "original": "Title update for the source content.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.targetTitleUpdate": {
+      "original": "Title update for the target content.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.image": {
+      "original": "Xbox 360 game disc image (.iso or .dvd).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.destination": {
+      "original": "Folder to extract to.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.overwrite": {
+      "original": "Replace existing files.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.list": {
+      "original": "Only list the files in the image.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.shaderDirectory": {
+      "original": "Shader cache folder.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.limit": {
+      "original": "Largest number of shaders to time.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.format": {
+      "original": "Shader format to time.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.bothFormats": {
+      "original": "Compile each shader for both formats.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.frames": {
+      "original": "Measured frames.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.warmup": {
+      "original": "Warm-up frames or iterations not measured.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.draws": {
+      "original": "Draw calls per frame.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.indices": {
+      "original": "Indices per draw.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.meshes": {
+      "original": "Distinct meshes.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.dynamic": {
+      "original": "Meshes updated every frame.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.msaa": {
+      "original": "Multisample count.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.vulkan": {
+      "original": "Use the Vulkan backend.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.profile": {
+      "original": "Collect a host profile.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.capture": {
+      "original": "GPU capture file (.xgc).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.iterations": {
+      "original": "Replay iterations.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.coldEdram": {
+      "original": "Start each iteration with empty EDRAM.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.verify": {
+      "original": "Check that replays produce identical bytes.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.shaderCache": {
+      "original": "Shader cache folder to use.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.dump": {
+      "original": "Folder that receives dumped images.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.nativeExtension": {
+      "original": "Prepared game module library (xenon_game_module).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.packageName": {
+      "original": "Display name of the package.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.packageVersion": {
+      "original": "Package version as x.y.z.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.packageOutput": {
+      "original": "Package file to write (.zip or .exe).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.packageFormat": {
+      "original": "Package format.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.runtimeDir": {
+      "original": "Runtime folder to include.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.player": {
+      "original": "Player program to include.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.repo": {
+      "original": "Source repository as owner/name.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.settings": {
+      "original": "Default settings JSON file.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.notes": {
+      "original": "Release notes file.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.verifyPackage": {
+      "original": "Check an existing package instead of building one.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.launchConfig": {
+      "original": "Launch configuration JSON file.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.runName": {
+      "original": "Name added to the run folder.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.runProfile": {
+      "original": "Diagnostic profile.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.seconds": {
+      "original": "Seconds from launch until the window closes.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.renderer": {
+      "original": "Graphics backend.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.inputScript": {
+      "original": "Timed controller script.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.framesEvery": {
+      "original": "Take a screenshot every N presented frames.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.skipSeconds": {
+      "original": "Warm-up seconds left out of the report.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.mute": {
+      "original": "Run with master volume zero.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.env": {
+      "original": "Extra environment variables as KEY=VALUE, one per line.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.closeGrace": {
+      "original": "Seconds allowed for the game to close.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.dryRun": {
+      "original": "Write the configuration without starting the game.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.compare": {
+      "original": "Two run folders to compare, one per line.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.template": {
+      "original": "Launch configuration to start from.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.runRoot": {
+      "original": "Folder that receives one sub-folder per run.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.xenon": {
+      "original": "Xenon source folder.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.vcvars": {
+      "original": "Visual C++ environment script (vcvars64.bat).",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.cmakeBin": {
+      "original": "Folder holding cmake and ctest.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.prepareCache": {
+      "original": "Preparation cache folder.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.runFolder": {
+      "original": "Run folder to summarise.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.baseline": {
+      "original": "Baseline JSON to compare against.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.saveBaseline": {
+      "original": "Write this run’s metrics as JSON.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.budget": {
+      "original": "Regression budgets as NAME=PERCENT, one per line.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.skipFrames": {
+      "original": "Initial frames to ignore.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.mixerThread": {
+      "original": "Pattern naming the guest mixer thread.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.prepare": {
+      "original": "Prepare a game’s native module.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.recompDriver": {
+      "original": "Analyse an executable and generate native code.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.ppcDisasm": {
+      "original": "Disassemble PowerPC code.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.irDump": {
+      "original": "Print the intermediate representation.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.moduleInspector": {
+      "original": "Inspect an executable’s identity and analysis.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.importScanner": {
+      "original": "Audit which imports Xenon implements.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.hintPort": {
+      "original": "Translate hints to another executable revision.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.extract": {
+      "original": "Extract or list a game disc image.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.shaderBench": {
+      "original": "Time shader compilation.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.drawBench": {
+      "original": "Time a synthetic draw stream.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.gpuReplay": {
+      "original": "Replay a GPU capture.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.package": {
+      "original": "Build or check a shareable package.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.runtimeHost": {
+      "original": "Start the runtime host with a configuration.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.runCapture": {
+      "original": "Run a timed, diagnosed game session.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.tool.runSummary": {
+      "original": "Summarise the metrics of a run.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "repo.title": {
+      "original": "Module repositories ({count})",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.description": {
+      "original": "The catalogue is read from these GitHub repositories. The official Xenon Modules repository can be disabled but not removed. If two repositories offer the same module, the official one wins.",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.warning": {
+      "original": "Modules are native code that runs with your permissions. Only add repositories you trust.",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.desktopOnly": {
+      "original": "Repositories can only be changed in the desktop launcher.",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.enabledFor": {
+      "original": "Use {name}",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.official": {
+      "original": "Official",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.thirdParty": {
+      "original": "Third party",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.state.idle": {
+      "original": "Not checked yet",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.state.ready": {
+      "original": "Up to date",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.state.error": {
+      "original": "Could not be read",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.state.disabled": {
+      "original": "Disabled",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.entries": {
+      "original": "{count} modules",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.remove": {
+      "original": "Remove",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.removeFor": {
+      "original": "Remove {name}",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.removeConfirm": {
+      "original": "Remove {name}? Installed modules stay installed but no longer receive updates from it.",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.addConfirm": {
+      "original": "Add {name}? Its modules are native code that runs with your permissions and is not reviewed by Project Xenon.",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.address": {
+      "original": "GitHub repository (owner/name or URL, optionally @branch)",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.add": {
+      "original": "Add repository",
+      "locations": [
+        "web/ui/ModuleRepositories.tsx"
+      ]
+    },
+    "repo.installWarning": {
+      "original": "This module comes from {name}, not from Project Xenon. It is native code that runs with your permissions.",
+      "locations": [
+        "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "repo.several": {
+      "original": "your module repositories",
+      "locations": [
+        "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "repo.from": {
+      "original": "From {name}",
+      "locations": [
+        "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "repo.conflict": {
+      "original": "Also offered by {names}. This entry is the one in use.",
+      "locations": [
+        "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "repo.blocked": {
+      "original": "Updates are blocked because the repository this module was installed from is not available.",
+      "locations": [
+        "web/ui/ModuleCatalogue.tsx"
+      ]
+    },
+    "coop.title": {
+      "original": "Multiplayer and co-op",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.runtimeNote": {
+      "original": "These settings are passed to the runtime host when a game starts. Whether multiplayer works depends on support in the runtime and the game module.",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.mode": {
+      "original": "Mode",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.offline": {
+      "original": "Offline",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.systemLink": {
+      "original": "System Link (local network)",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.xenonNetwork": {
+      "original": "Xenon Network",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.xenonUnavailable": {
+      "original": "Xenon Network (not available)",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.firewall": {
+      "original": "System Link may make Windows ask whether to allow the game through the firewall.",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.needsService": {
+      "original": "Xenon Network is not available until a service address is set.",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.peers": {
+      "original": "Direct peers (IPv4 addresses or host names, one per line, at most 16)",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.adapter": {
+      "original": "Network adapter address",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.automatic": {
+      "original": "Automatic",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.displayName": {
+      "original": "Display name",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.serviceUrl": {
+      "original": "Service address",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.environment": {
+      "original": "Service environment",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.environment.offline": {
+      "original": "Offline",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.environment.development": {
+      "original": "Development",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.environment.production": {
+      "original": "Production",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "coop.save": {
+      "original": "Save multiplayer settings",
+      "locations": [
+        "web/ui/NetworkPlay.tsx"
+      ]
+    },
+    "prepare.title": {
+      "original": "Game preparation",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.progress": {
+      "original": "Progress of {name}",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.cancel": {
+      "original": "Cancel preparation",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.retry": {
+      "original": "Retry",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.details": {
+      "original": "Details",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.help": {
+      "original": "Builds the native module for a game on this computer. It needs a C++ compiler toolchain and can take several minutes.",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.game": {
+      "original": "Game",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "prepare.start": {
+      "original": "Prepare",
+      "locations": [
+        "web/ui/Preparation.tsx"
+      ]
+    },
+    "dev.required": {
+      "original": "required",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.notSet": {
+      "original": "Not set",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.onePerLine": {
+      "original": "One value per line",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.browseFile": {
+      "original": "Choose file",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.browseFileFor": {
+      "original": "Choose a file for {name}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.browseFolder": {
+      "original": "Choose folder",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.browseFolderFor": {
+      "original": "Choose a folder for {name}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.locations": {
+      "original": "Tool locations",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.locationsHelp": {
+      "original": "Leave a location empty to search beside the runtime host and the launcher. Python tools need a Xenon source folder.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.toolsDirectory": {
+      "original": "Xenon tools folder",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.sourceCheckout": {
+      "original": "Xenon source folder",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.pythonPath": {
+      "original": "Python interpreter",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.prepareToolPath": {
+      "original": "xenon-prepare program",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.automatic": {
+      "original": "Automatic",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.choose": {
+      "original": "Choose",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.chooseFor": {
+      "original": "Choose {name}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.clear": {
+      "original": "Clear",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.clearFor": {
+      "original": "Clear {name}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.prepareFound": {
+      "original": "xenon-prepare: {path}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.tools": {
+      "original": "Command line tools",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.tool": {
+      "original": "Tool",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.available": {
+      "original": "Program: {path}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.unavailable": {
+      "original": "This tool was not found. Set its location above.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.writes": {
+      "original": "This run can create or overwrite files. You will be asked to confirm.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.confirm": {
+      "original": "Run {name}? It can create or overwrite files.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.run": {
+      "original": "Run",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.resetForm": {
+      "original": "Clear form",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.history": {
+      "original": "Run history",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.noHistory": {
+      "original": "No tool has been run yet.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.exitCode": {
+      "original": "exit code {code}",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.truncated": {
+      "original": "Only the end of the output is shown. The full log is in the operation folder.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.output": {
+      "original": "Output",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.cancel": {
+      "original": "Cancel",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.copy": {
+      "original": "Copy command line",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.copied": {
+      "original": "Command line copied.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.copyFailed": {
+      "original": "Copying failed. Select the command line above.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "dev.openFolder": {
+      "original": "Open output folder",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.title": {
+      "original": "Build a shareable package",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.noGameFiles": {
+      "original": "The package contains the module and its prepared native code. No game files are included.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.rights": {
+      "original": "The module’s compiled code is generated from the game, so check that you have the right to share it.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.module": {
+      "original": "Installed module",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.fill": {
+      "original": "Fill in the package form",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "package.noPrepared": {
+      "original": "No prepared native code is recorded for this module. Prepare its game first, or choose the DLL yourself.",
+      "locations": [
+        "web/ui/DeveloperTools.tsx"
+      ]
+    },
+    "update.titleUpdate": {
+      "original": "Title update file",
+      "locations": [
+        "web/ui/pages.tsx"
+      ]
+    },
+    "update.chooseTitleUpdate": {
+      "original": "Choose title update",
+      "locations": [
+        "web/ui/pages.tsx"
+      ]
+    },
+    "devtool.gameName": {
+      "original": "Name of the game the package is for.",
+      "locations": [
+        "contracts/developer-tools.json"
+      ]
+    },
+    "devtool.licenses": {
+      "original": "Folder of third-party licence texts to include.",
+      "locations": [
+        "contracts/developer-tools.json"
       ]
     }
   }

@@ -2,7 +2,7 @@
 
 Separate CEF + React/TypeScript launcher conversion. The retired Qt launcher is kept locally under ignored `../launcher/`; it is no longer versioned. Xenon runtime builds remain separate. **Windows and Linux native builds pass; remaining acceptance gates are recorded separately from feature implementation.** See [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for verified work and remaining gaps.
 
-The [design direction](DESIGN_DIRECTION.md) combines Steam's page structure, GOG GALAXY's collection browsing and COGBox's focused game view with Xenon's existing themes. Navigation, shared controls and library presentation are being established during conversion; larger new product features follow parity.
+The [design direction](DESIGN_DIRECTION.md) combines Steam's page structure, GOG GALAXY's collection browsing and COGBox's focused game view with the Nimauria Horizon visual language and Xenon's existing themes. Navigation, shared controls and library presentation are being established during conversion; larger new product features follow parity.
 
 ## Run on Windows
 
@@ -29,11 +29,12 @@ Browser preview uses its own localStorage. Native imports, package installation,
 
 - English master catalogue and French/German/Spanish UI translations, persistent language selection, translated command search and safe English fallback. See [LOCALIZATION.md](LOCALIZATION.md) for authoring and remaining native-message work.
 - CEF Views desktop window, sandbox bootstrap on Windows, packaged local assets, origin-restricted asynchronous command bridge, bounded native worker queue and renderer error logging.
-- Original System/Xenon Dark/Carbon/Industrial/Light theme catalogue, palettes, all seven raster backgrounds, decorative SVGs and branding. Accent presets/custom colour, corners, per-theme backgrounds, intensity, decorations, panel transparency, high contrast, text scaling, reduced motion and system appearance changes.
+- [Nimauria Horizon](DESIGN_DIRECTION.md#visual-language-nimauria-horizon) design language with bundled OFL fonts. System (the default) follows the OS between Horizon Midnight and Horizon Pearl, which draw filigree, constellation or aurora backgrounds. The original Xenon Dark/Carbon/Industrial/Light themes stay selectable with their palettes, all seven raster backgrounds, decorative SVGs and branding. Accent presets/custom colour, corners, per-theme backgrounds, intensity, decorations, panel transparency, high contrast, text scaling, reduced motion and system appearance changes.
 - Library source registration, search/filter/sort, virtualized list/grid and optional carousel, favourites, metadata/module association, local module cover/hero artwork, local DLC references and source-path checks. Registration does not assert game compatibility or integrity.
 - Persistent profiles, edits, duplication, activation/removal guards, legacy-compatible portable profile import/export, native avatar import/removal and non-destructive focal-point/zoom metadata, nine isolated runtime overrides, original profile limits/regions and startup-page choices.
 - Extracted module registration, schema-driven settings, enable/disable, manifest checks, validated ZIP staging/installation, previous-version retention and rollback. No module binary is executed by the launcher.
-- Home collection counts, favourite/recently-added shelves, direct game navigation and labelled test-session history; page-specific search, preserved library browsing state, keyboard shortcuts and foreground controller focus navigation.
+- Home dashboard: a time-of-day welcome, a Continue panel for the most recently played game (Play follows the same availability rules as the library), collection counts, attention shortcuts, favourite/recently-played/recently-added shelves, launcher status with running operations, and labelled test-session history. Page-specific search, preserved library browsing state, keyboard shortcuts and foreground controller focus navigation.
+- Support has a help/diagnostics section and an optional [Ko-fi section](DESIGN_DIRECTION.md#support-the-creator) that opens the system browser; nothing from Ko-fi is loaded inside the launcher.
 - Capture listing/viewing/deletion through bounded resource IDs. Local support-summary ZIPs, clipboard/export diagnostics, folder opening, recovery markers and safe-mode restart.
 - Background module ZIP jobs with progress, cancellation before commit, retry, interrupted-work recovery and persistent shell status. A renderer reload leaves the native job running. See [JOBS.md](JOBS.md).
 - Visible pre-React loading/error screens, a React render error boundary and a native main-document failure page. Failed startup does not silently reset state.

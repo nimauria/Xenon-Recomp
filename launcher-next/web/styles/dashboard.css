@@ -1,0 +1,356 @@
+/* Home: the dashboard. */
+.dashboard {
+  display: grid;
+  gap: var(--space-4);
+}
+.dashboard .card + .card {
+  margin-top: 0;
+}
+.section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--type-heading);
+}
+
+/* One focal element per view: the welcome panel carries the crystal edge. */
+.card.hero {
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: stretch;
+  padding: clamp(20px, 2.6vw, 32px);
+  border-color: var(--border);
+  background:
+    radial-gradient(
+      ellipse at 92% -30%,
+      color-mix(in srgb, var(--illumination) 30%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse at 0% 125%,
+      color-mix(in srgb, var(--teal) 17%, transparent),
+      transparent 58%
+    ),
+    rgb(var(--surface-rgb) / var(--panel-opacity));
+  box-shadow: var(--edge-light), var(--elevation-2);
+}
+.card.hero::before {
+  display: none;
+}
+.card.hero::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-strong) 55%, transparent),
+    color-mix(in srgb, var(--teal) 35%, transparent) 40%,
+    transparent 70%
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+:root[data-decor="off"] .card.hero {
+  background: var(--surface);
+}
+:root[data-decor="off"] .card.hero::after {
+  display: none;
+}
+.hero-copy {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 0;
+}
+.hero-copy .eyebrow {
+  color: var(--accent-fg);
+}
+.hero-copy h2 {
+  margin: var(--space-2) 0 0;
+  font-size: clamp(2rem, 3.6vw, 2.875rem);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+.hero-copy .filigree-flourish {
+  width: 220px;
+  max-width: 100%;
+  height: 24px;
+  margin-top: var(--space-1);
+}
+:root[data-filigree="animated"] .hero-copy .filigree-light {
+  opacity: 0.9;
+  animation: hz-dash calc(var(--motion-filigree) * 3) linear infinite;
+}
+.hero-copy .actions {
+  margin-top: var(--space-2);
+}
+
+.continue {
+  display: flex;
+  flex: 1.15 1 22rem;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: color-mix(in srgb, var(--bg-sunken) 62%, transparent);
+}
+.continue-cover {
+  flex: 0 0 clamp(96px, 11vw, 144px);
+  min-height: 184px;
+  font-size: var(--type-title);
+}
+.continue-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.continue-copy .eyebrow {
+  color: var(--gold);
+}
+.continue-copy h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-title);
+  overflow-wrap: anywhere;
+}
+.continue-copy p:not(.eyebrow) {
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: var(--type-small);
+}
+.continue-copy small {
+  margin-top: var(--space-2);
+}
+
+/* The ledger: figures in the body face, labels in tracked mono. */
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--divider);
+}
+.home-stats > * {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: rgb(var(--surface-rgb) / max(var(--panel-opacity), 0.9));
+  box-shadow: none;
+  text-align: start;
+}
+.home-stats > button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.home-stats > button:focus-visible {
+  outline-offset: -3px;
+}
+.home-stats strong {
+  font-size: var(--type-title);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.home-stats span {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+/* Wrapping columns follow both the window width and the text scale. */
+.overview-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.overview-main {
+  display: grid;
+  flex: 999 1 30rem;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.overview-side {
+  display: grid;
+  flex: 1 1 20rem;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.overview-main > p {
+  margin: 0;
+  font-size: var(--type-small);
+}
+/* With no attention items or shelves yet, status and sessions share the row. */
+.overview-main:empty {
+  display: none;
+}
+.overview-main:empty + .overview-side {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+
+.attention-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+}
+.attention-items button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-color: var(--gold-line);
+  background: color-mix(in srgb, var(--gold) 7%, var(--surface-alt));
+  text-align: start;
+}
+.attention-items strong {
+  grid-row: span 2;
+  font-size: var(--type-title);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+.attention-items small {
+  font-weight: 400;
+}
+.home-attention h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--type-heading);
+}
+
+.home-games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+}
+.home-games > button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border-color: var(--line);
+  border-radius: var(--panel-radius);
+  background: rgb(var(--surface-rgb) / var(--panel-opacity));
+  text-align: start;
+}
+.home-games > button:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  box-shadow: var(--edge-light), var(--elevation-2);
+}
+.home-games strong {
+  overflow-wrap: anywhere;
+}
+.home-games small {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.home-cover {
+  width: 100%;
+  height: 190px;
+  flex-shrink: 0;
+  font-size: var(--type-title);
+}
+
+.status-list {
+  margin: 0 0 var(--space-3);
+}
+.status-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--divider);
+}
+.status-list dt,
+.status-list dd {
+  margin: 0;
+}
+.status-list dd {
+  font-size: var(--type-small);
+}
+.status-list .signal > span::first-letter {
+  text-transform: uppercase;
+}
+.status-job {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  font-size: var(--type-small);
+}
+.status-job > span {
+  overflow-wrap: anywhere;
+}
+
+.home-sessions .heading h2 {
+  margin: 0;
+}
+.home-sessions .empty {
+  margin: 0;
+  padding: var(--space-6) 0 var(--space-2);
+}
+.home-sessions .empty h2 {
+  font-size: 1.25rem;
+}
+.session-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.session-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--divider);
+}
+.session-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.session-list h3 {
+  margin: 0;
+  font-size: var(--type-body);
+  overflow-wrap: anywhere;
+}
+.session-list p {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  font-size: var(--type-caption);
+}
+.session-list .signal > span {
+  text-transform: capitalize;
+}
+.session-list button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Appearance } from "../appearance";
+import { isVectorTheme, type Appearance } from "../appearance";
+import { HorizonScene } from "./HorizonScene";
 export function ThemeBackdrop({ appearance }: { appearance: Appearance }) {
   const [loaded, setLoaded] = useState("");
   useEffect(() => {
@@ -26,18 +27,30 @@ export function ThemeBackdrop({ appearance }: { appearance: Appearance }) {
   const family = appearance.palette.decorFamily;
   const decor = (name: string) =>
     `/theme-art/decor/${family}/${name}_${family}.svg`;
-  const decorated = appearance.decorLevel !== "Minimal" && family !== "neutral";
+  const vector = isVectorTheme(appearance.id);
+  // Converted themes keep their raster decoration; neutral and Horizon have none.
+  const decorated =
+    !vector && appearance.decorLevel !== "Minimal" && family !== "neutral";
   const full = appearance.decorLevel === "Full" && decorated;
   return (
     <div
       className="theme-backdrop"
       aria-hidden="true"
+      data-kind={vector ? "vector" : "raster"}
       style={
         { "--backdrop-strength": appearance.intensity } as React.CSSProperties
       }
     >
       {loaded && <img className="backdrop-raster" src={loaded} alt="" />}
       <div className="backdrop-shade" />
+      <div className="backdrop-atmosphere" />
+      {vector && appearance.decorLevel !== "Minimal" && (
+        <HorizonScene
+          className="backdrop-scene"
+          variant={appearance.variant}
+          rich={appearance.decorLevel === "Full"}
+        />
+      )}
       {decorated && (
         <>
           <img className="decor-strip" src={decor("side_strip")} alt="" />
@@ -57,13 +70,14 @@ export function ThemeBackdrop({ appearance }: { appearance: Appearance }) {
           <img className="decor-divider" src={decor("divider_long")} alt="" />
         </>
       )}
-      <div
-        className="decor-overlay"
-        style={{
-          backgroundImage: `url(/theme-art/decor/neutral/${appearance.id === "light" ? "hex_overlay" : "diagonal_lines_overlay"}.svg)`,
-        }}
-      />
-      <div className="decor-glow" />
+      {!vector && (
+        <div
+          className="decor-overlay"
+          style={{
+            backgroundImage: `url(/theme-art/decor/neutral/${appearance.id === "light" ? "hex_overlay" : "diagonal_lines_overlay"}.svg)`,
+          }}
+        />
+      )}
     </div>
   );
 }

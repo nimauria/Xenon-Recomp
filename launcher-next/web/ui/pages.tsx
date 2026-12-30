@@ -1,4 +1,4 @@
-import { t, tText, tCount, language } from "../localization";
+import { t, tText, tCount } from "../localization";
 import { LanguageSettings } from "./LanguageSettings";
 import { ActionMenu, type MenuRequest } from "./ActionMenu";
 import { gamePolicy, profilePolicy } from "../policies";
@@ -6,7 +6,10 @@ import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import type { Game, Module, Profile } from "../../contracts/launcher";
 import { playtime, activityTime } from "../activity";
 import { GameMedia } from "./GameMedia";
-import { HomeAttention } from "./HomeAttention";
+import { jobTone } from "../status";
+import { supportSection } from "../links";
+import { SupportCreator } from "./SupportCreator";
+import { Glyph } from "./Signal";
 const RuntimeConnection = lazy(() =>
   import("./RuntimeConnection").then((module) => ({
     default: module.RuntimeConnection,
@@ -1717,160 +1720,7 @@ export function Settings() {
   );
 }
 
-function HomeShelf({ title, games }: { title: string; games: Game[] }) {
-  const { openGame } = useLauncher();
-  if (!games.length) return null;
-  return (
-    <section className="home-shelf" aria-label={title}>
-      <h2>{title}</h2>
-      <div className="home-games">
-        {games.slice(0, 6).map((game) => (
-          <button
-            key={game.id}
-            aria-label={t("ui.1c0d337c73ef", { arg0: game.title })}
-            onClick={() => openGame(game.id)}
-          >
-            <CoverImage
-              source={game.tileArt}
-              label={game.title}
-              className="home-cover"
-              x={game.tileArtFocalX}
-              y={game.tileArtFocalY}
-            />
-            <strong>{game.title}</strong>
-            <small>{game.module}</small>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-function timestamp(value: string) {
-  const date = new Date(/^\d+$/.test(value) ? Number(value) : value);
-  return Number.isNaN(date.getTime())
-    ? tText("Time unavailable")
-    : date.toLocaleString(language());
-}
-export function Activity() {
-  const { state, action, busy, navigate, openGame, query } = useLauncher();
-  const games = state.games.filter((game) =>
-    game.title.toLowerCase().includes(query.toLowerCase()),
-  );
-  const recent = [...games].sort(
-    (a, b) => activityTime(b.addedAt) - activityTime(a.addedAt),
-  );
-  const sessions =
-    state.history
-      ?.filter((row) => row.title.toLowerCase().includes(query.toLowerCase()))
-      .slice(-10)
-      .reverse() ?? [];
-  return (
-    <>
-      <section className="card">
-        <p className="eyebrow">{t("ui.d599547e30aa")}</p>
-        <h2>
-          {state.profiles.find((p) => p.id === state.activeProfileId)?.name}
-        </h2>
-        <p>
-          {state.games.length}
-          {t("ui.6eaa379fc351")}
-          {state.modules?.length ?? 0} {t("ui.d987c944efef")}
-        </p>
-        <button className="primary" onClick={() => navigate("Library")}>
-          {t("ui.fef7a7574831")}
-        </button>
-      </section>
-      <div className="home-stats" aria-label={t("ui.488f8fd876f1")}>
-        <button onClick={() => navigate("Library")}>
-          <strong>{state.games.length}</strong>
-          <span>{t("ui.d9dae78103ad")}</span>
-        </button>
-        <button onClick={() => navigate("Modules")}>
-          <strong>
-            {state.modules?.filter((module) => module.enabled).length ?? 0} /{" "}
-            {state.modules?.length ?? 0}
-          </strong>
-          <span>{t("ui.6290987e224c")}</span>
-        </button>
-        <button onClick={() => navigate("Captures")}>
-          <strong>{state.captures?.length ?? 0}</strong>
-          <span>{t("ui.502d75c486cf")}</span>
-        </button>
-        <div>
-          <strong>{state.history?.length ?? 0}</strong>
-          <span>{t("ui.53682f6b1ec0")}</span>
-        </div>
-        <div>
-          <strong>{playtime(state.activitySummary?.totalPlayTimeMs)}</strong>
-          <span>{t("ui.d6ae27bdce58")}</span>
-        </div>
-        <div>
-          <strong>{state.activitySummary?.playCount ?? 0}</strong>
-          <span>{t("ui.c6bae554de5a")}</span>
-        </div>
-      </div>
-      <HomeAttention />
-      <HomeShelf
-        title={t("ui.d97d51d37092")}
-        games={games.filter((game) => game.favorite)}
-      />
-      {(state.activitySummary?.fixturePlayCount ?? 0) > 0 && (
-        <p>
-          {t("ui.e00c279e9ad1")}
-          {state.activitySummary?.fixturePlayCount}
-          {t("ui.35f9cf5b49b3")}{" "}
-          {playtime(state.activitySummary?.fixturePlayTimeMs)}
-          {t("ui.fe3ab6a068f4")}
-        </p>
-      )}
-      <HomeShelf
-        title={t("ui.452ec9f553a3")}
-        games={[...games]
-          .filter((game) => Boolean(game.lastPlayed))
-          .sort(
-            (a, b) => activityTime(b.lastPlayed) - activityTime(a.lastPlayed),
-          )}
-      />
-      <HomeShelf title={t("ui.96ec5d338ae3")} games={recent} />
-      <div className="heading">
-        <h2>{t("ui.8c4f3d130762")}</h2>
-        <button
-          disabled={busy || !state.history?.length}
-          onClick={() => {
-            if (window.confirm(t("ui.74efbc0d7e37")))
-              void action("history.clear");
-          }}
-        >
-          {t("ui.496121494e4a")}
-        </button>
-      </div>
-      {!sessions.length ? (
-        <Empty title={t("ui.f502267deff4")}>
-          {query ? t("ui.9a046b61c29f") : t("ui.9fc9a9766f3f")}
-        </Empty>
-      ) : (
-        sessions.map((h) => (
-          <article className="card" key={h.id}>
-            <h3>
-              {h.title}
-              {h.fixture && (
-                <span className="badge">{t("ui.4a53f8e990f6")}</span>
-              )}
-            </h3>
-            <p>
-              {tText(h.state)} · {timestamp(h.time)} · {playtime(h.durationMs)}
-            </p>
-            {h.gameId && state.games.some((game) => game.id === h.gameId) && (
-              <button onClick={() => openGame(h.gameId!)}>
-                {t("ui.2af017ecdd5f")}
-              </button>
-            )}
-          </article>
-        ))
-      )}
-    </>
-  );
-}
+export { Activity } from "./Dashboard";
 export { Captures } from "./Captures";
 export function Downloads() {
   const {
@@ -1987,6 +1837,7 @@ export function Downloads() {
             key={j.id}
             data-job-id={j.id}
             data-state={tText(j.state)}
+            data-tone={jobTone(j.state)}
             aria-label={j.title}
           >
             <h3>{j.title}</h3>
@@ -1996,6 +1847,7 @@ export function Downloads() {
               value={j.progress}
             />
             <p>
+              <Glyph tone={jobTone(j.state)} />{" "}
               <span className="operation-state">
                 {j.state === "committing"
                   ? t("ui.7afcf133ecfa")
@@ -2052,6 +1904,39 @@ export function Downloads() {
   );
 }
 export function Support() {
+  const { navigationIntent, clearNavigationIntent } = useLauncher();
+  const [section, setSection] = useState(() =>
+    supportSection(
+      navigationIntent?.page === "Support"
+        ? navigationIntent.section
+        : undefined,
+    ),
+  );
+  useEffect(() => {
+    if (navigationIntent?.page !== "Support") return;
+    if (navigationIntent.section)
+      setSection(supportSection(navigationIntent.section));
+    clearNavigationIntent();
+  }, [navigationIntent]);
+  return (
+    <>
+      <nav className="section-tabs" aria-label={t("support.sections")}>
+        {(["help", "donate"] as const).map((id) => (
+          <button
+            key={id}
+            data-support-section={id}
+            aria-current={section === id ? "page" : undefined}
+            onClick={() => setSection(id)}
+          >
+            {id === "help" ? t("support.help") : t("donate.tab")}
+          </button>
+        ))}
+      </nav>
+      {section === "donate" ? <SupportCreator /> : <Diagnostics />}
+    </>
+  );
+}
+function Diagnostics() {
   const { state, busy, action } = useLauncher();
   const [copied, setCopied] = useState(false);
   const report = {

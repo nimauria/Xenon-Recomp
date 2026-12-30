@@ -349,7 +349,14 @@ assert.equal(
 assert.ok(
   snapshot.games.some((g) => g.contentPath === resolve(fixture, "local-game")),
 );
-for (const theme of ["xenon-dark", "carbon", "industrial", "light"]) {
+for (const theme of [
+  "horizon",
+  "pearl",
+  "xenon-dark",
+  "carbon",
+  "industrial",
+  "light",
+]) {
   assert.equal(
     (
       await rpc("launcher.action", {
@@ -364,7 +371,11 @@ for (const theme of ["xenon-dark", "carbon", "industrial", "light"]) {
     (id) => document.documentElement.dataset.themeId === id,
     theme,
   );
-  if (theme !== "light")
+  if (theme === "horizon" || theme === "pearl")
+    await page.locator(".theme-backdrop .horizon-scene").waitFor({
+      state: "attached",
+    });
+  else if (theme !== "light")
     await page.waitForFunction(() => {
       const image = document.querySelector(".backdrop-raster");
       return image?.complete && image.naturalWidth > 0;
@@ -437,12 +448,36 @@ await page
   .getByRole("button", { name: "Appearance", exact: true })
   .click();
 await page.getByRole("button", { name: "Refresh", exact: true }).click();
-assert.equal(await page.locator(".theme-options button").count(), 5);
+assert.equal(await page.locator(".theme-options button").count(), 7);
 assert.equal(await page.locator(".background-options button").count(), 2);
 await page.screenshot({
   path: "build/theme-appearance-settings.png",
   fullPage: true,
 });
+// The Ko-fi section is reachable natively. The link is never activated here, so
+// the smoke run does not open the system browser.
+await page
+  .getByRole("navigation", { name: "Main navigation" })
+  .getByRole("button", { name: "Support", exact: true })
+  .click();
+await page.locator('[data-support-section="donate"]').click();
+await page.getByText("Xenon is free for everyone.", { exact: true }).waitFor();
+assert.equal(
+  await page
+    .getByRole("button", { name: "Open Ko-fi in your browser", exact: true })
+    .isEnabled(),
+  true,
+  "The desktop launcher offers the external Ko-fi link",
+);
+assert.equal(
+  await page.locator(".support-creator iframe, .support-creator img").count(),
+  0,
+);
+await page.screenshot({ path: "build/support-kofi.png", fullPage: true });
+await page
+  .getByRole("navigation", { name: "Main navigation" })
+  .getByRole("button", { name: "Settings", exact: true })
+  .click();
 assert.deepEqual(errors, [], "No renderer exceptions");
 const captureFolder = resolve(fixture, "captures");
 await mkdir(captureFolder, { recursive: true });
@@ -531,7 +566,7 @@ await page
   .getByRole("heading", { name: "Library", exact: true, level: 1 })
   .waitFor();
 console.log(
-  "CEF UI, native IPC, persistence, navigation, all legacy palettes/backgrounds, appearance controls, contrast and forced startup-failure recovery passed.",
+  "CEF UI, native IPC, persistence, navigation, Horizon and legacy palettes/backgrounds, the Ko-fi section, appearance controls, contrast and forced startup-failure recovery passed.",
 );
 await page.close();
 await browser.close();

@@ -32,6 +32,8 @@ import { applyAppearance, resolveAppearance } from "../appearance";
 import { ThemeBackdrop } from "./ThemeBackdrop";
 import { SessionPanel } from "./SessionPanel";
 import { Icon } from "./Icon";
+import { Flourish, Vine } from "./Filigree";
+import { Glyph } from "./Signal";
 import { Context, Empty, Modal, type LibraryBrowse } from "./context";
 import {
   Library,
@@ -151,7 +153,9 @@ export function App() {
       setQueries((previous) => ({ ...previous, [destination]: "" }));
     setPalette(false);
     if (!targetId && !section)
-      requestAnimationFrame(() => document.getElementById("content")?.focus());
+      requestAnimationFrame(() =>
+        document.getElementById("content")?.focus({ preventScroll: true }),
+      );
     return true;
   }
   function goBack() {
@@ -524,6 +528,7 @@ export function App() {
           {t("ui.ac576a66d456")}
         </a>
         <aside className="rail">
+          <Vine />
           <div className="brand">
             <span className="brand-mark" aria-hidden="true" />
             <strong>{t("ui.ca8152fba865")}</strong>
@@ -579,7 +584,7 @@ export function App() {
               ))}
           </nav>
           <div className="rail-bottom">
-            <span className="dot" />
+            <Glyph tone={state.mode === "preview" ? "info" : "ok"} />
             <span className="rail-status-copy">
               {state.mode === "preview"
                 ? t("ui.352da55ba74a")
@@ -602,7 +607,7 @@ export function App() {
           <ThemeBackdrop
             appearance={resolveAppearance(state, systemDark, systemContrast)}
           />
-          <header>
+          <header className="topbar">
             <ActionMenu
               quick
               label={t("menu.quick")}
@@ -696,6 +701,7 @@ export function App() {
               <div>
                 <p className="eyebrow">{t("ui.7f001e843613")}</p>
                 <h1>{tText(page)}</h1>
+                <Flourish />
               </div>
               <button
                 onClick={() => void refresh().catch((e) => setError(String(e)))}
